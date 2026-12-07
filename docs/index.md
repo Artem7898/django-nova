@@ -9,6 +9,12 @@ These pages describe the development checkout. Check the
 version installed in your application. The package is currently marked Beta;
 coverage percentages do not establish API stability.
 
+Nova is already used in the author's
+[AI Agents Platform](https://github.com/Artem7898/ai-agents-platform) application.
+Read the [adoption record](adoption.md) for source evidence and the pinned Nova
+revision, and the [Batch Validation & Approval Contract](batch-validation-approval.md)
+for the next planned validation workstream.
+
 ## Start here
 
 1. [Install Nova and configure Django](installation.md).
@@ -26,6 +32,8 @@ coverage percentages do not establish API stability.
 | Spans and optional telemetry | [Tracing](tracing.md) |
 | Schema changes and PostgreSQL limits | [Migrations](migrations.md) |
 | Coverage and remaining work | [Project status](status.md) |
+| First-party application use | [AI Agents Platform integration](adoption.md) |
+| Import, validation, persistence, and approval | [Batch Validation & Approval Contract](batch-validation-approval.md) |
 
 ## API reference
 

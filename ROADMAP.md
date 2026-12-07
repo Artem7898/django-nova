@@ -9,9 +9,23 @@ of verification; neither establishes complete API coverage.
 
 ## Verification baseline
 
-The latest full local run reported during this review completed with **720 tests
-passed**, a clean Pyright result, and a clean Ruff result. This is a reported
-snapshot, not a live CI badge or a guarantee for subsequent changes.
+Baseline reviewed on **2026-12-07**: commit
+[`5e7aa64`](https://github.com/Artem7898/django-nova/commit/5e7aa649622f8cda5aabea93b99d58c577d6a5a8),
+which merged [PR #83](https://github.com/Artem7898/django-nova/pull/83).
+Both [Run Tests](https://github.com/Artem7898/django-nova/actions/runs/47892682321)
+and [Docs & Status](https://github.com/Artem7898/django-nova/actions/runs/47892682435)
+completed successfully for that exact commit. These are fixed historical links;
+each subsequent change still needs its own CI results.
+
+The PATCH contract added 33 cases. The author reported **275 passed** in the
+combined targeted suite and **101 passed** in the PostgreSQL PATCH/DRF suite,
+with clean Pyright, Ruff, formatting, and whitespace checks. Those suites overlap
+and are not full-suite totals. The earlier 720-test snapshot is superseded as
+the roadmap's baseline; coverage remains recorded separately in `STATUS.md`.
+
+Nova is already used in the author's `ai-agents-platform` project. The
+[adoption record](docs/adoption.md) distinguishes verified source integration
+and author-reported application use from independent pilot evidence.
 
 ## Verified work
 
@@ -19,6 +33,7 @@ snapshot, not a live CI badge or a guarantee for subsequent changes.
 |---|---|---|
 | Field compilation | MRO-based type lookup; fallback to `Any`; Decimal and UUID mappings; decimal digit constraints | Fallback to `Any` does not enforce a specialized field type. Full Django/Pydantic equivalence for all values is not established. |
 | Field defaults | Callable defaults are evaluated per Pydantic instance when omitted; generated datetime fields may be omitted | Database-generated defaults and all primary-key configurations need separate contracts. |
+| PATCH field presence | A shared invoice fixture distinguishes omission, explicit null, and blank; an unrelated PATCH preserves stored USD when the creation default is EUR; rejected updates leave the tested row unchanged | Default replacement after creation, repeated PATCH, document import, batch atomicity, approval, and concurrent writers require the workstream below. |
 | Scalar serialization | Schema whitelist; generated-schema exclusions; file names serialized as strings; unrelated M2M fields are not accessed | This does not establish nested M2M or reverse-relation support. |
 | Nested foreign keys | Nested schema serialization supports the tested `asave()` scenario with an existing author supplied by ID | Unloaded relations may trigger synchronous SQL. Direct calls from async contexts require separate handling. |
 | Validation configuration | `strict_validation=False` skips Pydantic while retaining Django validation; field errors stop later stages | Two lifecycle entry points remain to be compared before consolidation. |
@@ -27,7 +42,41 @@ snapshot, not a live CI badge or a guarantee for subsequent changes.
 | Public exports | Cache and typed ORM exports resolve correctly; package imports remain lazy | Importing model objects themselves still requires an appropriately initialized Django environment. |
 | Cache and tasks | Cache/task tracing tests exist; the reported full suite passes | Backend durability, shutdown semantics, failure recovery, and performance require their own evidence. |
 
+## Batch Validation & Approval Contract
+
+Status: **planned workstream with an existing PATCH regression baseline**.
+The [detailed contract and acceptance matrix](docs/batch-validation-approval.md)
+defines scope, runnable baseline commands, and the evidence required at each step.
+
+| Stage | Status | Acceptance criterion |
+|---|---|---|
+| Regression Contract | Partial | Create an invoice using its USD default, replace that default with a counted EUR factory, apply the same unrelated PATCH twice, and read back USD from PostgreSQL after each request; no update invokes the new default. |
+| Cross-Adapter Validation Suite | Planned | One synthetic invoice domain and shared scenarios exercise document import, a domain service, and DRF; the same normalized command has the same domain outcome without filling omitted update fields. |
+| Persistence Safety | Partial for single-row rejection | Explicit rollback, an all-or-nothing batch, and coordinated PostgreSQL writers prove that rejected work contributes no business writes and cannot overwrite an accepted concurrent update. |
+| Batch approval | Planned | Approval binds an authorized reviewer to an immutable batch revision and target record versions; stale, modified, revoked, and replayed approvals cannot apply unintended writes. |
+| Audit example and documentation | Planned | An English walkthrough and fictional invoice app reproduce accepted/rejected outcomes; a rejection event remains inspectable without persisting rejected invoice changes. |
+| Independent review and pilots | Planned | Invite AI Lounge participants and Django teams, collect consented reproducible cases, and consider a public testing API only after independent pilots establish a recurring need. |
+
+- [x] Record the merged PATCH suite and its exact green CI baseline.
+- [x] Document first-party use in `ai-agents-platform` with pinned source evidence.
+- [ ] Extend the regression with a changed default and two identical PATCH requests.
+- [ ] Add a document-import adapter and domain service around one shared command contract.
+- [ ] Define normalization, presence, create/update, and domain error semantics before comparing adapters.
+- [ ] Test rejected updates, explicit rollback, batch failure positions, and coordinated concurrent writes.
+- [ ] Specify preview, approval, revalidation, version checks, and idempotent apply behavior.
+- [ ] Add a synthetic rejection-audit example and a reproducible English walkthrough.
+- [ ] Gather independent pilot evidence before proposing a stable public testing API.
+
+The next intended PyPI version is **0.6.5**. Prepare it in a separate release
+step after the selected changes are merged and verified. Unfinished work above
+must remain explicitly planned in its release notes. This documentation change
+does not bump package versions, publish a release, or change the Beta classifier.
+
 ## Remaining work
+
+The earlier unchecked items below retain their historical scope and need
+individual review against current code. An unchecked item is not, by itself,
+evidence that the capability is absent today.
 
 ### Tracing
 

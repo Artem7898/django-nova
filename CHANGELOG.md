@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Adoption and batch-validation roadmap
+
+- Document first-party use in `ai-agents-platform`, including its pinned Nova
+  revision, `NovaModel`/Pydantic integration, and application-owned DRF adapters.
+- Add a separate Batch Validation & Approval Contract workstream with staged
+  acceptance criteria for repeated PATCH, document import, domain services,
+  rejection/rollback safety, atomic batches, concurrency, approval, and audit
+  examples. Record the green CI baseline for the merged PATCH contracts.
+- Keep independent pilots and a possible public testing API conditional on
+  external evidence. Record 0.6.5 as the intended next release, not a published
+  version or a claim that the planned contracts are implemented.
+
 ### PATCH presence contracts
 
 - Add a shared invoice domain fixture and regressions distinguishing omitted
