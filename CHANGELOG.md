@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Repeated PATCH after a creation-default change
+
+- Extend the existing invoice contract with 13 regression cases. Commit an
+  invoice created through DRF with a counted USD default, replace both Django
+  and compiled Pydantic defaults with a separate EUR factory, then repeat the
+  same PATCH twice. Compare the complete stored row and real merged validation
+  inputs after each request; neither update may evaluate the new default.
+- Add a subsequent control POST proving the EUR factory is active and runs once.
+  Repeat omission/null, field, cross-field, and model-clean rejection controls
+  after the switch. Restore default bindings and Django's cached callable even
+  after exceptions. Runtime source, dependencies, and package version are unchanged.
+- Verify the focused contract on SQLite (46 passed) and record the author's
+  PostgreSQL run (46 passed in 1.63s, no skips). This closes the sequential
+  changed-default/repeated-PATCH acceptance gate. It does not establish batch
+  atomicity, concurrency safety, approval, or exactly-once external effects.
+
 ## [0.6.5] - 2026-12-07
 
 ### Overview

@@ -68,3 +68,34 @@ def test_domain_rule_needs_the_existing_currency(invoice_domain):
         )
 
     assert invoice_domain.default.calls == 0
+
+
+def test_default_switch_updates_compiled_schema_and_restores_both_bindings(
+    invoice_domain, invoice_default_switch
+):
+    data = {key: value for key, value in invoice_domain.payload.items() if key != "currency"}
+
+    def observe(currency):
+        payload = {**data, "settlement_currency": currency}
+        assert invoice_domain.schema.model_validate(payload).currency == currency
+        assert invoice_domain.model(**payload).currency == currency
+
+    # Warm both default paths, including Django's cached _get_default.
+    observe("EUR")
+    assert invoice_domain.default.calls == 2
+    with invoice_default_switch("USD") as usd:
+        observe("USD")
+        assert usd.calls == 2
+        with (
+            pytest.raises(RuntimeError, match="restore defaults"),
+            invoice_default_switch("EUR") as eur,
+        ):
+            observe("EUR")
+            assert eur.calls == 2
+            raise RuntimeError("restore defaults")
+        observe("USD")
+        assert usd.calls == 4
+        assert eur.calls == 2
+    observe("EUR")
+    assert invoice_domain.default.calls == 4
+    assert usd.calls == 4

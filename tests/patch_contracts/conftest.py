@@ -1,5 +1,6 @@
 """One invoice domain shared by schema, serializer and HTTP PATCH contracts."""
 
+from contextlib import contextmanager
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Literal, Self
@@ -14,14 +15,15 @@ from nova import NovaConfig, NovaModel
 
 
 class CurrencyDefault:
-    """Observable real default, deliberately different from the saved USD value."""
+    """Observable real creation default, EUR unless a test explicitly changes it."""
 
-    def __init__(self):
+    def __init__(self, currency="EUR"):
+        self.currency = currency
         self.calls = 0
 
     def __call__(self):
         self.calls += 1
-        return "EUR"
+        return self.currency
 
 
 currency_default = CurrencyDefault()
@@ -75,6 +77,39 @@ def invoice_domain(monkeypatch):
             "note": "Customer memo",
         },
     )
+
+
+@pytest.fixture
+def invoice_default_switch(invoice_domain):
+    """Replace both active default bindings and restore them on every exit."""
+
+    @contextmanager
+    def switched(currency):
+        field = invoice_domain.model._meta.get_field("currency")
+        schema = invoice_domain.schema
+        schema_field = schema.model_fields["currency"]
+        missing = object()
+        old_default = field.default
+        old_cached_default = field.__dict__.get("_get_default", missing)
+        old_factory = schema_field.default_factory
+        factory = CurrencyDefault(currency)
+
+        try:
+            field.default = factory
+            field.__dict__.pop("_get_default", None)
+            schema_field.default_factory = factory
+            schema.model_rebuild(force=True)
+            yield factory
+        finally:
+            field.default = old_default
+            if old_cached_default is missing:
+                field.__dict__.pop("_get_default", None)
+            else:
+                field.__dict__["_get_default"] = old_cached_default
+            schema_field.default_factory = old_factory
+            schema.model_rebuild(force=True)
+
+    return switched
 
 
 @pytest.fixture

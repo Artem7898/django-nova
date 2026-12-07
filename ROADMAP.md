@@ -33,7 +33,7 @@ and author-reported application use from independent pilot evidence.
 |---|---|---|
 | Field compilation | MRO-based type lookup; fallback to `Any`; Decimal and UUID mappings; decimal digit constraints | Fallback to `Any` does not enforce a specialized field type. Full Django/Pydantic equivalence for all values is not established. |
 | Field defaults | Callable defaults are evaluated per Pydantic instance when omitted; generated datetime fields may be omitted | Database-generated defaults and all primary-key configurations need separate contracts. |
-| PATCH field presence | A shared invoice fixture distinguishes omission, explicit null, and blank; an unrelated PATCH preserves stored USD when the creation default is EUR; rejected updates leave the tested row unchanged | Default replacement after creation, repeated PATCH, document import, batch atomicity, approval, and concurrent writers require the workstream below. |
+| PATCH field presence | A shared invoice fixture distinguishes omission, explicit null, and blank; an unrelated PATCH preserves stored USD when the creation default is EUR; rejected updates leave the tested row unchanged. The Unreleased extension adds a committed USD creation, a live default switch, and repeated PATCH controls. | 46 focused cases passed on SQLite; the author reported 46 passed on PostgreSQL. Document import, batch atomicity, approval, and concurrent writers remain separate work. |
 | Scalar serialization | Schema whitelist; generated-schema exclusions; file names serialized as strings; unrelated M2M fields are not accessed | This does not establish nested M2M or reverse-relation support. |
 | Nested foreign keys | Nested schema serialization supports the tested `asave()` scenario with an existing author supplied by ID | Unloaded relations may trigger synchronous SQL. Direct calls from async contexts require separate handling. |
 | Validation configuration | `strict_validation=False` skips Pydantic while retaining Django validation; field errors stop later stages | Two lifecycle entry points remain to be compared before consolidation. |
@@ -44,13 +44,13 @@ and author-reported application use from independent pilot evidence.
 
 ## Batch Validation & Approval Contract
 
-Status: **planned workstream with an existing PATCH regression baseline**.
+Status: **Regression Contract verified; remaining workstream stages planned**.
 The [detailed contract and acceptance matrix](docs/batch-validation-approval.md)
 defines scope, runnable baseline commands, and the evidence required at each step.
 
 | Stage | Status | Acceptance criterion |
 |---|---|---|
-| Regression Contract | Partial | Create an invoice using its USD default, replace that default with a counted EUR factory, apply the same unrelated PATCH twice, and read back USD from PostgreSQL after each request; no update invokes the new default. |
+| Regression Contract | Completed for the tested sequential scenarios | Create and commit an invoice using its USD default, replace the active Django/Pydantic defaults with a counted EUR factory, and repeat the same PATCH twice. Both reads retain USD, updates make zero EUR-default calls, and a subsequent control create uses EUR once. |
 | Cross-Adapter Validation Suite | Planned | One synthetic invoice domain and shared scenarios exercise document import, a domain service, and DRF; the same normalized command has the same domain outcome without filling omitted update fields. |
 | Persistence Safety | Partial for single-row rejection | Explicit rollback, an all-or-nothing batch, and coordinated PostgreSQL writers prove that rejected work contributes no business writes and cannot overwrite an accepted concurrent update. |
 | Batch approval | Planned | Approval binds an authorized reviewer to an immutable batch revision and target record versions; stale, modified, revoked, and replayed approvals cannot apply unintended writes. |
@@ -59,7 +59,8 @@ defines scope, runnable baseline commands, and the evidence required at each ste
 
 - [x] Record the merged PATCH suite and its exact green CI baseline.
 - [x] Document first-party use in `ai-agents-platform` with pinned source evidence.
-- [ ] Extend the regression with a changed default and two identical PATCH requests.
+- [x] Extend the regression with a changed default, two identical PATCH requests, and an EUR control create.
+- [x] Verify the Unreleased regression extension on PostgreSQL: the author reported 46 passed in 1.63s, with no skips.
 - [ ] Add a document-import adapter and domain service around one shared command contract.
 - [ ] Define normalization, presence, create/update, and domain error semantics before comparing adapters.
 - [ ] Test rejected updates, explicit rollback, batch failure positions, and coordinated concurrent writes.
