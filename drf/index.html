@@ -1504,6 +1504,16 @@ the candidate passed to real Pydantic validation at both the adapter and ORM
 boundaries. Rejected updates compare the entire database row, including fields
 that were valid in the same request. Save-time <code>NovaValidationError</code> propagation
 remains unchanged; these tests do not introduce an HTTP exception handler.</p>
+<p>The Unreleased extension creates an invoice through POST using a counted USD
+default and commits it before installing a separate EUR default. It repeats the
+same PATCH twice and checks the whole stored row, complete validation candidates,
+and both counters after each request. A subsequent control POST must use EUR
+and evaluate the new factory once. The extension also repeats null and rejection
+controls and verifies cleanup of Django and compiled Pydantic default bindings.
+The 46 focused contract cases passed on SQLite; the author also reported
+46 passed on PostgreSQL with no skips. See the
+<a href="../batch-validation-approval/#1-regression-contract">Regression Contract</a>
+for verification commands and the scope of those results.</p>
 <p>See the <a href="../api/ecosystem/">Ecosystem API</a>, <a href="../status/">project status</a>, and
 <a href="../testing/">verification guide</a>. DRF's <a href="https://www.django-rest-framework.org/api-guide/serializers/">serializer guide</a>
 describes the underlying transport and persistence hooks.</p>
