@@ -89,6 +89,17 @@ distinct from adapting files and foreign keys for validation.
 Full updates still require DRF-required transport fields. The complete-state
 validation payload does not turn an incomplete full update into a PATCH.
 
+Absence and explicit `null` are distinct. For an existing USD invoice with an
+EUR creation default, `PATCH {"title": "Updated invoice"}` preserves USD and
+does not evaluate that default. A nullable `note` stays unchanged when omitted;
+`PATCH {"note": null}` explicitly clears it. `PATCH {"currency": null}` fails
+when the currency is non-nullable. Defaults are not a replacement for `null`.
+The serializer's write attributes contain only supplied writable fields, while
+validation receives the complete merged object. If input comes from a Pydantic
+model, preserve its presence information with `model_dump(exclude_unset=True)`
+before handing it to a partial serializer; already materialized defaults in a
+plain dictionary cannot be distinguished from explicitly supplied values.
+
 A partial update can repair an invalid existing value: if the current model
 cannot be converted to a valid Pydantic instance, Nova reconstructs its canonical
 dictionary, overlays the supplied attributes, and validates the merged state.
@@ -133,6 +144,7 @@ remain responsible for their storage configuration and upload policy.
 ```bash
 uv sync --locked --all-extras --dev
 uv run --locked pytest -q \
+  tests/patch_contracts \
   tests/ecosystem/test_drf_runtime.py \
   tests/ecosystem/test_drf_boundaries.py \
   tests/ecosystem/test_drf_integration.py \
@@ -146,6 +158,14 @@ SQLite settings or `--ds=tests.example_project.settings_postgres`. They also
 exercise generated serializers through DRF viewset create and partial-update
 actions. Type checking now includes the adapter in both repository Pyright
 configurations.
+
+`tests/patch_contracts` uses one invoice fixture at the domain and HTTP levels.
+Its canary stores USD while the callable default returns EUR, then patches a
+different field. It checks unchanged omitted values, default call counts, and
+the candidate passed to real Pydantic validation at both the adapter and ORM
+boundaries. Rejected updates compare the entire database row, including fields
+that were valid in the same request. Save-time `NovaValidationError` propagation
+remains unchanged; these tests do not introduce an HTTP exception handler.
 
 See the [Ecosystem API](api/ecosystem.md), [project status](status.md), and
 [verification guide](testing.md). DRF's [serializer guide](https://www.django-rest-framework.org/api-guide/serializers/)
