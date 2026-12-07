@@ -40,6 +40,7 @@ nav:
   - Home: index.md
   - Installation: installation.md
   - Dogfooding demo: quickstart.md
+  - Application use: adoption.md
   - Guides:
       - Validation and serialization: validation.md
       - Architecture: architecture.md
@@ -47,6 +48,7 @@ nav:
       - Tasks: tasks.md
       - Context semantics: context.md
       - Django REST Framework: drf.md
+      - Batch Validation & Approval Contract: batch-validation-approval.md
       - Tracing: tracing.md
       - Migrations: migrations.md
       - Testing and benchmarks: testing.md

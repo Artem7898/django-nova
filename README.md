@@ -24,6 +24,21 @@ tasks, and optional OpenTelemetry tracing.
 > yet be included in the published PyPI package. Check the
 > [changelog](CHANGELOG.md) and the version you install before adopting an API.
 
+## Used in AI Agents Platform
+
+Django Nova is already used in the author's
+[ai-agents-platform](https://github.com/Artem7898/ai-agents-platform) project.
+Its `Agent` and `Workflow` models inherit `NovaModel` and use explicit Pydantic
+schemas with strict validation. The application uses its own DRF serializers
+and workflow execution infrastructure.
+
+This is first-party application use. See the [integration evidence](docs/adoption.md)
+for the pinned Nova revision, source references, and the scope of verification.
+The next planned workstream is the
+[Batch Validation & Approval Contract](docs/batch-validation-approval.md):
+consistent document-import, domain-service, and DRF validation, with explicit
+batch persistence and approval rules.
+
 ## Philosophy
 
 Nova keeps Django's ORM and database semantics while making the boundaries around
