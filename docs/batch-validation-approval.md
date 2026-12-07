@@ -1,6 +1,7 @@
 # Batch Validation & Approval Contract
 
-**Status: planned workstream; the existing PATCH presence tests are the baseline.**
+**Status: the sequential Regression Contract is verified on SQLite and PostgreSQL.
+Import, batch, and approval stages remain planned.**
 This page specifies development stages and acceptance criteria. It does not
 introduce a public batch-validation API, approval service, document importer,
 or financial-processing guarantee.
@@ -28,14 +29,22 @@ rows after tested rejections. The author reported 275 passing targeted tests and
 combined count or evidence that the future stages below are implemented.
 
 Two module import paths for one DRF adapter are not two independently implemented
-input adapters. The current fixture starts with an EUR default and explicitly
-saves USD; it does not yet replace the default after creation or apply the same
-PATCH twice. Single-row rejection tests do not prove batch atomicity, explicit
-transaction rollback, or concurrency safety.
+input adapters. The original 0.6.5 fixture starts with an EUR default and explicitly
+saves USD. The Unreleased extension adds 13 cases to that same domain, bringing
+`tests/patch_contracts` to 46 passing SQLite cases. It replaces the default after
+committed creation and repeats PATCH requests. The author subsequently reported
+**46 passed in 1.63s on PostgreSQL, with no skips**, using
+`tests.example_project.settings_postgres` and warnings-as-errors for
+`pytest.PytestWarning`. This is the focused regression suite, not a new full-suite
+or coverage measurement. It closes this stage's PostgreSQL acceptance gate.
+
+Single-row rejection tests do not prove batch atomicity, explicit rollback of
+earlier writes, or concurrency safety.
 
 ## 1. Regression Contract
 
-Extend the existing fixture rather than create a second invoice contract:
+The Unreleased tests extend the existing fixture rather than create a second
+invoice contract. The implemented sequence is:
 
 1. Start with a counted USD creation default, create and commit an invoice
    using that default, and record its initial call count.
@@ -44,14 +53,45 @@ Extend the existing fixture rather than create a second invoice contract:
    with this test configuration; changing metadata alone must not leave a stale
    callable in the test. Restore all changes in fixture cleanup.
 3. Apply the same PATCH twice, changing a different field and omitting currency.
-4. Read the row again from PostgreSQL after each request and inspect the complete
-   candidate passed to the real validators.
+4. Read every stored column again after each request and inspect the complete
+   candidate passed to the real validators. Run the same tests on PostgreSQL
+   using the command below to verify the required persistence backend.
 
 Acceptance: both requests succeed; USD and all omitted fields remain unchanged;
 the new default factory has zero calls; the updated field has the expected
 value after each request. After these assertions, a separate control create must
 produce EUR and call the new factory once, proving that the changed default is
 active. Repeat the null/omission rejection controls.
+
+The HTTP scenarios use `transactional_db`, assert that no outer test transaction
+is active, and observe a real `on_commit` callback after the initial POST.
+Both public serializer imports run the same scenarios. After switching defaults,
+tests cover an omitted note, explicit nullable null, rejected non-nullable null,
+field and cross-field failures, and save-time `Model.clean()` rejection. Each
+request is repeated and each database state is checked separately.
+
+`invoice_default_switch` changes the Django field's default, clears its cached
+`_get_default`, changes the Pydantic field's factory, and rebuilds the compiled
+schema. A separate domain test warms both paths, checks nested replacement, and
+raises an exception to verify restoration. This mutation is test scaffolding,
+not a public API for changing schemas at runtime.
+
+Focused verification:
+
+```bash
+uv run --locked pytest -q --tb=short -W error::pytest.PytestWarning tests/patch_contracts
+
+docker compose -p nova-orm-tests \
+  -f compose.test.yaml -f compose.memcached.test.yaml \
+  up -d --wait postgres \
+&& uv run --locked pytest -q --tb=short \
+  --ds=tests.example_project.settings_postgres \
+  -W error::pytest.PytestWarning tests/patch_contracts
+```
+
+The focused PostgreSQL run above completes this acceptance gate. The earlier
+101-test PostgreSQL result predates this extension; counts from these overlapping
+suites must not be added. Each PR still requires its own CI before merge.
 
 Repeated assignment of the same field value establishes the tested record-state
 behavior. It does not by itself promise exactly-once audit events, notifications,

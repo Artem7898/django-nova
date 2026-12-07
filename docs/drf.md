@@ -167,6 +167,17 @@ boundaries. Rejected updates compare the entire database row, including fields
 that were valid in the same request. Save-time `NovaValidationError` propagation
 remains unchanged; these tests do not introduce an HTTP exception handler.
 
+The Unreleased extension creates an invoice through POST using a counted USD
+default and commits it before installing a separate EUR default. It repeats the
+same PATCH twice and checks the whole stored row, complete validation candidates,
+and both counters after each request. A subsequent control POST must use EUR
+and evaluate the new factory once. The extension also repeats null and rejection
+controls and verifies cleanup of Django and compiled Pydantic default bindings.
+The 46 focused contract cases passed on SQLite; the author also reported
+46 passed on PostgreSQL with no skips. See the
+[Regression Contract](batch-validation-approval.md#1-regression-contract)
+for verification commands and the scope of those results.
+
 See the [Ecosystem API](api/ecosystem.md), [project status](status.md), and
 [verification guide](testing.md). DRF's [serializer guide](https://www.django-rest-framework.org/api-guide/serializers/)
 describes the underlying transport and persistence hooks.
