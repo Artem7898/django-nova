@@ -1381,6 +1381,16 @@ distinct from adapting files and foreign keys for validation.</p>
 </table>
 <p>Full updates still require DRF-required transport fields. The complete-state
 validation payload does not turn an incomplete full update into a PATCH.</p>
+<p>Absence and explicit <code>null</code> are distinct. For an existing USD invoice with an
+EUR creation default, <code>PATCH {"title": "Updated invoice"}</code> preserves USD and
+does not evaluate that default. A nullable <code>note</code> stays unchanged when omitted;
+<code>PATCH {"note": null}</code> explicitly clears it. <code>PATCH {"currency": null}</code> fails
+when the currency is non-nullable. Defaults are not a replacement for <code>null</code>.
+The serializer's write attributes contain only supplied writable fields, while
+validation receives the complete merged object. If input comes from a Pydantic
+model, preserve its presence information with <code>model_dump(exclude_unset=True)</code>
+before handing it to a partial serializer; already materialized defaults in a
+plain dictionary cannot be distinguished from explicitly supplied values.</p>
 <p>A partial update can repair an invalid existing value: if the current model
 cannot be converted to a valid Pydantic instance, Nova reconstructs its canonical
 dictionary, overlays the supplied attributes, and validates the merged state.
@@ -1417,6 +1427,7 @@ remain responsible for their storage configuration and upload policy.</p>
 <h2 id="verification">Verification</h2>
 <pre><code class="language-bash">uv sync --locked --all-extras --dev
 uv run --locked pytest -q \
+  tests/patch_contracts \
   tests/ecosystem/test_drf_runtime.py \
   tests/ecosystem/test_drf_boundaries.py \
   tests/ecosystem/test_drf_integration.py \
@@ -1429,6 +1440,13 @@ SQLite settings or <code>--ds=tests.example_project.settings_postgres</code>. Th
 exercise generated serializers through DRF viewset create and partial-update
 actions. Type checking now includes the adapter in both repository Pyright
 configurations.</p>
+<p><code>tests/patch_contracts</code> uses one invoice fixture at the domain and HTTP levels.
+Its canary stores USD while the callable default returns EUR, then patches a
+different field. It checks unchanged omitted values, default call counts, and
+the candidate passed to real Pydantic validation at both the adapter and ORM
+boundaries. Rejected updates compare the entire database row, including fields
+that were valid in the same request. Save-time <code>NovaValidationError</code> propagation
+remains unchanged; these tests do not introduce an HTTP exception handler.</p>
 <p>See the <a href="../api/ecosystem/">Ecosystem API</a>, <a href="../status/">project status</a>, and
 <a href="../testing/">verification guide</a>. DRF's <a href="https://www.django-rest-framework.org/api-guide/serializers/">serializer guide</a>
 describes the underlying transport and persistence hooks.</p>
