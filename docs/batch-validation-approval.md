@@ -208,8 +208,8 @@ uv run --locked --with-requirements docs/requirements.txt mkdocs build --strict 
 
 ## Release boundary
 
-**0.6.5 is the intended next PyPI release**, prepared separately after selecting
-the merged and verified scope. Completed PATCH regressions and documentation
-can be described as completed; the remaining milestones stay planned until
-their own tests and evidence exist. This workstream does not itself change
-runtime behavior, dependency versions, or Nova's Beta status.
+The **0.6.5 release scope** includes the completed PATCH presence regressions
+and adoption/roadmap documentation. The remaining milestones stay planned until
+their own tests and evidence exist; 0.6.5 does not introduce a batch-validation
+or approval API. Runtime behavior, dependency versions, and Nova's **Beta**
+status remain unchanged from 0.6.4.

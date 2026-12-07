@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## [0.6.5] - 2026-12-07
+
+### Overview
+
+Add regression coverage for PATCH field presence and document first-party
+adoption and the next validation workstream. Runtime behavior and dependency
+versions are unchanged from 0.6.4. Development status remains **Beta**.
+
+The regression fixtures and tests are available in the source repository;
+the PyPI distributions contain the Nova library, not the test harness.
+
 ### Adoption and batch-validation roadmap
 
 - Document first-party use in `ai-agents-platform`, including its pinned Nova
@@ -16,8 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   rejection/rollback safety, atomic batches, concurrency, approval, and audit
   examples. Record the green CI baseline for the merged PATCH contracts.
 - Keep independent pilots and a possible public testing API conditional on
-  external evidence. Record 0.6.5 as the intended next release, not a published
-  version or a claim that the planned contracts are implemented.
+  external evidence. The roadmap records planned work, not new runtime APIs.
 
 ### PATCH presence contracts
 
@@ -28,6 +38,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   preservation of omitted values, no repeated default evaluation, and unchanged
   database rows on transport, schema, cross-field, and save-time rejection.
   These tests preserve the existing runtime behavior.
+
+### Planned work outside this release
+
+- The changed-default/two-identical-PATCH regression, document-import and domain
+  service adapters, explicit rollback and batch/concurrency contracts, approval
+  workflow, rejection-audit example, and independent pilots remain planned.
+  This release does not provide a batch-validation or approval API.
 
 ## [0.6.4] - 2026-10-29
 
@@ -531,3 +548,4 @@ None - fully backward compatible.
 
 [0.6.3]: https://github.com/Artem7898/django-nova/compare/v0.6.2...v0.6.3
 [0.6.4]: https://github.com/Artem7898/django-nova/compare/v0.6.3...v0.6.4
+[0.6.5]: https://github.com/Artem7898/django-nova/compare/v0.6.4...v0.6.5

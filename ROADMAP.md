@@ -67,10 +67,10 @@ defines scope, runnable baseline commands, and the evidence required at each ste
 - [ ] Add a synthetic rejection-audit example and a reproducible English walkthrough.
 - [ ] Gather independent pilot evidence before proposing a stable public testing API.
 
-The next intended PyPI version is **0.6.5**. Prepare it in a separate release
-step after the selected changes are merged and verified. Unfinished work above
-must remain explicitly planned in its release notes. This documentation change
-does not bump package versions, publish a release, or change the Beta classifier.
+The **0.6.5 release scope** includes the completed PATCH presence tests and
+adoption/roadmap documentation. Unfinished stages above remain planned and are
+not part of the release's runtime API. Package publication follows the verified
+release workflow; Nova retains its **Beta** classifier.
 
 ## Remaining work
 
