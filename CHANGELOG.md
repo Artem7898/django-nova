@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### PATCH presence contracts
+
+- Add a shared invoice domain fixture and regressions distinguishing omitted
+  fields from explicit `null`. Cover sparse serializer inputs and real JSON
+  PATCH requests through both public DRF adapter imports, with an EUR callable
+  default and an existing USD invoice. Verify full merged-state validation,
+  preservation of omitted values, no repeated default evaluation, and unchanged
+  database rows on transport, schema, cross-field, and save-time rejection.
+  These tests preserve the existing runtime behavior.
+
 ## [0.6.4] - 2026-10-29
 
 ### Overview
