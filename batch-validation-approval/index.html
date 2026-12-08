@@ -14,7 +14,7 @@
         <link rel="prev" href="../drf/">
       
       
-        <link rel="next" href="../tracing/">
+        <link rel="next" href="../cross-adapter-validation/">
       
       
         
@@ -335,6 +335,8 @@
   
     
     
+      
+        
       
         
       
@@ -743,6 +745,34 @@
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-adapter-validation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross-adapter invoice validation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -1421,7 +1451,8 @@
 
 <h1 id="batch-validation-approval-contract">Batch Validation &amp; Approval Contract</h1>
 <p><strong>Status: the sequential Regression Contract is verified on SQLite and PostgreSQL.
-Import, batch, and approval stages remain planned.</strong>
+The test-only Cross-Adapter suite is implemented and verified on SQLite;
+its PostgreSQL confirmation is pending. Batch and approval stages remain planned.</strong>
 This page specifies development stages and acceptance criteria. It does not
 introduce a public batch-validation API, approval service, document importer,
 or financial-processing guarantee.</p>
@@ -1502,7 +1533,12 @@ suites must not be added. Each PR still requires its own CI before merge.</p>
 behavior. It does not by itself promise exactly-once audit events, notifications,
 or other external effects.</p>
 <h2 id="2-cross-adapter-validation-suite">2. Cross-Adapter Validation Suite</h2>
-<p>Use one synthetic invoice application and three explicit test entry points:</p>
+<p>The Unreleased <a href="../cross-adapter-validation/">Cross-Adapter suite</a> implements one
+synthetic invoice domain and three explicit test entry points. It adds 60 cases,
+including 30 scenarios each run through all three paths. The 106-case combined
+PATCH suite and 350-case targeted suite pass on SQLite; PostgreSQL confirmation
+for these additions is still required. These are overlapping counts.</p>
+<p>The implementation's declared boundaries are:</p>
 <table>
 <thead>
 <tr>
@@ -1525,21 +1561,25 @@ or other external effects.</p>
 </tr>
 </tbody>
 </table>
-<p>Define the normalized command before asserting agreement: operation kind,
+<p>The normalized command specifies operation kind,
 record identity, expected revision, supplied-field set, typed values, and
-schema/policy version. Creation defaults belong only to a declared creation
+schema/policy version. The current fixture permits only <code>expected_revision=None</code>;
+revision enforcement is a later persistence/approval concern. Creation defaults belong only to a declared creation
 policy. An omitted update field must not become a defaulted write. Explicit
 null must remain explicit, and permitted coercions must be documented.</p>
-<p>The shared scenario matrix should cover valid create/update, omission, null,
+<p>The shared scenario matrix covers valid create/update, omission, null,
 blank strings, decimal normalization and precision, invalid currency, cross-field
 rules, invalid existing state, and a corrected update. For equivalent normalized
-commands, compare the acceptance decision, stable domain error categories and
+commands, tests compare the acceptance decision, coarse domain error categories and
 field paths, and the persisted business values. HTTP status codes, malformed
 document syntax, authentication, and transport error envelopes may differ.</p>
 <p>Nova's current generated DRF adapter validates the Pydantic candidate but does
-not automatically persist every Pydantic transformation. Decide and test which
-normalized values the application service writes; do not infer this from a
-successful <code>model_validate()</code> call. See the <a href="../drf/">existing DRF contract</a>.</p>
+not automatically persist every Pydantic transformation. The fixture normalizes
+declared values before DRF validation; its service persists validated values only
+for supplied update fields. These are application-owned policies, not new Nova
+runtime behavior. Document import delegates to that service, while HTTP exercises
+the generated serializer and ORM. See the <a href="../cross-adapter-validation/">suite</a>
+and <a href="../drf/">existing DRF contract</a>.</p>
 <h2 id="3-persistence-safety">3. Persistence Safety</h2>
 <p>Adopt <strong>all-or-nothing batch persistence</strong> for the first example. A later
 best-effort mode would need a separately named and tested contract.</p>
@@ -1636,7 +1676,8 @@ demonstrate a recurring need and a stable shared contract. First-party applicati
 use alone does not establish that demand.</p>
 <h2 id="reproduce-the-existing-baseline">Reproduce the existing baseline</h2>
 <p>Run these commands from a Nova repository checkout with the merged PATCH tests.
-They exercise the existing baseline, not the planned importer or approval API.</p>
+They exercise repository test fixtures, including the Unreleased single-document
+adapter where present, not a public importer or approval API.</p>
 <pre><code class="language-bash">uv sync --locked --all-extras --dev
 uv run --locked pytest -q --tb=short -W error::pytest.PytestWarning \
   tests/patch_contracts tests/ecosystem tests/architecture tests/typing \

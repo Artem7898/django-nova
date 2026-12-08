@@ -366,6 +366,8 @@
       
         
       
+        
+      
     
     
     
@@ -691,6 +693,34 @@
     
   
     Batch Validation & Approval Contract
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-adapter-validation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross-adapter invoice validation
   
 
     
@@ -1393,6 +1423,12 @@ their normal handling requirements.</p>
 the transformed Pydantic model back to Django. Persisted values follow DRF
 conversion and the <a href="../validation/">Nova/Django validation lifecycle</a>. This is
 distinct from adapting files and foreign keys for validation.</p>
+<p>The Unreleased <a href="../cross-adapter-validation/">cross-adapter invoice suite</a>
+demonstrates an application-owned normalization boundary shared with document
+import and a domain service. Its view normalizes supplied fields before the
+generated serializer, preserves omission/null, and translates save-time errors
+for that test application. These policies are not added to Nova's generated
+serializer or global exception handling.</p>
 <h2 id="fields-defaults-and-updates">Fields, defaults, and updates</h2>
 <table>
 <thead>
