@@ -73,12 +73,18 @@ the transformed Pydantic model back to Django. Persisted values follow DRF
 conversion and the [Nova/Django validation lifecycle](validation.md). This is
 distinct from adapting files and foreign keys for validation.
 
-The Unreleased [cross-adapter invoice suite](cross-adapter-validation.md)
+The 0.6.6 [cross-adapter invoice suite](cross-adapter-validation.md)
 demonstrates an application-owned normalization boundary shared with document
 import and a domain service. Its view normalizes supplied fields before the
 generated serializer, preserves omission/null, and translates save-time errors
 for that test application. These policies are not added to Nova's generated
 serializer or global exception handling.
+
+The [Persistence Safety example](persistence-safety.md) adds a separate
+application service with transactions and row locks. The generated DRF serializer
+does not acquire those locks automatically. An application that needs the same
+concurrency policy must arrange locking, fresh-state validation and persistence
+inside its own transaction; validating a stale instance is insufficient.
 
 ## Fields, defaults, and updates
 
@@ -174,7 +180,7 @@ boundaries. Rejected updates compare the entire database row, including fields
 that were valid in the same request. Save-time `NovaValidationError` propagation
 remains unchanged; these tests do not introduce an HTTP exception handler.
 
-The Unreleased extension creates an invoice through POST using a counted USD
+The 0.6.6 extension creates an invoice through POST using a counted USD
 default and commits it before installing a separate EUR default. It repeats the
 same PATCH twice and checks the whole stored row, complete validation candidates,
 and both counters after each request. A subsequent control POST must use EUR

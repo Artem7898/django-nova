@@ -33,7 +33,7 @@ and author-reported application use from independent pilot evidence.
 |---|---|---|
 | Field compilation | MRO-based type lookup; fallback to `Any`; Decimal and UUID mappings; decimal digit constraints | Fallback to `Any` does not enforce a specialized field type. Full Django/Pydantic equivalence for all values is not established. |
 | Field defaults | Callable defaults are evaluated per Pydantic instance when omitted; generated datetime fields may be omitted | Database-generated defaults and all primary-key configurations need separate contracts. |
-| PATCH field presence | A shared invoice fixture distinguishes omission, explicit null, and blank; an unrelated PATCH preserves stored USD when the creation default is EUR; rejected updates leave the tested row unchanged. The Unreleased extension adds a committed USD creation, a live default switch, and repeated PATCH controls. | 46 focused cases passed on SQLite; the author reported 46 passed on PostgreSQL. Document import, batch atomicity, approval, and concurrent writers remain separate work. |
+| PATCH field presence | A shared invoice fixture distinguishes omission, explicit null, and blank; an unrelated PATCH preserves stored USD when the creation default is EUR; rejected updates leave the tested row unchanged. The 0.6.6 extension adds a committed USD creation, a live default switch, and repeated PATCH controls. | The 46-case sequential regression passes on SQLite and PostgreSQL. Import and persistence have their own contracts below; approval remains planned. |
 | Scalar serialization | Schema whitelist; generated-schema exclusions; file names serialized as strings; unrelated M2M fields are not accessed | This does not establish nested M2M or reverse-relation support. |
 | Nested foreign keys | Nested schema serialization supports the tested `asave()` scenario with an existing author supplied by ID | Unloaded relations may trigger synchronous SQL. Direct calls from async contexts require separate handling. |
 | Validation configuration | `strict_validation=False` skips Pydantic while retaining Django validation; field errors stop later stages | Two lifecycle entry points remain to be compared before consolidation. |
@@ -44,16 +44,16 @@ and author-reported application use from independent pilot evidence.
 
 ## Batch Validation & Approval Contract
 
-Status: **Regression Contract verified; Cross-Adapter suite implemented and
-verified on SQLite, with PostgreSQL confirmation pending; later stages planned**.
+Status: **Regression and Cross-Adapter contracts verified; Persistence Safety
+implemented and verified as a test application; approval and audit planned**.
 The [detailed contract and acceptance matrix](docs/batch-validation-approval.md)
 defines scope, runnable baseline commands, and the evidence required at each step.
 
 | Stage | Status | Acceptance criterion |
 |---|---|---|
 | Regression Contract | Completed for the tested sequential scenarios | Create and commit an invoice using its USD default, replace the active Django/Pydantic defaults with a counted EUR factory, and repeat the same PATCH twice. Both reads retain USD, updates make zero EUR-default calls, and a subsequent control create uses EUR once. |
-| Cross-Adapter Validation Suite | Test-only implementation; SQLite verified, PostgreSQL pending | 30 scenarios execute through document import, a typed service, and real DRF HTTP. Compare normalized commands, preserved field presence, domain decisions and stored values. See the [suite and limits](docs/cross-adapter-validation.md). |
-| Persistence Safety | Partial for single-row rejection | Explicit rollback, an all-or-nothing batch, and coordinated PostgreSQL writers prove that rejected work contributes no business writes and cannot overwrite an accepted concurrent update. |
+| Cross-Adapter Validation Suite | Test-only implementation verified on SQLite and PostgreSQL | 30 scenarios execute through document import, a typed service, and real DRF HTTP. The author reported 106 passing PostgreSQL contract cases; see the [suite and limits](docs/cross-adapter-validation.md). |
+| Persistence Safety | Test-only implementation; 140 combined PostgreSQL cases pass, including 34 new cases | Rollback after actual writes, atomic batches and durable retry receipts, and six coordinated PostgreSQL contention cases. See the [application-owned lock policy and limitations](docs/persistence-safety.md). |
 | Batch approval | Planned | Approval binds an authorized reviewer to an immutable batch revision and target record versions; stale, modified, revoked, and replayed approvals cannot apply unintended writes. |
 | Audit example and documentation | Planned | An English walkthrough and fictional invoice app reproduce accepted/rejected outcomes; a rejection event remains inspectable without persisting rejected invoice changes. |
 | Independent review and pilots | Planned | Invite AI Lounge participants and Django teams, collect consented reproducible cases, and consider a public testing API only after independent pilots establish a recurring need. |
@@ -61,19 +61,20 @@ defines scope, runnable baseline commands, and the evidence required at each ste
 - [x] Record the merged PATCH suite and its exact green CI baseline.
 - [x] Document first-party use in `ai-agents-platform` with pinned source evidence.
 - [x] Extend the regression with a changed default, two identical PATCH requests, and an EUR control create.
-- [x] Verify the Unreleased regression extension on PostgreSQL: the author reported 46 passed in 1.63s, with no skips.
+- [x] Verify the repeated-PATCH regression on PostgreSQL: the author reported 46 passed in 1.63s, with no skips.
 - [x] Add test-only document import and a domain service around one shared sparse command contract.
 - [x] Define and test normalization, presence, create/update, and coarse error categories/paths across the three entry points on SQLite.
-- [ ] Confirm the new Cross-Adapter suite on PostgreSQL and record its own CI evidence.
-- [ ] Test rejected updates, explicit rollback, batch failure positions, and coordinated concurrent writes.
+- [x] Confirm Cross-Adapter on PostgreSQL (author: 106 passed) and record the green PR #87 merge baseline in the persistence guide.
+- [x] Test rejected updates, rollback after writes, batch failure positions, replay identity, and coordinated PostgreSQL writers.
 - [ ] Specify preview, approval, revalidation, version checks, and idempotent apply behavior.
 - [ ] Add a synthetic rejection-audit example and a reproducible English walkthrough.
 - [ ] Gather independent pilot evidence before proposing a stable public testing API.
 
-The **0.6.5 release scope** includes the completed PATCH presence tests and
-adoption/roadmap documentation. Unfinished stages above remain planned and are
-not part of the release's runtime API. Package publication follows the verified
-release workflow; Nova retains its **Beta** classifier.
+The **0.6.6 release scope** includes the completed repeated-PATCH, Cross-Adapter
+and Persistence Safety repository contracts and documentation. These examples
+do not add a public importer, batch API or automatic DRF transaction policy.
+Approval, rejection audit and independent pilots remain planned. Publication
+requires CI for the release commit; Nova retains its **Beta** classifier.
 
 ## Remaining work
 

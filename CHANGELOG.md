@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## [0.6.6] - 2026-12-08
+
+### Overview
+
+Extend the repository's fictional invoice contracts with changed-default PATCH
+replay, cross-adapter validation, and transactional persistence safety. The
+application examples and tests stay in the source repository; they are not a
+new Nova runtime API or part of the installed wheel. Runtime behavior and
+dependency versions are unchanged from 0.6.5; development status remains **Beta**.
+Approval snapshots, rejection auditing, and independent pilots remain planned.
+
+### Persistence safety
+
+- Add 34 contract cases using real transaction boundaries: rollback after SQL
+  writes and database errors, nested transaction rollback, first/middle/last
+  batch failures, and commit-only callback observations.
+- Add a test-only atomic invoice service and unique batch receipt. Commit
+  business rows and receipt together; return original IDs on identical replay
+  without new writes/default calls, and reject a reused ID with changed content,
+  field presence, ordering, or provenance.
+- Coordinate PostgreSQL writers using separate connections and observed
+  `pg_blocking_pids()` waits. Lock rows before fresh-state validation; verify
+  disjoint updates, rejected waiters, rollback handoff, concurrent batch retries,
+  and overlapping batches with reversed input order.
+- Document the application-owned lock policy, single-database scope, Python
+  state after rollback, and the limits of `on_commit`. No automatic locking is
+  added to Nova's generated DRF adapter, and a batch fingerprint is not approval.
+
 ### Cross-adapter invoice validation contracts
 
 - Add 30 shared fictional invoice scenarios, each executed through structured
@@ -19,9 +47,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Document parsing delegates to the service; DRF uses Nova's real generated
   serializer. No new public adapter or financial-processing API is introduced.
 - Add 60 cases; verify 106 PATCH-contract cases and 350 overlapping combined
-  targeted cases on SQLite. The new PostgreSQL acceptance run remains pending.
-  Batch atomicity, concurrency, approval snapshots, and rejection auditing remain
-  planned. Runtime source, dependency versions, and package version are unchanged.
+  targeted cases on SQLite. Record the author's PostgreSQL acceptance run:
+  106 passed in 3.75s with no skips. Persistence safety is covered separately
+  in this release; approval snapshots and rejection auditing remain planned.
 
 ### Repeated PATCH after a creation-default change
 
@@ -33,7 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add a subsequent control POST proving the EUR factory is active and runs once.
   Repeat omission/null, field, cross-field, and model-clean rejection controls
   after the switch. Restore default bindings and Django's cached callable even
-  after exceptions. Runtime source, dependencies, and package version are unchanged.
+  after exceptions. Runtime behavior and dependency versions are unchanged.
 - Verify the focused contract on SQLite (46 passed) and record the author's
   PostgreSQL run (46 passed in 1.63s, no skips). This closes the sequential
   changed-default/repeated-PATCH acceptance gate. It does not establish batch
@@ -580,4 +608,5 @@ None - fully backward compatible.
 
 [0.6.3]: https://github.com/Artem7898/django-nova/compare/v0.6.2...v0.6.3
 [0.6.4]: https://github.com/Artem7898/django-nova/compare/v0.6.3...v0.6.4
+[0.6.6]: https://github.com/Artem7898/django-nova/compare/v0.6.5...v0.6.6
 [0.6.5]: https://github.com/Artem7898/django-nova/compare/v0.6.4...v0.6.5
