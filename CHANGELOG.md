@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Cross-adapter invoice validation contracts
+
+- Add 30 shared fictional invoice scenarios, each executed through structured
+  document import, a typed application service, and a real DRF HTTP entry point.
+  Reuse the existing invoice model/schema and compare domain decisions, error
+  categories/paths, normalized stored values, and original supplied-field sets.
+- Define a test-only normalization policy, preserve document provenance and
+  omission/null/blank distinctions, and exercise complete merged validation,
+  rejected single-row writes, legacy-state repair, and changed-default replay.
+  Document parsing delegates to the service; DRF uses Nova's real generated
+  serializer. No new public adapter or financial-processing API is introduced.
+- Add 60 cases; verify 106 PATCH-contract cases and 350 overlapping combined
+  targeted cases on SQLite. The new PostgreSQL acceptance run remains pending.
+  Batch atomicity, concurrency, approval snapshots, and rejection auditing remain
+  planned. Runtime source, dependency versions, and package version are unchanged.
+
 ### Repeated PATCH after a creation-default change
 
 - Extend the existing invoice contract with 13 regression cases. Commit an

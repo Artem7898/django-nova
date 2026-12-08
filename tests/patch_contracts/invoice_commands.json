@@ -1,0 +1,484 @@
+[
+  {
+    "id": "create-explicit",
+    "operation": "create",
+    "values": {
+      "title": " Invoice ",
+      "amount": " 12.5 ",
+      "currency": " usd ",
+      "settlement_currency": "usd",
+      "note": " Memo "
+    },
+    "stored": {
+      "title": "Invoice",
+      "amount": "12.50",
+      "currency": "USD",
+      "settlement_currency": "USD",
+      "note": "Memo"
+    },
+    "default_calls": 0
+  },
+  {
+    "id": "create-defaults",
+    "operation": "create",
+    "values": {
+      "title": "Default invoice",
+      "amount": "5",
+      "settlement_currency": "eur"
+    },
+    "stored": {
+      "title": "Default invoice",
+      "amount": "5.00",
+      "currency": "EUR",
+      "settlement_currency": "EUR",
+      "note": "Default memo"
+    },
+    "default_calls": 1
+  },
+  {
+    "id": "create-null-note",
+    "operation": "create",
+    "values": {
+      "title": "Null note",
+      "amount": "5.00",
+      "currency": "USD",
+      "settlement_currency": "USD",
+      "note": null
+    },
+    "stored": {
+      "title": "Null note",
+      "amount": "5.00",
+      "currency": "USD",
+      "settlement_currency": "USD",
+      "note": null
+    },
+    "default_calls": 0
+  },
+  {
+    "id": "create-missing-required",
+    "operation": "create",
+    "values": {
+      "amount": "5.00",
+      "currency": "USD",
+      "settlement_currency": "USD"
+    },
+    "issues": [
+      [
+        "invalid_field",
+        [
+          "title"
+        ]
+      ]
+    ],
+    "default_calls": 0
+  },
+  {
+    "id": "create-null-currency",
+    "operation": "create",
+    "values": {
+      "title": "Null currency",
+      "amount": "5.00",
+      "currency": null,
+      "settlement_currency": "USD"
+    },
+    "issues": [
+      [
+        "invalid_field",
+        [
+          "currency"
+        ]
+      ]
+    ],
+    "default_calls": 0
+  },
+  {
+    "id": "create-cross-field",
+    "operation": "create",
+    "values": {
+      "title": "Wrong currency",
+      "amount": "5.00",
+      "currency": "USD",
+      "settlement_currency": "EUR"
+    },
+    "issues": [
+      [
+        "invalid_state",
+        []
+      ]
+    ],
+    "default_calls": 0
+  },
+  {
+    "id": "create-model-clean",
+    "operation": "create",
+    "values": {
+      "title": "Rejected by model clean",
+      "amount": "5.00",
+      "currency": "USD",
+      "settlement_currency": "USD"
+    },
+    "issues": [
+      [
+        "invalid_field",
+        [
+          "title"
+        ]
+      ]
+    ],
+    "default_calls": 0
+  },
+  {
+    "id": "empty-update",
+    "operation": "update",
+    "values": {},
+    "changes": {},
+    "default_calls": 0
+  },
+  {
+    "id": "update-title-only",
+    "operation": "update",
+    "values": {
+      "title": " Renamed invoice "
+    },
+    "changes": {
+      "title": "Renamed invoice"
+    },
+    "default_calls": 0
+  },
+  {
+    "id": "update-note-null",
+    "operation": "update",
+    "values": {
+      "note": null
+    },
+    "changes": {
+      "note": null
+    },
+    "default_calls": 0
+  },
+  {
+    "id": "update-note-blank",
+    "operation": "update",
+    "values": {
+      "note": "  "
+    },
+    "changes": {
+      "note": ""
+    },
+    "default_calls": 0
+  },
+  {
+    "id": "update-decimal",
+    "operation": "update",
+    "values": {
+      "amount": "7.5"
+    },
+    "changes": {
+      "amount": "7.50"
+    },
+    "default_calls": 0
+  },
+  {
+    "id": "update-both-currencies",
+    "operation": "update",
+    "values": {
+      "currency": " eur ",
+      "settlement_currency": "eur"
+    },
+    "changes": {
+      "currency": "EUR",
+      "settlement_currency": "EUR"
+    },
+    "default_calls": 0
+  },
+  {
+    "id": "update-zero",
+    "operation": "update",
+    "values": {
+      "title": "Must not persist",
+      "amount": "0",
+      "note": null
+    },
+    "issues": [
+      [
+        "invalid_field",
+        [
+          "amount"
+        ]
+      ]
+    ],
+    "default_calls": 0
+  },
+  {
+    "id": "update-negative",
+    "operation": "update",
+    "values": {
+      "title": "Must not persist",
+      "amount": "-1.00"
+    },
+    "issues": [
+      [
+        "invalid_field",
+        [
+          "amount"
+        ]
+      ]
+    ],
+    "default_calls": 0
+  },
+  {
+    "id": "update-currency-null",
+    "operation": "update",
+    "values": {
+      "title": "Must not persist",
+      "currency": null
+    },
+    "issues": [
+      [
+        "invalid_field",
+        [
+          "currency"
+        ]
+      ]
+    ],
+    "default_calls": 0
+  },
+  {
+    "id": "update-amount-null",
+    "operation": "update",
+    "values": {
+      "title": "Must not persist",
+      "amount": null
+    },
+    "issues": [
+      [
+        "invalid_field",
+        [
+          "amount"
+        ]
+      ]
+    ],
+    "default_calls": 0
+  },
+  {
+    "id": "update-title-null",
+    "operation": "update",
+    "values": {
+      "title": null,
+      "note": null
+    },
+    "issues": [
+      [
+        "invalid_field",
+        [
+          "title"
+        ]
+      ]
+    ],
+    "default_calls": 0
+  },
+  {
+    "id": "update-title-blank",
+    "operation": "update",
+    "values": {
+      "title": "  ",
+      "note": null
+    },
+    "issues": [
+      [
+        "invalid_field",
+        [
+          "title"
+        ]
+      ]
+    ],
+    "default_calls": 0
+  },
+  {
+    "id": "update-title-short",
+    "operation": "update",
+    "values": {
+      "title": "Hi",
+      "note": null
+    },
+    "issues": [
+      [
+        "invalid_field",
+        [
+          "title"
+        ]
+      ]
+    ],
+    "default_calls": 0
+  },
+  {
+    "id": "update-invalid-currency",
+    "operation": "update",
+    "values": {
+      "currency": "GBP",
+      "settlement_currency": "USD"
+    },
+    "issues": [
+      [
+        "invalid_field",
+        [
+          "currency"
+        ]
+      ]
+    ],
+    "default_calls": 0
+  },
+  {
+    "id": "update-cross-field",
+    "operation": "update",
+    "values": {
+      "title": "Must not persist",
+      "settlement_currency": "EUR",
+      "note": null
+    },
+    "issues": [
+      [
+        "invalid_state",
+        []
+      ]
+    ],
+    "default_calls": 0
+  },
+  {
+    "id": "update-model-clean",
+    "operation": "update",
+    "values": {
+      "title": "Rejected by model clean",
+      "note": null
+    },
+    "issues": [
+      [
+        "invalid_field",
+        [
+          "title"
+        ]
+      ]
+    ],
+    "default_calls": 0
+  },
+  {
+    "id": "invalid-existing-state",
+    "operation": "update",
+    "existing_changes": {
+      "settlement_currency": "EUR"
+    },
+    "values": {
+      "title": "Must not persist"
+    },
+    "issues": [
+      [
+        "invalid_state",
+        []
+      ]
+    ],
+    "default_calls": 0
+  },
+  {
+    "id": "repair-existing-state",
+    "operation": "update",
+    "existing_changes": {
+      "settlement_currency": "EUR"
+    },
+    "values": {
+      "settlement_currency": "USD",
+      "title": "Repaired invoice"
+    },
+    "changes": {
+      "settlement_currency": "USD",
+      "title": "Repaired invoice"
+    },
+    "default_calls": 0
+  },
+  {
+    "id": "precision-rejected",
+    "operation": "update",
+    "values": {
+      "amount": "1.001",
+      "note": null
+    },
+    "issues": [
+      [
+        "invalid_field",
+        [
+          "amount"
+        ]
+      ]
+    ],
+    "codec_rejected": true,
+    "default_calls": 0
+  },
+  {
+    "id": "overflow-rejected",
+    "operation": "update",
+    "values": {
+      "amount": "1000000.00"
+    },
+    "issues": [
+      [
+        "invalid_field",
+        [
+          "amount"
+        ]
+      ]
+    ],
+    "codec_rejected": true,
+    "default_calls": 0
+  },
+  {
+    "id": "nonfinite-rejected",
+    "operation": "update",
+    "values": {
+      "amount": "NaN"
+    },
+    "issues": [
+      [
+        "invalid_field",
+        [
+          "amount"
+        ]
+      ]
+    ],
+    "codec_rejected": true,
+    "default_calls": 0
+  },
+  {
+    "id": "float-rejected",
+    "operation": "update",
+    "values": {
+      "amount": 1.25
+    },
+    "issues": [
+      [
+        "invalid_field",
+        [
+          "amount"
+        ]
+      ]
+    ],
+    "codec_rejected": true,
+    "default_calls": 0
+  },
+  {
+    "id": "unknown-field",
+    "operation": "update",
+    "values": {
+      "title": "Must not persist",
+      "unknown": "value"
+    },
+    "issues": [
+      [
+        "unknown_field",
+        [
+          "unknown"
+        ]
+      ]
+    ],
+    "codec_rejected": true,
+    "default_calls": 0
+  }
+]
