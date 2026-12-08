@@ -34,10 +34,12 @@ and workflow execution infrastructure.
 
 This is first-party application use. See the [integration evidence](docs/adoption.md)
 for the pinned Nova revision, source references, and the scope of verification.
-The next planned workstream is the
-[Batch Validation & Approval Contract](docs/batch-validation-approval.md):
-consistent document-import, domain-service, and DRF validation, with explicit
-batch persistence and approval rules.
+The [Batch Validation & Approval Contract](docs/batch-validation-approval.md)
+now includes repository examples for repeated PATCH, cross-adapter validation,
+and [transactional persistence safety](docs/persistence-safety.md). The latter
+tests rollback, atomic batches, retry receipts and coordinated PostgreSQL writers.
+Approval snapshots, rejection auditing and independent pilots remain planned;
+these examples do not introduce a public Nova batch or approval API.
 
 ## Philosophy
 

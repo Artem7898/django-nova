@@ -1,5 +1,6 @@
 """One invoice domain shared by schema, serializer and HTTP PATCH contracts."""
 
+import json
 from contextlib import contextmanager
 from decimal import Decimal
 from types import SimpleNamespace
@@ -60,6 +61,49 @@ class PatchInvoice(NovaModel):
     def clean(self):
         if self.title == "Rejected by model clean":
             raise ValidationError({"title": "Invoice is locked"})
+
+
+class InvoiceBatchReceipt(models.Model):
+    """Test-only idempotency receipt, committed with the batch's business rows."""
+
+    batch_id = models.CharField(max_length=80, unique=True)
+    fingerprint = models.CharField(max_length=64)
+    result_ids = models.JSONField(default=list)
+
+    class Meta:
+        app_label = "tests"
+
+
+@pytest.fixture
+def batch_receipt_model():
+    return InvoiceBatchReceipt
+
+
+@pytest.fixture
+def invoice_document():
+    def build(operation, invoice_id, values, *, document_id="fictional-batch-001", row=1):
+        return json.dumps(
+            {
+                "format": "nova-invoice-document-v1",
+                "document_id": document_id,
+                "row": row,
+                "operation": operation,
+                "invoice_id": invoice_id,
+                "values": values,
+            }
+        )
+
+    return build
+
+
+@pytest.fixture
+def atomic_service(invoice_domain, batch_receipt_model):
+    from tests.patch_contracts.persistence_support import AtomicInvoiceService
+
+    def build(**hooks):
+        return AtomicInvoiceService(invoice_domain, batch_receipt_model, **hooks)
+
+    return build
 
 
 @pytest.fixture

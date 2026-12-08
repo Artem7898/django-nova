@@ -50,6 +50,7 @@ nav:
       - Django REST Framework: drf.md
       - Batch Validation & Approval Contract: batch-validation-approval.md
       - Cross-adapter invoice validation: cross-adapter-validation.md
+      - Invoice persistence safety: persistence-safety.md
       - Tracing: tracing.md
       - Migrations: migrations.md
       - Testing and benchmarks: testing.md

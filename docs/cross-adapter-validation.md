@@ -1,7 +1,7 @@
 # Cross-adapter invoice validation
 
-**Unreleased, test-only application contract.** The SQLite checks below pass;
-the new PostgreSQL acceptance run is still required. This work adds no importer,
+**0.6.6, test-only application contract.** SQLite and PostgreSQL checks pass.
+This work adds no importer,
 domain-service API, approval system, or normalization policy to Nova's runtime.
 
 ## What is compared
@@ -108,9 +108,11 @@ application's view. Nova's public exception behavior remains unchanged.
 
 Local verification: **60 new cases**, **106 passing PATCH-contract cases** in
 total; the combined targeted suite passes **350 cases** on SQLite. These suites
-overlap and must not be added. PostgreSQL for the new suite has not been run in
-this environment. The earlier 46-case PostgreSQL result covers only the preceding
-Regression Contract.
+overlap and must not be added. The author subsequently reported **106 passed
+in 3.75s on PostgreSQL, with no skips**, closing this acceptance gate. PR #87
+merged the suite; its exact green baseline is linked from the
+[Persistence Safety guide](persistence-safety.md). The earlier 46-case
+PostgreSQL result covers only the preceding Regression Contract.
 
 Deliberate in-process faults are checked separately: dropping explicit null,
 filling an omitted update currency from its creation default, bypassing model
@@ -118,9 +120,10 @@ validation, and bypassing the DRF validation bridge must make the selected
 contract fail. No mutated runtime files are shipped.
 
 This stage establishes tested sequential record-state behavior only. Explicit
-rollback after prior writes, all-or-nothing batches, concurrent writers, revision
-checks, immutable approval snapshots, rejection auditing, authentication, missing
-record handling, and OCR/LLM extraction remain outside this fixture's scope.
+rollback after prior writes, all-or-nothing batches and coordinated writers are
+covered separately by the [persistence example](persistence-safety.md). Revision
+checks, immutable approval snapshots, rejection auditing, authentication and
+OCR/LLM extraction remain planned or outside this fixture's scope.
 
 ## Reproduce
 
@@ -136,7 +139,7 @@ uv run --locked pytest -q --tb=short -W error::pytest.PytestWarning \
   tests/query/test_drf_compiler.py tests/docs/test_dogfooding_demo.py
 ```
 
-Required PostgreSQL confirmation:
+PostgreSQL reproduction:
 
 ```bash
 docker compose -p nova-orm-tests \

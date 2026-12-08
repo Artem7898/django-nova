@@ -1,8 +1,8 @@
 # Batch Validation & Approval Contract
 
-**Status: the sequential Regression Contract is verified on SQLite and PostgreSQL.
-The test-only Cross-Adapter suite is implemented and verified on SQLite;
-its PostgreSQL confirmation is pending. Batch and approval stages remain planned.**
+**Status: Regression, Cross-Adapter and Persistence Safety contracts are verified
+in the repository's test application, including PostgreSQL. Approval, rejection
+audit and independent pilots remain planned.**
 This page specifies development stages and acceptance criteria. It does not
 introduce a public batch-validation API, approval service, document importer,
 or financial-processing guarantee.
@@ -31,7 +31,7 @@ combined count or evidence that the future stages below are implemented.
 
 Two module import paths for one DRF adapter are not two independently implemented
 input adapters. The original 0.6.5 fixture starts with an EUR default and explicitly
-saves USD. The Unreleased extension adds 13 cases to that same domain, bringing
+saves USD. The 0.6.6 extension adds 13 cases to that same domain, bringing
 `tests/patch_contracts` to 46 passing SQLite cases. It replaces the default after
 committed creation and repeats PATCH requests. The author subsequently reported
 **46 passed in 1.63s on PostgreSQL, with no skips**, using
@@ -44,7 +44,7 @@ earlier writes, or concurrency safety.
 
 ## 1. Regression Contract
 
-The Unreleased tests extend the existing fixture rather than create a second
+The 0.6.6 tests extend the existing fixture rather than create a second
 invoice contract. The implemented sequence is:
 
 1. Start with a counted USD creation default, create and commit an invoice
@@ -100,11 +100,13 @@ or other external effects.
 
 ## 2. Cross-Adapter Validation Suite
 
-The Unreleased [Cross-Adapter suite](cross-adapter-validation.md) implements one
+The 0.6.6 [Cross-Adapter suite](cross-adapter-validation.md) implements one
 synthetic invoice domain and three explicit test entry points. It adds 60 cases,
 including 30 scenarios each run through all three paths. The 106-case combined
-PATCH suite and 350-case targeted suite pass on SQLite; PostgreSQL confirmation
-for these additions is still required. These are overlapping counts.
+PATCH suite and 350-case targeted suite pass on SQLite. The author reported
+106 passed in 3.75s on PostgreSQL, without skips. PR #87 merged this work;
+its green baseline is recorded in the [persistence guide](persistence-safety.md).
+These are overlapping counts.
 
 The implementation's declared boundaries are:
 
@@ -138,7 +140,12 @@ and [existing DRF contract](drf.md).
 
 ## 3. Persistence Safety
 
-Adopt **all-or-nothing batch persistence** for the first example. A later
+Implemented in the [test-only persistence service and suite](persistence-safety.md):
+34 new cases, including six PostgreSQL-only contention cases. The combined
+contract suite passes 140 cases on PostgreSQL 17.12 with no skips. The release
+commit still needs its own configured PostgreSQL 16 CI run.
+
+The example adopts **all-or-nothing batch persistence**. A later
 best-effort mode would need a separately named and tested contract.
 
 | Scenario | Required observation |
@@ -159,6 +166,14 @@ single test transaction cannot establish PostgreSQL locking behavior.
 Do not use them as a shortcut without an explicit validated persistence path
 and database constraints. A rejected `save()` may leave an in-memory instance
 mutated even when the database is unchanged; assert those states separately.
+
+The implementation locks existing rows before reading, merging, validating and
+saving. Batch targets are locked in sorted primary-key order. A unique batch ID
+and fingerprint bind normalized commands, presence, order and provenance to a
+receipt committed with the invoice changes. Identical retries return original
+IDs without another application; changed content with the same ID is rejected.
+This is an application-owned single-database policy, not approval or an automatic
+property of Nova's DRF adapter. `on_commit` observers are not a durable outbox.
 
 ## 4. Batch approval
 
@@ -224,7 +239,7 @@ use alone does not establish that demand.
 ## Reproduce the existing baseline
 
 Run these commands from a Nova repository checkout with the merged PATCH tests.
-They exercise repository test fixtures, including the Unreleased single-document
+They exercise repository test fixtures, including the single-document
 adapter where present, not a public importer or approval API.
 
 ```bash
@@ -260,8 +275,9 @@ uv run --locked --with-requirements docs/requirements.txt mkdocs build --strict 
 
 ## Release boundary
 
-The **0.6.5 release scope** includes the completed PATCH presence regressions
-and adoption/roadmap documentation. The remaining milestones stay planned until
-their own tests and evidence exist; 0.6.5 does not introduce a batch-validation
-or approval API. Runtime behavior, dependency versions, and Nova's **Beta**
-status remain unchanged from 0.6.4.
+The **0.6.6 release scope** includes repeated PATCH, cross-adapter validation,
+and the application-owned Persistence Safety example with its tests and docs.
+Approval snapshots, rejection auditing and independent pilots remain planned.
+The installed Nova runtime gains no public batch-validation or approval API.
+Runtime behavior, dependency versions, and **Beta** status remain unchanged
+from 0.6.5. The harness is available from the source repository, not the wheel.
