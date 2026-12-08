@@ -44,14 +44,15 @@ and author-reported application use from independent pilot evidence.
 
 ## Batch Validation & Approval Contract
 
-Status: **Regression Contract verified; remaining workstream stages planned**.
+Status: **Regression Contract verified; Cross-Adapter suite implemented and
+verified on SQLite, with PostgreSQL confirmation pending; later stages planned**.
 The [detailed contract and acceptance matrix](docs/batch-validation-approval.md)
 defines scope, runnable baseline commands, and the evidence required at each step.
 
 | Stage | Status | Acceptance criterion |
 |---|---|---|
 | Regression Contract | Completed for the tested sequential scenarios | Create and commit an invoice using its USD default, replace the active Django/Pydantic defaults with a counted EUR factory, and repeat the same PATCH twice. Both reads retain USD, updates make zero EUR-default calls, and a subsequent control create uses EUR once. |
-| Cross-Adapter Validation Suite | Planned | One synthetic invoice domain and shared scenarios exercise document import, a domain service, and DRF; the same normalized command has the same domain outcome without filling omitted update fields. |
+| Cross-Adapter Validation Suite | Test-only implementation; SQLite verified, PostgreSQL pending | 30 scenarios execute through document import, a typed service, and real DRF HTTP. Compare normalized commands, preserved field presence, domain decisions and stored values. See the [suite and limits](docs/cross-adapter-validation.md). |
 | Persistence Safety | Partial for single-row rejection | Explicit rollback, an all-or-nothing batch, and coordinated PostgreSQL writers prove that rejected work contributes no business writes and cannot overwrite an accepted concurrent update. |
 | Batch approval | Planned | Approval binds an authorized reviewer to an immutable batch revision and target record versions; stale, modified, revoked, and replayed approvals cannot apply unintended writes. |
 | Audit example and documentation | Planned | An English walkthrough and fictional invoice app reproduce accepted/rejected outcomes; a rejection event remains inspectable without persisting rejected invoice changes. |
@@ -61,8 +62,9 @@ defines scope, runnable baseline commands, and the evidence required at each ste
 - [x] Document first-party use in `ai-agents-platform` with pinned source evidence.
 - [x] Extend the regression with a changed default, two identical PATCH requests, and an EUR control create.
 - [x] Verify the Unreleased regression extension on PostgreSQL: the author reported 46 passed in 1.63s, with no skips.
-- [ ] Add a document-import adapter and domain service around one shared command contract.
-- [ ] Define normalization, presence, create/update, and domain error semantics before comparing adapters.
+- [x] Add test-only document import and a domain service around one shared sparse command contract.
+- [x] Define and test normalization, presence, create/update, and coarse error categories/paths across the three entry points on SQLite.
+- [ ] Confirm the new Cross-Adapter suite on PostgreSQL and record its own CI evidence.
 - [ ] Test rejected updates, explicit rollback, batch failure positions, and coordinated concurrent writes.
 - [ ] Specify preview, approval, revalidation, version checks, and idempotent apply behavior.
 - [ ] Add a synthetic rejection-audit example and a reproducible English walkthrough.

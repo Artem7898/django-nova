@@ -1,7 +1,8 @@
 # Batch Validation & Approval Contract
 
 **Status: the sequential Regression Contract is verified on SQLite and PostgreSQL.
-Import, batch, and approval stages remain planned.**
+The test-only Cross-Adapter suite is implemented and verified on SQLite;
+its PostgreSQL confirmation is pending. Batch and approval stages remain planned.**
 This page specifies development stages and acceptance criteria. It does not
 introduce a public batch-validation API, approval service, document importer,
 or financial-processing guarantee.
@@ -99,7 +100,13 @@ or other external effects.
 
 ## 2. Cross-Adapter Validation Suite
 
-Use one synthetic invoice application and three explicit test entry points:
+The Unreleased [Cross-Adapter suite](cross-adapter-validation.md) implements one
+synthetic invoice domain and three explicit test entry points. It adds 60 cases,
+including 30 scenarios each run through all three paths. The 106-case combined
+PATCH suite and 350-case targeted suite pass on SQLite; PostgreSQL confirmation
+for these additions is still required. These are overlapping counts.
+
+The implementation's declared boundaries are:
 
 | Entry point | Responsibility before the shared domain decision |
 |---|---|
@@ -107,23 +114,27 @@ Use one synthetic invoice application and three explicit test entry points:
 | Domain service | Accept a typed create/update command, load the existing record when needed, and apply the same normalization and validation policy. |
 | DRF | Decode transport input, preserve the sparse write set, perform HTTP-specific checks, and hand the corresponding command to the shared policy. |
 
-Define the normalized command before asserting agreement: operation kind,
+The normalized command specifies operation kind,
 record identity, expected revision, supplied-field set, typed values, and
-schema/policy version. Creation defaults belong only to a declared creation
+schema/policy version. The current fixture permits only `expected_revision=None`;
+revision enforcement is a later persistence/approval concern. Creation defaults belong only to a declared creation
 policy. An omitted update field must not become a defaulted write. Explicit
 null must remain explicit, and permitted coercions must be documented.
 
-The shared scenario matrix should cover valid create/update, omission, null,
+The shared scenario matrix covers valid create/update, omission, null,
 blank strings, decimal normalization and precision, invalid currency, cross-field
 rules, invalid existing state, and a corrected update. For equivalent normalized
-commands, compare the acceptance decision, stable domain error categories and
+commands, tests compare the acceptance decision, coarse domain error categories and
 field paths, and the persisted business values. HTTP status codes, malformed
 document syntax, authentication, and transport error envelopes may differ.
 
 Nova's current generated DRF adapter validates the Pydantic candidate but does
-not automatically persist every Pydantic transformation. Decide and test which
-normalized values the application service writes; do not infer this from a
-successful `model_validate()` call. See the [existing DRF contract](drf.md).
+not automatically persist every Pydantic transformation. The fixture normalizes
+declared values before DRF validation; its service persists validated values only
+for supplied update fields. These are application-owned policies, not new Nova
+runtime behavior. Document import delegates to that service, while HTTP exercises
+the generated serializer and ORM. See the [suite](cross-adapter-validation.md)
+and [existing DRF contract](drf.md).
 
 ## 3. Persistence Safety
 
@@ -213,7 +224,8 @@ use alone does not establish that demand.
 ## Reproduce the existing baseline
 
 Run these commands from a Nova repository checkout with the merged PATCH tests.
-They exercise the existing baseline, not the planned importer or approval API.
+They exercise repository test fixtures, including the Unreleased single-document
+adapter where present, not a public importer or approval API.
 
 ```bash
 uv sync --locked --all-extras --dev

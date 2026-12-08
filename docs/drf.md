@@ -73,6 +73,13 @@ the transformed Pydantic model back to Django. Persisted values follow DRF
 conversion and the [Nova/Django validation lifecycle](validation.md). This is
 distinct from adapting files and foreign keys for validation.
 
+The Unreleased [cross-adapter invoice suite](cross-adapter-validation.md)
+demonstrates an application-owned normalization boundary shared with document
+import and a domain service. Its view normalizes supplied fields before the
+generated serializer, preserves omission/null, and translates save-time errors
+for that test application. These policies are not added to Nova's generated
+serializer or global exception handling.
+
 ## Fields, defaults, and updates
 
 | Case | Behavior |

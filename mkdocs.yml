@@ -49,6 +49,7 @@ nav:
       - Context semantics: context.md
       - Django REST Framework: drf.md
       - Batch Validation & Approval Contract: batch-validation-approval.md
+      - Cross-adapter invoice validation: cross-adapter-validation.md
       - Tracing: tracing.md
       - Migrations: migrations.md
       - Testing and benchmarks: testing.md
