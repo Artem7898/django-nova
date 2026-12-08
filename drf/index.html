@@ -368,6 +368,8 @@
       
         
       
+        
+      
     
     
     
@@ -721,6 +723,34 @@
     
   
     Cross-adapter invoice validation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../persistence-safety/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Invoice persistence safety
   
 
     
@@ -1423,12 +1453,17 @@ their normal handling requirements.</p>
 the transformed Pydantic model back to Django. Persisted values follow DRF
 conversion and the <a href="../validation/">Nova/Django validation lifecycle</a>. This is
 distinct from adapting files and foreign keys for validation.</p>
-<p>The Unreleased <a href="../cross-adapter-validation/">cross-adapter invoice suite</a>
+<p>The 0.6.6 <a href="../cross-adapter-validation/">cross-adapter invoice suite</a>
 demonstrates an application-owned normalization boundary shared with document
 import and a domain service. Its view normalizes supplied fields before the
 generated serializer, preserves omission/null, and translates save-time errors
 for that test application. These policies are not added to Nova's generated
 serializer or global exception handling.</p>
+<p>The <a href="../persistence-safety/">Persistence Safety example</a> adds a separate
+application service with transactions and row locks. The generated DRF serializer
+does not acquire those locks automatically. An application that needs the same
+concurrency policy must arrange locking, fresh-state validation and persistence
+inside its own transaction; validating a stale instance is insufficient.</p>
 <h2 id="fields-defaults-and-updates">Fields, defaults, and updates</h2>
 <table>
 <thead>
@@ -1540,7 +1575,7 @@ the candidate passed to real Pydantic validation at both the adapter and ORM
 boundaries. Rejected updates compare the entire database row, including fields
 that were valid in the same request. Save-time <code>NovaValidationError</code> propagation
 remains unchanged; these tests do not introduce an HTTP exception handler.</p>
-<p>The Unreleased extension creates an invoice through POST using a counted USD
+<p>The 0.6.6 extension creates an invoice through POST using a counted USD
 default and commits it before installing a separate EUR default. It repeats the
 same PATCH twice and checks the whole stored row, complete validation candidates,
 and both counters after each request. A subsequent control POST must use EUR

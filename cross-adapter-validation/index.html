@@ -14,7 +14,7 @@
         <link rel="prev" href="../batch-validation-approval/">
       
       
-        <link rel="next" href="../tracing/">
+        <link rel="next" href="../persistence-safety/">
       
       
         
@@ -335,6 +335,8 @@
   
     
     
+      
+        
       
         
       
@@ -729,6 +731,34 @@
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../persistence-safety/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Invoice persistence safety
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -1362,8 +1392,8 @@
 
 
 <h1 id="cross-adapter-invoice-validation">Cross-adapter invoice validation</h1>
-<p><strong>Unreleased, test-only application contract.</strong> The SQLite checks below pass;
-the new PostgreSQL acceptance run is still required. This work adds no importer,
+<p><strong>0.6.6, test-only application contract.</strong> SQLite and PostgreSQL checks pass.
+This work adds no importer,
 domain-service API, approval system, or normalization policy to Nova's runtime.</p>
 <h2 id="what-is-compared">What is compared</h2>
 <p>The suite reuses <code>PatchInvoice</code>, its Pydantic schema, and its counted creation
@@ -1492,17 +1522,20 @@ framework error codes. Save-time Nova errors become HTTP 400 only in this test
 application's view. Nova's public exception behavior remains unchanged.</p>
 <p>Local verification: <strong>60 new cases</strong>, <strong>106 passing PATCH-contract cases</strong> in
 total; the combined targeted suite passes <strong>350 cases</strong> on SQLite. These suites
-overlap and must not be added. PostgreSQL for the new suite has not been run in
-this environment. The earlier 46-case PostgreSQL result covers only the preceding
-Regression Contract.</p>
+overlap and must not be added. The author subsequently reported <strong>106 passed
+in 3.75s on PostgreSQL, with no skips</strong>, closing this acceptance gate. PR #87
+merged the suite; its exact green baseline is linked from the
+<a href="../persistence-safety/">Persistence Safety guide</a>. The earlier 46-case
+PostgreSQL result covers only the preceding Regression Contract.</p>
 <p>Deliberate in-process faults are checked separately: dropping explicit null,
 filling an omitted update currency from its creation default, bypassing model
 validation, and bypassing the DRF validation bridge must make the selected
 contract fail. No mutated runtime files are shipped.</p>
 <p>This stage establishes tested sequential record-state behavior only. Explicit
-rollback after prior writes, all-or-nothing batches, concurrent writers, revision
-checks, immutable approval snapshots, rejection auditing, authentication, missing
-record handling, and OCR/LLM extraction remain outside this fixture's scope.</p>
+rollback after prior writes, all-or-nothing batches and coordinated writers are
+covered separately by the <a href="../persistence-safety/">persistence example</a>. Revision
+checks, immutable approval snapshots, rejection auditing, authentication and
+OCR/LLM extraction remain planned or outside this fixture's scope.</p>
 <h2 id="reproduce">Reproduce</h2>
 <p>From the repository root:</p>
 <pre><code class="language-bash">uv sync --locked --all-extras --dev
@@ -1513,7 +1546,7 @@ uv run --locked pytest -q --tb=short -W error::pytest.PytestWarning \
   tests/patch_contracts tests/ecosystem tests/architecture tests/typing \
   tests/query/test_drf_compiler.py tests/docs/test_dogfooding_demo.py
 </code></pre>
-<p>Required PostgreSQL confirmation:</p>
+<p>PostgreSQL reproduction:</p>
 <pre><code class="language-bash">docker compose -p nova-orm-tests \
   -f compose.test.yaml -f compose.memcached.test.yaml \
   up -d --wait postgres \
