@@ -77,6 +77,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   how to compare pinned revisions. [P2]
 - Check exact asyncio delay requests and wait for task completion with explicit timeouts in
   integration tests. [P3]
+- Use locked tools in local hooks and stop tracking four generated diagnostics at the
+  repository root. [C8]
 
 ## [0.6.6] - 2026-12-08
 

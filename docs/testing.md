@@ -395,3 +395,9 @@ and zero-based event positions. Preparation stays outside read latency.
 The development lock uses Django 5.2.20 and sqlparse 0.6.1 to pick up security
 fixes. The application installing the wheel resolves its own dependencies.
 Keep those dependencies patched independently of this repository's lock.
+
+The local status, badge and type-check hooks use `uv run --locked`. Keep a
+fresh coverage report for the status checks. Root-level profiler output,
+the local pytest log, the directory listing and `bench-models-v3.json` are
+local diagnostics. Store reproducible benchmark evidence with its methodology
+under `benchmarks/results/`.
