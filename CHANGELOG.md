@@ -37,6 +37,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Redis и Memcached перешли на версионированный JSON. ORM восстанавливает данные
   по локальной схеме. Старые записи нужно [заполнить заново](docs/caching.md).
 - Update the development lock to Django 5.2.20 and sqlparse 0.6.1 for security fixes. [S4]
+- Refresh affected extras and development dependencies, and pin uv 0.13.12 in CI.
+  Review [DRF 3.18 batch error handling](docs/drf.md#batch-error-format). [S4]
+  Обновлены зависимости интеграций и разработки. В CI закреплён uv 0.13.12.
+  Для DRF 3.18 проверьте [формат ошибок пакетной записи](docs/drf.md#batch-error-format).
 - Accept explicit historical model names and a positive batch size in chunked_migration(),
   serialize the callback, and use the schema editor database for reads and transactions. [D6]
 - Propagate database and async access failures through the Pydantic bridge. [V3]

@@ -75,6 +75,8 @@ def test_docs_pr_build_is_read_only_and_only_main_deploys_the_built_site():
 
 
 def test_ci_pins_actions_and_build_tools():
+    packages = tomllib.loads((ROOT / "uv.lock").read_text())["package"]
+    locked_uv = next(pkg["version"] for pkg in packages if pkg["name"] == "uv")
     for name in ("tests", "docs", "python-publish"):
         for job in workflow(name)["jobs"].values():
             for step in job.get("steps", []):
@@ -86,6 +88,7 @@ def test_ci_pins_actions_and_build_tools():
                     assert step["with"]["persist-credentials"] == "false"
                 if action == "astral-sh/setup-uv":
                     assert re.fullmatch(r"\d+\.\d+\.\d+", step["with"]["version"])
+                    assert step["with"]["version"] == locked_uv
                     assert step["with"]["require-checksums"] == "true"
 
 

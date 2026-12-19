@@ -402,9 +402,22 @@ and zero-based event positions. Preparation stays outside read latency.
 
 ## Runtime security baseline
 
-The development lock uses Django 5.2.20 and sqlparse 0.6.1 to pick up security
-fixes. The application installing the wheel resolves its own dependencies.
-Keep those dependencies patched independently of this repository's lock.
+The lock covers Django 5.2.20, sqlparse 0.6.1, optional integrations and
+development tools. CI uses the same uv version as the lock. When upgrading uv,
+check that the pinned setup-uv action includes checksums for that release.
+Run `uv sync --locked --all-extras --dev` after pulling the changes.
+Use `uv audit --locked --no-dev` for the runtime including extras and
+`uv audit --locked` for the full dependency set. An application installing
+the wheel resolves its own dependencies and needs its own security updates.
+
+В lock-файле зафиксированы Django 5.2.20, sqlparse 0.6.1, дополнительные
+интеграции и инструменты разработки. В CI используется та же версия uv.
+При обновлении uv проверьте наличие контрольных сумм в закреплённой версии
+setup-uv. После обновления репозитория выполните
+`uv sync --locked --all-extras --dev`. Команда `uv audit --locked --no-dev`
+проверяет зависимости приложения со всеми дополнениями, а `uv audit --locked`
+включает инструменты разработки. Приложения, установившие wheel, обновляют
+собственные зависимости отдельно.
 
 The local status, badge and type-check hooks use `uv run --locked`. Keep a
 fresh coverage report for the status checks. Root-level profiler output,

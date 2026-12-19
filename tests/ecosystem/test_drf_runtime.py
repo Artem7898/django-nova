@@ -18,6 +18,7 @@ from django.db import models
 from django.test import override_settings
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from rest_framework.exceptions import ValidationError as DRFValidationError
+from rest_framework.settings import api_settings
 from rest_framework.test import APIRequestFactory
 from rest_framework.viewsets import ModelViewSet
 
@@ -480,13 +481,31 @@ def test_save_kwargs_cannot_bypass_orm_validation(serializer_cls, payload, opera
     assert list(DrfInvoice.objects.values()) == before
 
 
-def test_many_validates_all_items_before_saving(serializer_cls, payload):
+@pytest.mark.parametrize("as_dict", [True, False])
+def test_many_validates_all_items_before_saving(serializer_cls, payload, as_dict):
     serializer = serializer_cls(
         data=[payload, {**payload, "title": "Invalid item", "amount": "-1"}], many=True
     )
-    assert not serializer.is_valid()
-    assert serializer.errors[0] == {}
-    assert "amount" in serializer.errors[1]
+    with override_settings(REST_FRAMEWORK={"LIST_SERIALIZER_ERRORS_AS_DICT": as_dict}):
+        # DRF before 3.18 only supports position-aligned lists.
+        supports_dict = hasattr(api_settings, "LIST_SERIALIZER_ERRORS_AS_DICT")
+        if supports_dict and not as_dict:
+            with pytest.warns(
+                (PendingDeprecationWarning, DeprecationWarning),
+                match="LIST_SERIALIZER_ERRORS_AS_DICT",
+            ):
+                assert not serializer.is_valid()
+        else:
+            assert not serializer.is_valid()
+
+        if supports_dict and as_dict:
+            assert isinstance(serializer.errors, dict)
+            assert set(serializer.errors) == {1}
+        else:
+            assert isinstance(serializer.errors, list)
+            assert len(serializer.errors) == 2
+            assert serializer.errors[0] == {}
+        assert "amount" in serializer.errors[1]
     assert DrfInvoice.objects.count() == 0
 
 
