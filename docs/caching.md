@@ -33,6 +33,8 @@ Django queryset evaluation without the cache API keeps Django's behavior.
 
 Signal-driven invalidation runs after a successful commit on the signal's
 database alias. Rollback discards it. In autocommit mode it runs immediately.
+In multi-table inheritance, saving a child also invalidates the cache for its
+concrete parent tables, even for a partial update.
 Cache reads inside `atomic()` or with autocommit disabled use the database.
 
 Backends implementing the shared generation contract store a token for each

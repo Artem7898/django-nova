@@ -26,3 +26,12 @@ class Article(models.Model):
 class Comment(models.Model):
     text = models.CharField(max_length=50)
     article = models.ForeignKey(Article, on_delete=models.CASCADE, related_name="comments")
+
+
+class Publication(models.Model):
+    title = models.CharField(max_length=50)
+    _nova_config = SimpleNamespace(cache_enabled=True)
+
+
+class Edition(Publication):
+    number = models.IntegerField()

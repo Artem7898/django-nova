@@ -369,3 +369,33 @@ def test_implicit_prefetch_plans_are_not_assumed_cacheable(
         assert reader.get(query) is None
         assert project(reader.get_or_set(query), "tag") == [["tag-old"]]
         assert reader.get(query) is None
+
+
+@pytest.mark.parametrize("save_child", [True, False], ids=["child", "parent"])
+@pytest.mark.parametrize("rollback", [False, True], ids=["commit", "rollback"])
+def test_multitable_save_invalidates_inherited_fields(relations, cache_pair, save_child, rollback):
+    parent = apps.get_model("nova_cache_relations_tests", "Publication")
+    child = apps.get_model("nova_cache_relations_tests", "Edition")
+    reader, writer = cache_pair
+    invalidation.connect_invalidation(parent, cache=writer)
+    with connection.schema_editor() as editor:
+        editor.create_model(parent)
+        editor.create_model(child)
+    try:
+        edition = child.objects.create(title="before", number=1)
+        target = edition if save_child else parent.objects.get(pk=edition.pk)
+        query = (parent if save_child else child).objects.filter(pk=edition.pk)
+        assert reader.get_or_set(query)[0].title == "before"
+        assert reader.get(query)[0].title == "before"
+        with change_transaction(rollback):
+            target.title = "after"
+            target.save(update_fields=["title"])
+        if rollback:
+            assert reader.get(query)[0].title == "before"
+        else:
+            assert reader.get(query) is None
+            assert reader.get_or_set(query)[0].title == "after"
+    finally:
+        with connection.schema_editor() as editor:
+            editor.delete_model(child)
+            editor.delete_model(parent)
