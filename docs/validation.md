@@ -25,7 +25,14 @@ Pydantic coercion alone does not rewrite Django fields; the subsequent Django
 field stage normalizes values before `clean()`. The [demo](quickstart.md)
 exercises a Decimal value supplied as a string.
 
-`save(update_fields=...)` retains full-model validation. `QuerySet.update()`,
+`save(update_fields=...)` retains full-model validation. For a nonempty
+partial update, Nova also reads the stored row inside a transaction on the
+write database, using `SELECT FOR UPDATE` where supported. Nova validates the proposed combination of stored and updated values.
+A clean hook that changes this projected row requires a full save. Validators
+and clean hooks should be free of side effects because they can run twice.
+Use database constraints to guard invariants across writers and save hooks.
+
+`QuerySet.update()`,
 `bulk_create()`, and `bulk_update()` bypass model `save()` and its validation.
 Directly calling `clean()` also omits the preceding field-conversion stage.
 

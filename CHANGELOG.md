@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Fixed
+
+- Validate partial saves against the current row in a write-side transaction while retaining
+  full-instance validation. [V1]
+
 ## [0.6.6] - 2026-12-08
 
 ### Overview
