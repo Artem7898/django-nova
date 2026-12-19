@@ -477,6 +477,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#public-validation-errors" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Public validation errors
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#strictness-and-conversion" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1295,6 +1306,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#public-validation-errors" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Public validation errors
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#strictness-and-conversion" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1363,6 +1385,29 @@ implementation. The stages run in this order:</p>
 Database read failures and Django's <code>SynchronousOnlyOperation</code> during schema
 conversion propagate unchanged. Pre-save checks cannot replace database
 constraints under concurrent writes.</p>
+<h2 id="public-validation-errors">Public validation errors</h2>
+<p>When Nova wraps a Pydantic conversion failure, use <code>NovaValidationError.details</code>
+for the top-level schema field and standard error code, for example
+<code>{"amount": "int_parsing"}</code>. Other locations use <code>non_field_errors</code>. Custom
+codes become <code>value_error</code>. The wrapper no longer chains the original exception,
+which could contain rejected values or custom validator text. This change also
+applies to reverse conversion in <code>from_pydantic()</code>.</p>
+<p>For Django validation during save, Nova reports the validation stage and the
+first code per concrete field. Common codes include <code>blank</code>, <code>invalid</code> and
+<code>unique</code>. Unknown codes become <code>invalid</code>. Model errors with undeclared keys
+use <code>non_field_errors</code>. The standalone <code>NovaValidationError.from_django()</code>
+factory has no model metadata, so it reports <code>source="django"</code> and a code
+under <code>non_field_errors</code>. Nova omits original validator messages and chains.
+Direct Django and Pydantic calls and application errors may include sensitive
+text. Handle these exceptions separately.</p>
+<p><strong>Ошибки валидации.</strong> В <code>NovaValidationError.details</code> доступны имя поля
+и код ошибки. Ошибкам вне поля соответствует ключ <code>non_field_errors</code>.
+Нестандартные коды Pydantic заменяются на <code>value_error</code>, Django — на
+<code>invalid</code>. При сохранении Nova сообщает этап проверки Django и первый код
+ошибки для каждого поля модели. У <code>NovaValidationError.from_django()</code> нет
+сведений о модели, поэтому код доступен в <code>non_field_errors</code>. Nova исключает
+сообщения валидаторов и цепочку исходных исключений. Прямые вызовы Django
+и Pydantic и ошибки приложения по-прежнему могут раскрыть введённые данные.</p>
 <h2 id="strictness-and-conversion">Strictness and conversion</h2>
 <p><code>NovaConfig(strict_validation=False)</code> disables only the Pydantic save stage.
 Django field validation, conversion, <code>clean()</code>, uniqueness, and constraints

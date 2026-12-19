@@ -561,6 +561,61 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#queue-and-result-limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Queue and result limits
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Лимиты очереди и результатов
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#handling-task-failures" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Handling task failures
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Обработка ошибок задач
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#api" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        API
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#nova.tasks.engine" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1401,6 +1456,61 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#queue-and-result-limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Queue and result limits
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Лимиты очереди и результатов
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#handling-task-failures" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Handling task failures
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Обработка ошибок задач
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#api" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        API
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#nova.tasks.engine" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1597,7 +1707,7 @@ unrelated <code>NovaTaskEngine()</code> instance does not start the decorator's 
 <p>The default backend accepts work before startup. While <code>stop()</code> drains accepted
 work, <code>submit()</code> and <code>start()</code> raise <code>RuntimeError</code>. Concurrent calls to <code>stop()</code>
 share the drain. Once it finishes, you can start the same backend again, even in
-a new event loop. Completed results remain available across restarts.</p>
+a new event loop. Completed results survive a backend restart until eviction or expiry.</p>
 <p>A handler that raises <code>asyncio.CancelledError</code> or cancels its own task ends with
 status <code>CANCELLED</code> and a completion timestamp. Cancellation does not trigger a
 retry or stop the worker. Cancellation during the initial delay counts as zero
@@ -1610,20 +1720,100 @@ Handlers should still be idempotent when using retries, because a handler can
 raise after performing an external side effect.</p>
 <p>Each worker starts with an empty Python context. Each attempt runs in its own
 task. Pass any needed <a href="../context/">request metadata</a> explicitly in the payload.</p>
-<p>For long-running applications, set positive limits on <code>AsyncioBackend</code> or pass
-them to <code>NovaTaskEngine</code> when constructing the default backend. For example,
-<code>NovaTaskEngine(max_pending=100, max_results=500, result_ttl=600)</code> accepts up
-to 100 outstanding jobs including delayed, running and retrying jobs.
-<code>submit()</code> raises <code>asyncio.QueueFull</code> at capacity. The backend keeps the 500 most
-recently finished results for up to 600 seconds each. Expiry is checked on
-submission, completion and lookup. Evicted results are reported as unknown.
-These limits default to <code>None</code> (unlimited) for compatibility.</p>
 <p>The event in this example is process-local synchronization. It is not a durable
 completion protocol. The default backend does not provide persistence across
 process restarts; shutdown, retries, and failure handling must match your
 application's needs. Installing the <code>tasks</code> extra does not create an external
 worker. Blocking work should not run directly on the event loop.</p>
 <p>The <a href="../quickstart/">dogfooding demo</a> checks submission and completion separately.</p>
+<h2 id="queue-and-result-limits">Queue and result limits</h2>
+<p><code>AsyncioBackend</code> and the default <code>NovaTaskEngine</code> now apply these limits per
+backend instance. Previously all three were unlimited.</p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th style="text-align: right;">Default</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>max_pending</code></td>
+<td style="text-align: right;">1000</td>
+<td>Counts queued, delayed, running and retrying jobs. At capacity, <code>submit()</code> raises <code>asyncio.QueueFull</code> before accepting the job.</td>
+</tr>
+<tr>
+<td><code>max_results</code></td>
+<td style="text-align: right;">1000</td>
+<td>Keeps the most recently completed results, evicting the oldest first.</td>
+</tr>
+<tr>
+<td><code>result_ttl</code></td>
+<td style="text-align: right;">3600</td>
+<td>Expires a result one hour after completion. The unit is seconds.</td>
+</tr>
+</tbody>
+</table>
+<p>Expiry is checked on submission, completion and lookup. <code>get_status()</code> returns
+<code>None</code> for evicted and expired jobs. Set positive integer counts and a positive
+finite lifetime when constructing the engine. Set any option to <code>None</code> to disable
+that limit independently. To restore the previous behavior for your own engine,
+use <code>NovaTaskEngine(max_pending=None, max_results=None, result_ttl=None)</code>.
+Unlimited queues and results can exhaust memory.</p>
+<h2 id="_1">Лимиты очереди и результатов</h2>
+<p>Раньше все три ограничения были отключены. Теперь для каждого экземпляра
+<code>AsyncioBackend</code>, в том числе в стандартном <code>NovaTaskEngine</code>, действуют лимиты.</p>
+<table>
+<thead>
+<tr>
+<th>Параметр</th>
+<th style="text-align: right;">По умолчанию</th>
+<th>Действие</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>max_pending</code></td>
+<td style="text-align: right;">1000</td>
+<td>Учитывает задачи в очереди, отложенные, выполняющиеся и ожидающие повтора. При достижении лимита <code>submit()</code> отклоняет новую задачу с исключением <code>asyncio.QueueFull</code>.</td>
+</tr>
+<tr>
+<td><code>max_results</code></td>
+<td style="text-align: right;">1000</td>
+<td>Сохраняет последние результаты по времени завершения. Первыми удаляются самые старые.</td>
+</tr>
+<tr>
+<td><code>result_ttl</code></td>
+<td style="text-align: right;">3600</td>
+<td>Задаёт срок хранения в секундах. По умолчанию результат доступен в течение часа после завершения задачи.</td>
+</tr>
+</tbody>
+</table>
+<p>Срок хранения проверяется при отправке и завершении задачи, а также при чтении
+результата. После удаления или истечения срока <code>get_status()</code> возвращает <code>None</code>.
+Для количества задач и результатов указывайте положительные целые числа, для
+срока хранения — конечное положительное число. Каждый лимит можно отключить
+отдельно значением <code>None</code>. Чтобы вернуть прежнее поведение для своего экземпляра,
+используйте <code>NovaTaskEngine(max_pending=None, max_results=None, result_ttl=None)</code>.
+Без ограничений очередь и результаты могут исчерпать память.</p>
+<h2 id="handling-task-failures">Handling task failures</h2>
+<p>For the built-in asyncio backend, use <code>status</code> and <code>attempts</code> to track retries.
+During <code>RETRYING</code> and <code>FAILED</code>, <code>TaskResult.error</code> contains one category from
+<code>TimeoutError</code>, <code>OSError</code>, <code>ValueError</code>, <code>TypeError</code>, <code>LookupError</code>,
+<code>RuntimeError</code> or <code>Exception</code>. The next attempt clears it. On success or
+cancellation it is <code>None</code>, including after a retry. Remove any code that parses
+exception messages. Use the task ID to correlate diagnostics. The handler's
+return value remains application data and can be sensitive.</p>
+<h2 id="_2">Обработка ошибок задач</h2>
+<p>В стандартном бэкенде asyncio отслеживайте повторы по <code>status</code> и <code>attempts</code>.
+В состояниях <code>RETRYING</code> и <code>FAILED</code> поле <code>TaskResult.error</code> содержит одну из
+категорий <code>TimeoutError</code>, <code>OSError</code>, <code>ValueError</code>, <code>TypeError</code>, <code>LookupError</code>,
+<code>RuntimeError</code> или <code>Exception</code>. Новая попытка очищает поле. После успешного
+выполнения или отмены в нём будет <code>None</code>, в том числе после повтора. Удалите
+разбор текста исключений и связывайте диагностические записи по ID задачи.
+Результат, который возвращает сам обработчик, может содержать закрытые данные.</p>
+<h2 id="api">API</h2>
 
 
 <div class="doc doc-object doc-module">
