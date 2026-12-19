@@ -23,6 +23,15 @@ a running container alone does not select an integration fixture.
 Pyright respects the repository's exclusions and exceptions. A clean run is not
 a claim that every module is checked with unrestricted strict typing.
 
+CI runs SQLite on Python 3.12 and 3.13 and checks formatting with Ruff.
+A separate Python 3.12 job runs the isolated example with the lowest resolvable
+direct runtime dependencies. That job checks compatibility only. Use the locked
+environment for normal development and the latest security patches for deployment.
+The PostgreSQL job requires at least one test and no skips. To repeat its skip
+check locally, add `--junitxml=test-results.xml` to the service test command
+and run `uv run --locked python scripts/check_service_tests.py test-results.xml`
+after pytest succeeds.
+
 ## Full service run and coverage
 
 The development checkout uses PostgreSQL on `55432`, Redis on `56379`, and

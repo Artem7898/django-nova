@@ -62,6 +62,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Use Django’s schema editor for AddFieldConcurrently, preserve field options, and quote
   PostgreSQL index identifiers in both migration directions. [M1]
 - Check every Nova module with Pyright, including TypedField and the asyncio worker. [C1]
+- Check Python 3.13, lower bounds and formatting in CI and fail the full service run on
+  skipped tests. [C2]
 
 ## [0.6.6] - 2026-12-08
 

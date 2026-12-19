@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 15
     strategy:
       matrix:
-        python-version: ["3.12"]
+        python-version: ["3.12", "3.13"]
     env:
       UV_PYTHON: ${{ matrix.python-version }}
 
@@ -39,8 +39,30 @@ jobs:
       - name: Lint
         run: uv run --locked ruff check .
 
+      - name: Check formatting
+        run: uv run --locked ruff format --check .
+
       - name: Run tests on SQLite
         run: uv run --locked pytest -q -rs
+
+  minimum:
+    name: Minimum core dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      UV_PYTHON: "3.12"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v4
+        with:
+          version: "latest"
+
+      - name: Exercise the declared lower bounds without the development lock
+        run: |
+          uv venv --python "$UV_PYTHON"
+          uv pip install --python .venv/bin/python --resolution lowest-direct -r pyproject.toml
+          PYTHONPATH=src .venv/bin/python -m examples.dogfooding
 
   postgres:
     name: PostgreSQL ORM and migrations
@@ -104,4 +126,7 @@ jobs:
           uv run --locked pytest -q -rs
           --ds=tests.example_project.settings_postgres
           -W error::pytest.PytestWarning
-          --tb=short
+          --tb=short --junitxml=test-results.xml
+
+      - name: Reject unexpected service test skips
+        run: uv run --locked python scripts/check_service_tests.py test-results.xml
