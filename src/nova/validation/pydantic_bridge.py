@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from django.db import models
 from django.db.models.fields.related import RelatedField
-from pydantic import BaseModel, ConfigDict, create_model
+from pydantic import BaseModel, ConfigDict, ValidationError, create_model
 from pydantic import Field as PydanticField
 from pydantic.fields import FieldInfo
 
@@ -199,7 +199,7 @@ def pydantic_to_model(
         )
     except (TypeError, ValueError) as exc:
         raise NovaValidationError(
-            f"Failed to convert Pydantic schema to {model_cls.__name__}: {exc}"
+            f"Failed to convert Pydantic schema to {model_cls.__name__}."
         ) from exc
 
 
@@ -252,6 +252,14 @@ def model_to_pydantic(
 
         return schema_cls.model_validate(schema_input(schema_cls, data))
     except (TypeError, ValueError) as exc:
+        details: dict[str, str] = {}
+        if isinstance(exc, ValidationError):
+            for error in exc.errors(include_input=False, include_context=False, include_url=False):
+                # Dynamic mapping keys in a location may themselves contain user data.
+                loc = error["loc"]
+                field = loc[0] if loc and loc[0] in schema_cls.model_fields else "non_field_errors"
+                details[str(field)] = error["type"]
         raise NovaValidationError(
-            f"Failed to convert {type(instance).__name__} to {schema_cls.__name__}: {exc}"
+            f"Failed to convert {type(instance).__name__} to {schema_cls.__name__}.",
+            details=details,
         ) from exc

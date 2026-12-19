@@ -98,11 +98,15 @@ class TestNovaSpanLifecycle:
             assert span is not None
             raise test_error
 
-        mock_span.record_exception.assert_called_once_with(test_error)
+        mock_span.record_exception.assert_called_once()
+        (recorded,) = mock_span.record_exception.call_args.args
+        assert type(recorded) is RuntimeError
+        assert recorded.args == ("ValueError",)
+        assert recorded.__traceback__ is None
         mock_span.set_status.assert_called_once()
         status_arg = mock_span.set_status.call_args[0][0]
         assert status_arg.status_code.name == "ERROR"
-        assert "DB Constraint failed" in status_arg.description
+        assert status_arg.description == "ValueError"
 
 
 @pytest.mark.skipif(not OTEL_AVAILABLE, reason="Requires opentelemetry-api installed")

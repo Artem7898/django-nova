@@ -42,3 +42,13 @@ See the [Core API](api/core.md) for the full signatures.
 Nova logs client initialization and shutdown failures without the connection URL
 or exception text. Asynchronous shutdown still raises the original exception so
 callers can retry. Treat that exception as sensitive in application logs.
+
+## Error data
+
+For ordinary exceptions Nova reports the class name in the span status and a
+sanitized exception event without the original message or traceback. The caller
+still receives the original exception. Task failure logs include the ID and
+attempt count. Pydantic conversion failures expose field names and error codes
+instead of rejected values. Treat chained exceptions, Django validator messages,
+application-supplied attributes and task results as sensitive. Do not forward
+them to untrusted clients or exporters.

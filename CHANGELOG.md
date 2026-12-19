@@ -57,6 +57,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   backend. [K5]
 - Isolate task contexts and add optional max_pending, max_results and result_ttl limits to the
   asyncio backend. [T4]
+- Report field names and codes on schema conversion errors, sanitize exception events and omit
+  handler tracebacks from task logs. [S2]
 
 ## [0.6.6] - 2026-12-08
 

@@ -209,11 +209,10 @@ class TestSaveValidation:
             end_date=date(2024, 1, 1),
         )
 
-        with pytest.raises(
-            NovaValidationError,
-            match="end_date must be after start_date",
-        ):
+        with pytest.raises(NovaValidationError, match="non_field_errors=value_error") as caught:
             grant.save()
+        assert "end_date must be after start_date" in str(caught.value.__cause__)
+        assert caught.value.details == {"non_field_errors": "value_error"}
 
     def test_save_update_fields_runs_full_validation(self) -> None:
         """
@@ -232,11 +231,10 @@ class TestSaveValidation:
 
         grant.start_date = date(2025, 1, 1)
 
-        with pytest.raises(
-            NovaValidationError,
-            match="end_date must be after start_date",
-        ):
+        with pytest.raises(NovaValidationError, match="non_field_errors=value_error") as caught:
             grant.save(update_fields=["start_date"])
+        assert "end_date must be after start_date" in str(caught.value.__cause__)
+        assert caught.value.details == {"non_field_errors": "value_error"}
 
         grant.refresh_from_db()
 
@@ -260,8 +258,10 @@ class TestSaveValidation:
 
         # Both in-memory dates pass validation, but only the start would be written.
         grant.to_pydantic()
-        with pytest.raises(NovaValidationError, match="end_date must be after start_date"):
+        with pytest.raises(NovaValidationError, match="non_field_errors=value_error") as caught:
             grant.save(update_fields=["start_date"])
+        assert "end_date must be after start_date" in str(caught.value.__cause__)
+        assert caught.value.details == {"non_field_errors": "value_error"}
         assert Grant.objects.get(pk=grant.pk).start_date == date(2024, 1, 1)
 
         # A valid partial write preserves unrelated, unsaved changes on the instance.

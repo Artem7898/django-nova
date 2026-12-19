@@ -155,7 +155,7 @@ class AsyncioBackend:
                     result.attempts = payload.attempts + 1
                     _set_attribute(span, "task.status", "FAILED")
                     _set_attribute(span, "task.attempts", payload.attempts + 1)
-                    logger.exception(
+                    logger.error(
                         "Task %s failed permanently after %d attempts",
                         payload.task_id,
                         payload.max_retries + 1,

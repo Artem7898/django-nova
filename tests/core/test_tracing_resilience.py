@@ -79,12 +79,7 @@ def test_telemetry_failure_preserves_outcome(telemetry, mode, business_failure, 
     else:
         context.__exit__.assert_called_once()
         exit_args = context.__exit__.call_args.args
-        if business_failure:
-            assert exit_args[0] is ValueError
-            assert exit_args[1] is error
-            assert exit_args[2] is not None
-        else:
-            assert exit_args == (None, None, None)
+        assert exit_args == (None, None, None)
 
 
 @pytest.mark.parametrize("mode", ["sync", "async"])
@@ -102,7 +97,11 @@ def test_record_failure_still_attempts_status_and_exit(telemetry, mode):
         invoke(mode, operation)
 
     assert caught.value is error
-    span.record_exception.assert_called_once_with(error)
+    span.record_exception.assert_called_once()
+    (recorded,) = span.record_exception.call_args.args
+    assert type(recorded) is RuntimeError
+    assert recorded.args == ("ValueError",)
+    assert recorded.__traceback__ is None
     span.set_status.assert_called_once()
     context.__exit__.assert_called_once()
 
