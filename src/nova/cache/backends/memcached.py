@@ -12,6 +12,7 @@ import math
 import time
 from collections.abc import Callable, Mapping
 from datetime import timedelta
+from hashlib import sha256
 from typing import Any, Protocol, cast
 
 from ..generation import (
@@ -95,6 +96,9 @@ class MemcachedCacheBackend(CacheBackend):
 
         MemcachedCacheBackend(client=fake_client)
 
+    Use a distinct namespace on shared instances. Without a namespace,
+    clear() retains the legacy dedicated-server behavior of flush_all().
+
     Injected clients must acknowledge deletes; configure pymemcache clients
     with default_noreply=False for accurate delete/delete_many results.
 
@@ -112,6 +116,7 @@ class MemcachedCacheBackend(CacheBackend):
         *,
         client: _MemcachedClient | None = None,
         generation_writer: GenerationWriter | None = None,
+        namespace: str | None = None,
     ) -> None:
         if client is None:
             if not _memcached_available or PyMemcacheClient is None:
@@ -125,6 +130,18 @@ class MemcachedCacheBackend(CacheBackend):
         self._client: _MemcachedClient = client
         self._serializer = PickleSerializer()
         self._generation_writer = generation_writer
+        if namespace == "":
+            raise ValueError("Memcached namespace must be nonempty")
+        self._namespace_key = (
+            f"nova:mc:{sha256(namespace.encode()).hexdigest()}" if namespace is not None else None
+        )
+
+    def _prefix(self) -> str:
+        # Re-read on each operation so peers see clear() immediately. A lost
+        # namespace token is replaced atomically and never reused.
+        if self._namespace_key is None:
+            return ""
+        return f"nova:mc:{self._read_token(self._namespace_key)}:"
 
     @property
     def returns_detached_values(self) -> bool:
@@ -138,7 +155,9 @@ class MemcachedCacheBackend(CacheBackend):
 
     def get_generation(self, scope: str) -> str:
         """Initialize metadata with acknowledged ADD, never a blind SET."""
-        key = generation_key(scope)
+        return self._read_token(self._prefix() + generation_key(scope))
+
+    def _read_token(self, key: str) -> str:
         client: Any = self._client
         try:
             writer = self._get_generation_writer()
@@ -163,7 +182,8 @@ class MemcachedCacheBackend(CacheBackend):
             read_many: Any = getattr(self._client, "get_many", None)
             if not callable(read_many):
                 return {scope: self.get_generation(scope) for scope in scopes}
-            keys = [generation_key(scope) for scope in scopes]
+            prefix = self._prefix()
+            keys = [prefix + generation_key(scope) for scope in scopes]
             raw: object = read_many(keys)
             if not isinstance(raw, Mapping):
                 raise GenerationUnavailableError("Invalid Memcached generation batch response")
@@ -175,7 +195,7 @@ class MemcachedCacheBackend(CacheBackend):
             }
             for scope, key in zip(scopes, keys, strict=True):
                 if key not in values:
-                    tokens[scope] = self.get_generation(scope)
+                    tokens[scope] = self._read_token(key)
             return tokens
         except Exception as exc:
             if isinstance(exc, GenerationUnavailableError):
@@ -184,11 +204,14 @@ class MemcachedCacheBackend(CacheBackend):
 
     def rotate_generation(self, scope: str) -> str:
         """Require acknowledgement even when an injected client uses noreply."""
+        return self._replace_token(self._prefix() + generation_key(scope))
+
+    def _replace_token(self, key: str) -> str:
         token = new_generation()
         try:
             if (
                 self._get_generation_writer().write(
-                    generation_key(scope), token.encode("ascii"), only_if_absent=False
+                    key, token.encode("ascii"), only_if_absent=False
                 )
                 is not True
             ):
@@ -277,7 +300,7 @@ class MemcachedCacheBackend(CacheBackend):
     #
 
     def get(self, key: str, default: Any | None = None) -> Any | None:
-        raw = self._client.get(key)
+        raw = self._client.get(self._prefix() + key)
         value = self._unpack(raw)
 
         if value is _MISSING:
@@ -288,19 +311,22 @@ class MemcachedCacheBackend(CacheBackend):
     def set(self, key: str, value: Any, *, ttl: TTL = None) -> None:
         seconds = self._ttl_seconds(ttl)
         if seconds is not None and seconds <= 0:
-            self._client.delete(key)
+            self._client.delete(self._prefix() + key)
             return
 
         payload = self._pack(value, ttl)
         expire = self._memcached_expire(ttl)
 
-        self._client.set(key, payload, expire=expire)
+        self._client.set(self._prefix() + key, payload, expire=expire)
 
     def delete(self, key: str) -> bool:
-        return bool(self._client.delete(key))
+        return bool(self._client.delete(self._prefix() + key))
 
     def clear(self) -> None:
-        self._client.flush_all()
+        if self._namespace_key is None:
+            self._client.flush_all()
+        else:
+            self._replace_token(self._namespace_key)
 
     #
     # Bulk operations

@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Propagate db_manager() database selection and hints to async querysets for reads and writes.
   [D3]
 - Bypass ambiguous annotated QuerySets and use v5 result keys to prevent type collisions. [K1]
+- Use nova:cache for default Redis keys and add namespace-based clearing for shared Memcached
+  servers. [K2]
 
 ## [0.6.6] - 2026-12-08
 

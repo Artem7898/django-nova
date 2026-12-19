@@ -57,6 +57,21 @@ invalidation after commit for every affected model/database scope, including a
 through table when changing its rows directly. Cache TTL is not a replacement
 for that notification.
 
+## Clearing a shared cache
+
+Redis and async Redis now use the default prefix `nova:cache` for cache data and
+generation keys. Upgrade readers and writers together. Existing entries under
+the old prefix will miss. Choose an exclusive prefix if you override it. The
+old prefix `nova` also matches locks, rate limits and replica metrics.
+
+For shared Memcached instances pass a distinct, nonempty
+`namespace="my-app:production"` to every `MemcachedCacheBackend` in the group.
+A clear rotates a shared token for data and generation keys. Old entries
+remain unreachable until expiry or eviction, so set finite TTLs for results.
+This mode adds a metadata read and requires an acknowledged generation writer.
+**Without a namespace, Memcached clear still calls server-wide `flush_all()`
+for compatibility. Use that mode only on a dedicated instance.**
+
 ## Failures and object ownership
 
 Generation metadata must be available before shared results can be trusted.

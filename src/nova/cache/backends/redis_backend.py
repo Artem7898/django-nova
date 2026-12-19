@@ -49,7 +49,7 @@ class AsyncRedisCacheBackend(AsyncCacheBackend):
         url: str | None = None,
         *,
         client: Any | None = None,
-        key_prefix: str = "nova",
+        key_prefix: str = "nova:cache",
     ) -> None:
         if url is not None:
             logger.warning(

@@ -552,3 +552,35 @@ class TestMemcachedCacheBackend:
 
         assert backend.get("cached-none") is None
         assert backend.get("missing", "fallback") == "fallback"
+
+
+def test_shared_memcached_clear_scopes_data_and_generations():
+    from nova.cache.generation_transport import MemcachedGenerationWriter
+    from tests.cache.test_generation_command_replay import StoreClient
+
+    client = StoreClient()
+    client.set("external", b"keep")
+
+    def cache(namespace):
+        return MemcachedCacheBackend(
+            client=client, namespace=namespace, generation_writer=MemcachedGenerationWriter(client)
+        )
+
+    first = cache("first")
+    peer = cache("first")
+    second = cache("second")
+    first.set_many({"a": 1, "b": 2})
+    second.set("a", 3)
+    first_token = first.get_generation("model")
+    second_token = second.get_generation("model")
+    assert first_token != second_token
+    assert peer.get_many(["a", "b"]) == {"a": 1, "b": 2}
+    peer.clear()
+    assert first.get_many(["a", "b"]) == {"a": None, "b": None}
+    assert first.get_generation("model") != first_token
+    assert second.get("a") == 3
+    assert second.get_generation("model") == second_token
+    assert client.get("external") == b"keep"
+    first.set("a", 4)
+    assert peer.delete("a")
+    assert first.get("a") is None

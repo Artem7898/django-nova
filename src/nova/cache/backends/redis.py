@@ -56,7 +56,7 @@ class RedisCacheBackend(CacheBackend):
         url: str | None = None,
         *,
         client: Any | None = None,
-        key_prefix: str = "nova",
+        key_prefix: str = "nova:cache",
         generation_writer: GenerationWriter | None = None,
     ) -> None:
         if url is not None:
