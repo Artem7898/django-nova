@@ -71,6 +71,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Align the security policy with Beta status and distinguish Django 5.2 LTS support from
   compatibility with 5.0 and 5.1. [C5]
 - Ship the MIT license and copyright notice in both distribution formats. [C6]
+- Report paired unsaved Django and Nova constructor timings as JSON, with separate validation
+  and conversion results and checks outside the timer. [P1]
 
 ## [0.6.6] - 2026-12-08
 

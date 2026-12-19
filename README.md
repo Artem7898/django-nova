@@ -419,12 +419,16 @@ as a live property of this README.
 Benchmark model construction and serialization separately:
 
 ```bash
-uv run python scripts/bench.py
+uv run --locked python scripts/bench.py --processes 3 --repeats 4 --iterations 10000
 ```
 
-Treat this as a local diagnostic, not a universal speed claim. Review the current
-benchmark script before publishing results; the roadmap tracks improvements to
-its execution and measurement setup.
+The JSON report pairs unsaved Django and Nova model construction on identical
+inputs. Each worker alternates the call order across repeats. The reported
+difference is the median of per-pair Nova minus Django times in microseconds
+per call. Workers run sequentially in fresh interpreters. The timer disables
+cyclic GC during each measurement and restores its previous state afterward.
+Pydantic validation and conversion of a prebuilt Nova instance have separate
+timings in `independent_us`.
 
 Django model construction, Pydantic validation, `to_pydantic()`, SQL execution,
 and cache access perform different work. Report Python and dependency versions,

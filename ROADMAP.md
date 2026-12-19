@@ -110,9 +110,9 @@ evidence that the capability is absent today.
 ### Benchmarks
 
 - [ ] Initialize Django before importing Nova model classes in the pyperf script.
-- [ ] Separate model construction, schema validation, and serialization measurements.
-- [ ] Avoid interpreting different operations as equivalent overhead baselines.
-- [ ] Guard standalone benchmark execution and restore the previous GC state on exit.
+- [x] Separate model construction, schema validation, and serialization measurements.
+- [x] Avoid interpreting different operations as equivalent overhead baselines.
+- [x] Guard standalone benchmark execution and restore the previous GC state on exit.
 - [ ] Publish benchmark environment, commands, and raw results alongside conclusions.
 
 ### Ecosystem integrations

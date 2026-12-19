@@ -1,48 +1,27 @@
-"""Performance tests for django-nova validation layers."""
-
-from __future__ import annotations
+"""Independent Pydantic validation and matched Django/Nova constructor timings."""
 
 from typing import Any
 
-from django.db import models
-from pydantic import BaseModel
-
-from nova.typing.models import NovaConfig, NovaModel
+import pytest
+from scripts.pyperf_bench import bench_django, bench_nova, bench_pydantic
 
 
-# 1. Type parameter definitions for standard Pydantic Baseline
-class BenchmarkSchema(BaseModel):
-    name: str
-    h_index: int = 0
-
-
-class BenchmarkResearcher(NovaModel):
-    name: models.CharField[str, str] = models.CharField(max_length=300)
-    h_index: models.IntegerField[int | str, int] = models.IntegerField(default=0)
-
-    class Meta:  # type: ignore[reportIncompatibleVariableOverride]
-        app_label = "nova"
-        managed = False
-
-    _nova_config: Any = NovaConfig(pydantic_schema=BenchmarkSchema, cache_enabled=True)  # type: ignore[reportIncompatibleVariableOverride]
-
-
-# FIX: Explicitly type-hint pytest-benchmark fixtures using Any or specialized types
+@pytest.mark.benchmark(group="dto_validation")
 def test_pydantic_pure_perf(benchmark: Any) -> None:
     """Benchmark pure Pydantic validation."""
-
-    def run() -> None:
-        BenchmarkSchema(name="Artem", h_index=42)
-
-    benchmark(run)
+    result = benchmark(bench_pydantic)
+    assert (result.name, result.h_index) == ("Artem", 42)
 
 
+@pytest.mark.benchmark(group="unsaved_construction")
+def test_django_model_construction_perf(benchmark: Any) -> None:
+    """Benchmark unsaved Django model construction."""
+    result = benchmark(bench_django)
+    assert (result.name, result.h_index) == ("Artem", 42)
+
+
+@pytest.mark.benchmark(group="unsaved_construction")
 def test_nova_model_full_perf(benchmark: Any) -> None:
-    """Benchmark full NovaModel instantiation cycle."""
-
-    def run() -> None:
-        # FIX: Explicitly cast type references so member access evaluates reliably
-        result = BenchmarkResearcher(name="Artem", h_index=42)
-        assert result.h_index == 42
-
-    benchmark(run)
+    """Benchmark unsaved Nova model construction."""
+    result = benchmark(bench_nova)
+    assert (result.name, result.h_index) == ("Artem", 42)
