@@ -41,7 +41,7 @@ unrelated `NovaTaskEngine()` instance does not start the decorator's engine.
 The default backend accepts work before startup. While `stop()` drains accepted
 work, `submit()` and `start()` raise `RuntimeError`. Concurrent calls to `stop()`
 share the drain. Once it finishes, you can start the same backend again, even in
-a new event loop. Completed results remain available across restarts.
+a new event loop. Completed results survive a backend restart until eviction or expiry.
 
 A handler that raises `asyncio.CancelledError` or cancels its own task ends with
 status `CANCELLED` and a completion timestamp. Cancellation does not trigger a
@@ -58,15 +58,6 @@ raise after performing an external side effect.
 Each worker starts with an empty Python context. Each attempt runs in its own
 task. Pass any needed [request metadata](context.md) explicitly in the payload.
 
-For long-running applications, set positive limits on `AsyncioBackend` or pass
-them to `NovaTaskEngine` when constructing the default backend. For example,
-`NovaTaskEngine(max_pending=100, max_results=500, result_ttl=600)` accepts up
-to 100 outstanding jobs including delayed, running and retrying jobs.
-`submit()` raises `asyncio.QueueFull` at capacity. The backend keeps the 500 most
-recently finished results for up to 600 seconds each. Expiry is checked on
-submission, completion and lookup. Evicted results are reported as unknown.
-These limits default to `None` (unlimited) for compatibility.
-
 The event in this example is process-local synchronization. It is not a durable
 completion protocol. The default backend does not provide persistence across
 process restarts; shutdown, retries, and failure handling must match your
@@ -74,6 +65,45 @@ application's needs. Installing the `tasks` extra does not create an external
 worker. Blocking work should not run directly on the event loop.
 
 The [dogfooding demo](quickstart.md) checks submission and completion separately.
+
+## Queue and result limits
+
+`AsyncioBackend` and the default `NovaTaskEngine` now apply these limits per
+backend instance. Previously all three were unlimited.
+
+| Option | Default | Effect |
+| --- | ---: | --- |
+| `max_pending` | 1000 | Counts queued, delayed, running and retrying jobs. At capacity, `submit()` raises `asyncio.QueueFull` before accepting the job. |
+| `max_results` | 1000 | Keeps the most recently completed results, evicting the oldest first. |
+| `result_ttl` | 3600 | Expires a result one hour after completion. The unit is seconds. |
+
+Expiry is checked on submission, completion and lookup. `get_status()` returns
+`None` for evicted and expired jobs. Set positive integer counts and a positive
+finite lifetime when constructing the engine. Set any option to `None` to disable
+that limit independently. To restore the previous behavior for your own engine,
+use `NovaTaskEngine(max_pending=None, max_results=None, result_ttl=None)`.
+Unlimited queues and results can exhaust memory.
+
+## Лимиты очереди и результатов
+
+Раньше все три ограничения были отключены. Теперь для каждого экземпляра
+`AsyncioBackend`, в том числе в стандартном `NovaTaskEngine`, действуют лимиты.
+
+| Параметр | По умолчанию | Действие |
+| --- | ---: | --- |
+| `max_pending` | 1000 | Учитывает задачи в очереди, отложенные, выполняющиеся и ожидающие повтора. При достижении лимита `submit()` отклоняет новую задачу с исключением `asyncio.QueueFull`. |
+| `max_results` | 1000 | Сохраняет последние результаты по времени завершения. Первыми удаляются самые старые. |
+| `result_ttl` | 3600 | Задаёт срок хранения в секундах. По умолчанию результат доступен в течение часа после завершения задачи. |
+
+Срок хранения проверяется при отправке и завершении задачи, а также при чтении
+результата. После удаления или истечения срока `get_status()` возвращает `None`.
+Для количества задач и результатов указывайте положительные целые числа, для
+срока хранения — конечное положительное число. Каждый лимит можно отключить
+отдельно значением `None`. Чтобы вернуть прежнее поведение для своего экземпляра,
+используйте `NovaTaskEngine(max_pending=None, max_results=None, result_ttl=None)`.
+Без ограничений очередь и результаты могут исчерпать память.
+
+## API
 
 ::: nova.tasks.engine
 

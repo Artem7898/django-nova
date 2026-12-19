@@ -59,8 +59,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   delete retries. [K4]
 - Apply each QuerySetCache instance’s TTL on fill, including when sharing the default memory
   backend. [K5]
-- Isolate task contexts and add optional max_pending, max_results and result_ttl limits to the
-  asyncio backend. [T4]
+- Isolate task contexts and limit each asyncio backend to 1,000 outstanding tasks
+  and 1,000 completed results retained for up to one hour by default. [T4]
+  Для каждого экземпляра действуют [лимиты](docs/tasks.md) в 1 000 незавершённых
+  задач и 1 000 результатов. Срок хранения результата составляет один час.
 - Report field names and codes on schema conversion errors, sanitize exception events and omit
   handler tracebacks from task logs. [S2]
 - Use Django’s schema editor for AddFieldConcurrently, preserve field options, and quote

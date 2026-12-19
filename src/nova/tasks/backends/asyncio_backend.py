@@ -32,6 +32,10 @@ def _set_attribute(span: Span | None, name: str, value: SpanAttribute) -> None:
             span.set_attribute(name, value)
 
 
+def _positive_count(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
 @dataclass
 class _TaskPayload:
     """Internal structure to pass task metadata through the queue."""
@@ -53,16 +57,16 @@ class AsyncioBackend:
         self,
         max_concurrent: int = 4,
         *,
-        max_pending: int | None = None,
-        max_results: int | None = None,
-        result_ttl: float | None = None,
+        max_pending: int | None = 1000,
+        max_results: int | None = 1000,
+        result_ttl: float | None = 3600,
     ) -> None:
         if max_concurrent <= 0:
             raise ValueError("max_concurrent must be greater than 0")
 
-        if max_pending is not None and max_pending <= 0:
+        if max_pending is not None and not _positive_count(max_pending):
             raise ValueError("max_pending must be greater than 0")
-        if max_results is not None and max_results <= 0:
+        if max_results is not None and not _positive_count(max_results):
             raise ValueError("max_results must be greater than 0")
         if result_ttl is not None and (not isfinite(result_ttl) or result_ttl <= 0):
             raise ValueError("result_ttl must be finite and greater than 0")
