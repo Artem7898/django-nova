@@ -4,7 +4,12 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
+import pytest
+from django.db import connections, migrations, models
 from django.db.migrations import RunPython
+from django.db.migrations.state import ProjectState
+from django.db.migrations.writer import MigrationWriter
+from django.db.utils import ConnectionHandler
 
 from nova.db.splitter import chunked_migration
 
@@ -31,6 +36,8 @@ class FakeQuerySet:
         if not isinstance(value, slice):
             raise TypeError("FakeQuerySet only supports slicing")
 
+        if not self.exists():
+            return []
         batch = self._batches[self._current_index]
         return batch[: value.stop]
 
@@ -47,12 +54,12 @@ class FakeQuerySet:
 
 
 class FakeManager:
-    """Minimal model manager exposing objects.all()."""
+    """Minimal model manager exposing using(alias)."""
 
     def __init__(self, queryset: FakeQuerySet) -> None:
         self.queryset = queryset
 
-    def all(self) -> FakeQuerySet:
+    def using(self, alias: str) -> FakeQuerySet:
         """Return the configured fake queryset."""
         return self.queryset
 
@@ -61,7 +68,7 @@ class FakeModel:
     """Minimal model exposing a Django-like objects manager."""
 
     def __init__(self, queryset: FakeQuerySet) -> None:
-        self.objects = FakeManager(queryset)
+        self._base_manager = FakeManager(queryset)
 
 
 class FakeApps:
@@ -121,7 +128,7 @@ class TestChunkedMigration:
             schema_editor,
             pks=[1, 2, 3],
         )
-        atomic.assert_called_once_with()
+        atomic.assert_called_once_with(using=schema_editor.connection.alias)
 
     def test_processes_multiple_batches(self) -> None:
         apps = make_apps(
@@ -287,3 +294,57 @@ class TestChunkedMigration:
             schema_editor,
             pks=[1, 2],
         )
+
+
+def mark_processed(apps, schema_editor, *, pks):
+    alias = schema_editor.connection.alias
+    assert connections[alias].in_atomic_block
+    record = apps.get_model("jobs", "Record")
+    record.objects.using(alias).filter(pk__in=pks).update(batch=pks[0])
+
+
+def test_chunked_callback_can_be_serialized() -> None:
+    operation = chunked_migration(mark_processed)
+    code, imports = MigrationWriter.serialize(operation.code)
+    assert "mark_processed" in code
+    assert "import nova.db.splitter" in imports
+
+
+@pytest.mark.parametrize("size", [0, -1])
+def test_chunked_migration_rejects_nonpositive_size(size) -> None:
+    with pytest.raises(ValueError, match="batch_size"):
+        chunked_migration(mark_processed, size)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_chunked_migration_historical_model_on_schema_alias(tmp_path) -> None:
+    operation = chunked_migration(mark_processed, 2, app_label="jobs", model_name="Record")
+    state = ProjectState()
+    migrations.CreateModel(
+        name="Record",
+        fields=[
+            ("id", models.AutoField(primary_key=True)),
+            ("batch", models.IntegerField(null=True)),
+        ],
+    ).state_forwards("jobs", state)
+    record = state.apps.get_model("jobs", "Record")
+    alias = "chunked_migration_test"
+    databases = ConnectionHandler(
+        {
+            "default": {},
+            alias: {"ENGINE": "django.db.backends.sqlite3", "NAME": tmp_path / "jobs.sqlite3"},
+        }
+    )
+    connection = databases[alias]
+    connections[alias] = connection
+    try:
+        with connection.schema_editor() as editor:
+            editor.create_model(record)
+        rows = record.objects.using(alias)
+        rows.bulk_create([record(pk=pk) for pk in (1, 4, 6)])
+        with connection.schema_editor(atomic=False) as editor:
+            operation.database_forwards("jobs", editor, state, state)
+        assert list(rows.order_by("pk").values_list("batch", flat=True)) == [1, 1, 6]
+    finally:
+        del connections[alias]
+        connection.close()

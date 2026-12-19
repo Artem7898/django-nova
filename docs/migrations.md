@@ -48,3 +48,33 @@ Django's routing behavior. Explicit `using=` takes precedence.
 `AsyncNovaManager.db_manager(alias, hints=...)` carries the selected alias
 and router hints into the queryset for both reads and writes, including
 `aget()` and `acreate()`.
+
+## Chunked data migrations
+
+Use a module-level callback so Django's migration writer can serialize it.
+Pass both names from the historical model. Existing calls without names still
+target `app.Model`. The batch size must be positive and the primary key must be
+stable and sortable. Use the schema editor's alias for writes in the callback.
+
+```python
+from django.db import migrations
+from nova.db import chunked_migration
+
+
+def mark_ready(apps, schema_editor, *, pks):
+    record = apps.get_model("jobs", "Record")
+    rows = record.objects.using(schema_editor.connection.alias)
+    rows.filter(pk__in=pks).update(ready=True)
+
+
+class Migration(migrations.Migration):
+    atomic = False
+    dependencies = [("jobs", "0001_initial")]
+    operations = [
+        chunked_migration(mark_ready, 500, app_label="jobs", model_name="Record")
+    ]
+```
+
+Each callback runs in an atomic block on the selected database. A non-atomic
+migration allows completed batches to commit independently. Make the callback
+safe to repeat after an interruption. Reversal is a no-op.
