@@ -138,6 +138,15 @@ when refreshing the development toolchain.
 
 ## Benchmarks and scripts
 
+The SQLite tables in `benchmarks/results/REPORT-local-sqlite.md` are historical.
+The raw data identifies source hashes but has no Git revision. For a new
+comparison, run `uv run --locked pytest -q -s benchmarks/queryset_cache_cost.py`
+at each clean, pinned revision with the same database, cache servers, versions
+and benchmark settings. Set both service variables from the full run and
+choose a new `NOVA_BENCH_OUTPUT` JSON file per run. Retain the raw samples and
+check the recorded Git SHA, source hashes, `configuration` and `complete` flag
+before comparing the same rows, operations and backends.
+
 The default test path is `tests`; workload benchmarks run explicitly:
 
 ```bash
