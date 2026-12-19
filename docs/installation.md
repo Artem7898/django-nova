@@ -12,6 +12,11 @@ These ranges come from the package manifest and do not mean that every version
 combination has been tested. SQLite supports a local demo and many tests;
 PostgreSQL, Redis, and Memcached are used by their respective integration suites.
 
+For deployments, use the latest security patch of Django 5.2 LTS. Django
+5.0 and 5.1 remain in the installation range for compatibility only. See the
+[security policy](https://github.com/Artem7898/django-nova/blob/main/SECURITY.md)
+for supported versions and vulnerability reporting.
+
 ## Install in an application
 
 ```bash

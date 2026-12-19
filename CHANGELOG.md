@@ -68,6 +68,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pushes to main. [C3]
 - Test release commits, pin actions and uv, and verify tags, distribution metadata and Twine
   checks before publishing. [C4]
+- Align the security policy with Beta status and distinguish Django 5.2 LTS support from
+  compatibility with 5.0 and 5.1. [C5]
 
 ## [0.6.6] - 2026-12-08
 

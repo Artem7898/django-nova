@@ -1,26 +1,32 @@
-## Supported Versions
-### Django Nova is currently in the Alpha stage of its lifecycle. Security updates and patches are only applied to the most recent release.
+# Security policy
 
-Below is the matrix of the underlying Django framework versions that receive security fixes within Django Nova. Versions of Django outside of this scope are inherently unsupported by this toolkit.
+**Development status: Beta.** Only the latest Django Nova release receives
+security fixes. Use the latest Django 5.2 LTS patch release for deployments.
 
-Django Version	Supported	Notes
-5.2.x	:white_check_mark:	Primary testing target (bleeding-edge)
-5.1.x	:white_check_mark:	Fully supported
-5.0.x	:white_check_mark:	Supported, but approaching End of Life (upstream)
-< 5.0	:x:	Unsupported due to reliance on modern Python typing (PEP 695, 3.12+)
-Reporting a Vulnerability
-We take the security of Django Nova seriously. If you believe you have found a security vulnerability, please handle it responsibly.
+| Django | Django Nova policy | Notes |
+|---|---|---|
+| 5.2 LTS | Security updates | Use a current, upstream-supported patch release. |
+| 5.0 and 5.1 | Compatibility only | Upstream security support has ended. Upgrade to 5.2 LTS. |
+| Other versions | Unsupported | Outside the declared installation range. |
 
-How to Report:The preferred method is to use GitHub's built-in Private Vulnerability Reporting feature (click the "Security" tab at the top of this repository, then "Report a vulnerability").
+The package still accepts Django 5.0 and 5.1 for compatibility. A passing test
+on an older version does not restore security support. Check the
+[Django release schedule](https://www.djangoproject.com/download/#supported-versions)
+for current upstream support dates.
 
-If you cannot use GitHub, you can contact the maintainer directly via email: alimpievne@gmail.com with the subject line starting with [SECURITY].
+## Reporting a vulnerability
 
-What to Expect:
+Use GitHub's private vulnerability reporting feature under **Security → Report
+a vulnerability**. If you cannot use GitHub, email the maintainer at
+alimpievne@gmail.com with a subject starting with `[SECURITY]`.
 
-Acknowledgment: You will receive an acknowledgment of your report within 72 hours.
-Assessment: We will validate the vulnerability and determine its severity (Critical, High, Medium, Low).
-Resolution Timeline:
-Critical/High: A patch will be released as soon as possible (target: within 7 days).
-Medium/Low: A patch will be included in the next scheduled minor/patch release.
-Disclosure: We adhere to coordinated disclosure. Please do not publicly disclose the vulnerability until a patch is released and users have had a reasonable time to update. We will keep you informed of the patch release timeline.
-Thank you for helping keep Django Nova and the broader ecosystem safe.
+We will acknowledge your report within 72 hours, validate the issue, assess
+its severity and keep you informed about the release timeline.
+
+- **Critical or high severity.** We aim to release a patch as soon as possible,
+  with a target of seven days.
+- **Medium or low severity.** We will include a fix in the next scheduled minor
+  or patch release.
+
+Please coordinate disclosure with us and wait until a patch is available and
+users have had reasonable time to update before disclosing the issue publicly.
