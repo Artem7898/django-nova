@@ -18,24 +18,10 @@ class AsyncTypedQuerySet[ModelT: NovaModel](QuerySet[Any]):
     """
 
     def aauto(self) -> AsyncTypedQuerySet[ModelT]:
-        from nova.query.planner import build_query_plan
+        from nova.query.planner import apply_optimizations
 
         model_cls = cast("type[NovaModel]", self.model)
-        plan = build_query_plan(model_cls)
-
-        if plan.is_empty():
-            return self
-
-        qs: QuerySet[Any] = self
-
-        if plan.select_related:
-            qs = qs.select_related(*plan.select_related)
-        if plan.prefetch_related:
-            qs = qs.prefetch_related(*plan.prefetch_related)
-        if plan.defer:
-            qs = qs.defer(*plan.defer)
-
-        return cast("AsyncTypedQuerySet[ModelT]", qs)
+        return apply_optimizations(self, model_cls)
 
     async def alist(self) -> list[ModelT]:
         """Materialize the async queryset into a list."""

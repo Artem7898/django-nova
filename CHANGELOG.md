@@ -43,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Accept JSON primitives in generated schemas and honor the JSON field's nullability. [F2]
 - Plan nested joins independently when sibling foreign keys reuse a schema, preventing lazy
   SQL during serialization. [Q1]
+- Respect explicit only() columns and retain required foreign keys for existing and planned
+  joins in both auto() and aauto(). [Q2]
 
 ## [0.6.6] - 2026-12-08
 

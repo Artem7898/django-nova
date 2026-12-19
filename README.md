@@ -244,7 +244,9 @@ articles = list(queryset)
 The selected joins, prefetches, and deferred fields depend on the model/schema.
 If both `author` and `editor` use the same nested profile schema, the planner
 joins both `author__profile` and `editor__profile`. Cycle detection is local
-to each path.
+to each path. When a queryset already uses `.only()`, `.auto()` keeps the
+requested columns and adds connectors needed by explicit or planned joins.
+It also removes conflicting FK deferrals while preserving unrelated ones.
 Measure query counts for your actual workload; `.auto()` is not a universal
 performance guarantee.
 

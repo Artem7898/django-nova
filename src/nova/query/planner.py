@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
@@ -16,6 +16,7 @@ from nova.typing.django import (
 )
 
 if TYPE_CHECKING:
+    from django.db.models import Model
     from django.db.models.query import QuerySet
 
     from nova.typing.models import NovaModel
@@ -58,37 +59,13 @@ class QueryPlan:
 def _calculate_deferred_fields(
     model_class: type[NovaModel],
     schema: type[BaseModel],
-    select_paths: list[str],
 ) -> list[str]:
     """
     Calculate database columns that can safely be deferred.
 
     Foreign-key attnames and primary-key columns are always preserved.
     """
-    django_fields: set[str] = set()
-    relation_map: dict[str, str] = {}
-
-    for field_name, model_field in get_concrete_fields(model_class):
-        django_fields.add(field_name)
-        django_fields.add(model_field.attname)
-
-        if model_field.is_relation and model_field.attname != model_field.name:
-            relation_map[model_field.name] = model_field.attname
-
     needed_fields = set(schema.model_fields)
-
-    # A relation exposed by the Pydantic contract requires its FK column.
-    for relation_name, relation_attname in relation_map.items():
-        if relation_name in needed_fields:
-            needed_fields.add(relation_attname)
-
-    # select_related() also requires the underlying FK column.
-    for path in select_paths:
-        root_relation = path.split("__", 1)[0]
-        relation_attname = relation_map.get(root_relation)
-
-        if relation_attname is not None:
-            needed_fields.add(relation_attname)
 
     # The primary key must never be deferred.
     try:
@@ -102,11 +79,38 @@ def _calculate_deferred_fields(
     needed_fields.add(pk_field.name)
     needed_fields.add(pk_field.attname)
 
+    # Deferring either the relation name or its attname defers the same column.
     return sorted(
-        field_name
-        for field_name in django_fields
-        if field_name not in needed_fields and field_name not in relation_map.values()
+        name
+        for name, model_field in get_concrete_fields(model_class)
+        if not model_field.is_relation
+        and name not in needed_fields
+        and model_field.attname not in needed_fields
     )
+
+
+def _keep_join_columns(
+    model: type[Model],
+    joins: dict[str, Any],
+    columns: set[str],
+    deferred: bool,
+    prefix: str = "",
+) -> None:
+    """Reconcile explicit Django projections with the combined select_related tree."""
+    for name, nested in joins.items():
+        relation = get_model_field(model, name)
+        if relation is None:
+            continue  # Django reports invalid user-supplied joins at compilation.
+        path = prefix + name
+        aliases = {path, prefix + getattr(relation, "attname", name)}
+        has_projection = any(column.startswith(path + "__") for column in columns)
+        if deferred:
+            columns.difference_update(aliases)
+        elif not has_projection and aliases.isdisjoint(columns):
+            # Selecting the relation itself loads all its unprojected descendants.
+            columns.add(path)
+        if nested and has_projection:
+            _keep_join_columns(relation.related_model, nested, columns, deferred, path + "__")
 
 
 def _validate_relations_exist(
@@ -198,7 +202,6 @@ def build_query_plan(model_class: type[NovaModel]) -> QueryPlan:
     deferred = _calculate_deferred_fields(
         model_class=model_class,
         schema=schema,
-        select_paths=hints["select"],
     )
 
     return QueryPlan(
@@ -227,6 +230,14 @@ def apply_plan[QS: QuerySet[Any]](
     if plan.only:
         qs = qs.only(*plan.only)
 
+    joins = qs.query.select_related
+    fields, deferred = qs.query.deferred_loading
+    if fields and isinstance(joins, dict):
+        columns = set(fields)
+        _keep_join_columns(qs.model, joins, columns, deferred)
+        if columns != fields:
+            qs = qs.defer(None).defer(*columns) if deferred else qs.only(*columns)
+
     return qs
 
 
@@ -235,7 +246,8 @@ def apply_optimizations[QS: QuerySet[Any]](
     model_class: type[NovaModel],
 ) -> QS:
     """Apply Nova's automatically generated query optimizations."""
-    return apply_plan(
-        queryset,
-        build_query_plan(model_class),
-    )
+    plan = build_query_plan(model_class)
+    if plan.defer and not queryset.query.deferred_loading[1]:
+        # Explicit only() columns take precedence over automatic deferrals.
+        plan = replace(plan, defer=[])
+    return apply_plan(queryset, plan)
