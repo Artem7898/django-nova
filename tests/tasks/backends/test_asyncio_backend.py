@@ -889,3 +889,91 @@ async def test_span_failure_never_repeats_a_successful_effect(
     assert result.attempts == 1
     assert result.result == "ok"
     assert result.error is None
+
+
+async def test_each_attempt_has_fresh_context_even_when_started_with_bindings() -> None:
+    from nova.core import context
+
+    seen: list[object] = []
+    backend = AsyncioBackend(max_concurrent=1)
+
+    async def job() -> None:
+        seen.append(context.get("tenant"))
+        context.bind(tenant="inside")
+        if len(seen) == 1:
+            raise ValueError("retry me")
+
+    with context.new_context(tenant="outside"):
+        await backend.start()
+        backend.submit(job, max_retries=1, retry_delay=0)
+        backend.submit(job)
+        await asyncio.wait_for(backend.stop(), timeout=2)
+        assert context.get("tenant") == "outside"
+    assert seen == [None, None, None]
+
+
+async def test_pending_limit_includes_running_and_retrying_jobs() -> None:
+    backend = AsyncioBackend(max_concurrent=1, max_pending=1)
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    attempts = 0
+
+    async def job() -> int:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise ValueError("retry me")
+        entered.set()
+        await release.wait()
+        return attempts
+
+    task_id = backend.submit(job, max_retries=1, retry_delay=0)
+    with pytest.raises(asyncio.QueueFull):
+        backend.submit(job)
+    await backend.start()
+    try:
+        await asyncio.wait_for(entered.wait(), timeout=2)
+        with pytest.raises(asyncio.QueueFull):
+            backend.submit(job)
+    finally:
+        release.set()
+        await asyncio.wait_for(backend.stop(), timeout=2)
+    assert backend.get_result(task_id) == 2
+
+    again = backend.submit(job)
+    await backend.start()
+    await asyncio.wait_for(backend.stop(), timeout=2)
+    assert backend.get_result(again) == 3
+
+
+async def test_completed_results_have_independent_count_and_ttl_limits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = AsyncioBackend(max_concurrent=1, max_results=2, result_ttl=10)
+    now = 100.0
+    monkeypatch.setattr("nova.tasks.backends.asyncio_backend.monotonic", lambda: now)
+
+    async def echo(value: int) -> int:
+        return value
+
+    first, second, third = (backend.submit(echo, value) for value in (1, 2, 3))
+    await backend.start()
+    await asyncio.wait_for(backend.stop(), timeout=2)
+    assert backend.get_status(first) is None
+    assert backend.get_result(second) == 2
+    assert backend.get_result(third) == 3
+
+    pending = backend.submit(echo, 4)
+    now += 10
+    assert backend.get_result(second) is None
+    assert backend.get_status(third) is None
+    assert backend.get_status(pending) is not None
+    await backend.start()
+    await asyncio.wait_for(backend.stop(), timeout=2)
+    assert backend.get_result(pending) == 4
+
+
+@pytest.mark.parametrize("option", ["max_pending", "max_results", "result_ttl"])
+def test_limits_must_be_positive(option: str) -> None:
+    with pytest.raises(ValueError, match=option):
+        AsyncioBackend(**{option: 0})

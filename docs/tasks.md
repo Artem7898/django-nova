@@ -55,6 +55,18 @@ attributes cannot trigger a retry, kill a worker or hide an accepted task ID.
 Handlers should still be idempotent when using retries, because a handler can
 raise after performing an external side effect.
 
+Each worker starts with an empty Python context. Each attempt runs in its own
+task. Pass any needed [request metadata](context.md) explicitly in the payload.
+
+For long-running applications, set positive limits on `AsyncioBackend` or pass
+them to `NovaTaskEngine` when constructing the default backend. For example,
+`NovaTaskEngine(max_pending=100, max_results=500, result_ttl=600)` accepts up
+to 100 outstanding jobs including delayed, running and retrying jobs.
+`submit()` raises `asyncio.QueueFull` at capacity. The backend keeps the 500 most
+recently finished results for up to 600 seconds each. Expiry is checked on
+submission, completion and lookup. Evicted results are reported as unknown.
+These limits default to `None` (unlimited) for compatibility.
+
 The event in this example is process-local synchronization. It is not a durable
 completion protocol. The default backend does not provide persistence across
 process restarts; shutdown, retries, and failure handling must match your

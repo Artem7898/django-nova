@@ -6,9 +6,13 @@ import asyncio
 import logging
 import time
 import uuid
+from collections import deque
 from contextlib import suppress
+from contextvars import Context
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from math import isfinite
+from time import monotonic
 from typing import TYPE_CHECKING, Any
 
 from nova.core.tracing import SpanAttribute, nova_span
@@ -45,10 +49,29 @@ class _TaskPayload:
 class AsyncioBackend:
     """Executes tasks using a local asyncio queue, supporting retries and delays."""
 
-    def __init__(self, max_concurrent: int = 4) -> None:
+    def __init__(
+        self,
+        max_concurrent: int = 4,
+        *,
+        max_pending: int | None = None,
+        max_results: int | None = None,
+        result_ttl: float | None = None,
+    ) -> None:
         if max_concurrent <= 0:
             raise ValueError("max_concurrent must be greater than 0")
 
+        if max_pending is not None and max_pending <= 0:
+            raise ValueError("max_pending must be greater than 0")
+        if max_results is not None and max_results <= 0:
+            raise ValueError("max_results must be greater than 0")
+        if result_ttl is not None and (not isfinite(result_ttl) or result_ttl <= 0):
+            raise ValueError("result_ttl must be finite and greater than 0")
+
+        self._max_pending = max_pending
+        self._max_results = max_results
+        self._result_ttl = result_ttl
+        self._pending = 0
+        self._completed: deque[tuple[float, str]] = deque()
         self._queue: asyncio.Queue[_TaskPayload] = asyncio.Queue()
         self._results: dict[str, TaskResult] = {}
         self._max_concurrent = max_concurrent
@@ -74,7 +97,24 @@ class AsyncioBackend:
             finally:
                 if result.status != "RETRYING":
                     result.finished_at = datetime.now(UTC)
+                    self._pending -= 1
+                    if self._max_results is not None or self._result_ttl is not None:
+                        self._completed.append((monotonic(), payload.task_id))
+                        self._prune_results()
                 self._queue.task_done()
+
+    def _prune_results(self) -> None:
+        if not self._completed:
+            return
+        now = monotonic()
+        while self._completed:
+            finished, task_id = self._completed[0]
+            expired = self._result_ttl is not None and now - finished >= self._result_ttl
+            over_limit = self._max_results is not None and len(self._completed) > self._max_results
+            if not (expired or over_limit):
+                break
+            self._completed.popleft()
+            del self._results[task_id]
 
     async def _execute(self, payload: _TaskPayload, result: TaskResult) -> None:
         if payload.attempts == 0 and payload.delay > 0:
@@ -139,7 +179,9 @@ class AsyncioBackend:
             self._workers = [self._new_worker() for _ in range(self._max_concurrent)]
 
     def _new_worker(self) -> asyncio.Task[None]:
-        worker = asyncio.create_task(self._worker())
+        # Do not inherit request bindings from the caller of start(). Each
+        # child task then gets its own copy of the worker's tracing context.
+        worker = asyncio.create_task(self._worker(), context=Context())
         worker.add_done_callback(self._worker_done)
         return worker
 
@@ -185,6 +227,11 @@ class AsyncioBackend:
         **kwargs: Any,
     ) -> str:
         self._check_not_stopping()
+        self._prune_results()
+        # Count accepted jobs, including those between attempts. A bounded
+        # queue alone can fill before a retry is ready to rejoin it.
+        if self._max_pending is not None and self._pending >= self._max_pending:
+            raise asyncio.QueueFull
         task_id = uuid.uuid4().hex
 
         task_name = getattr(func, "__name__", "unknown")
@@ -202,6 +249,7 @@ class AsyncioBackend:
                 retry_delay=retry_delay,
             )
 
+            self._pending += 1
             self._queue.put_nowait(payload)
             self._replace_cancelled_workers()
             _set_attribute(span, "task.id", task_id)
@@ -213,10 +261,11 @@ class AsyncioBackend:
         return task_id
 
     def get_status(self, task_id: str) -> TaskResult | None:
+        self._prune_results()
         return self._results.get(task_id)
 
     def get_result(self, task_id: str) -> Any:
-        result = self._results.get(task_id)
+        result = self.get_status(task_id)
         if result and result.status == "SUCCESS":
             return result.result
         return None

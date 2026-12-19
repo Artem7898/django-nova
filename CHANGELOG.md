@@ -55,6 +55,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   delete retries. [K4]
 - Apply each QuerySetCache instance’s TTL on fill, including when sharing the default memory
   backend. [K5]
+- Isolate task contexts and add optional max_pending, max_results and result_ttl limits to the
+  asyncio backend. [T4]
 
 ## [0.6.6] - 2026-12-08
 
