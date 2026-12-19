@@ -46,6 +46,11 @@ type check. Nullable fields, generated timestamps, primary keys, defaults, and
 Decimal digit constraints are handled separately. Callable defaults are retained
 as factories rather than evaluated while compiling a schema.
 
+A generated `JSONField` schema accepts objects, arrays, strings, numbers and
+booleans. Top-level `None` requires `null=True` on a regular JSON field. JSON
+values nested in arrays or objects can still contain null. Django's field
+validation and configured encoder determine whether a value can be saved.
+
 `auto_now` and `auto_now_add` fields are optional before persistence; Django sets
 their values during save. An explicit `pydantic_schema` controls its own required
 fields and defaults. Nova does not rewrite that schema from Django metadata.
