@@ -392,8 +392,8 @@ The [dogfooding demo](docs/quickstart.md) applies migrations to its own in-memor
 database and checks validation, serialization, file handling, and task submission.
 Its models are included directly in the documentation from the executable source.
 
-Pyright uses the repository configuration, including exclusions and scoped
-exceptions. Application typing also depends on its checker and Django stubs.
+Pyright includes all Python modules under `src/nova` with the repository’s
+configured diagnostic levels. Application typing also depends on its checker and Django stubs.
 
 ### Coverage and generated status
 

@@ -8,13 +8,23 @@ integration and are not covered by this scalar wrapper contract.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from django.db import models
 from django.db.models.expressions import Col
 
+if TYPE_CHECKING:
+    _Field = models.Field[Any, Any]
+else:
+    # Django's Field supports type arguments only in the stubs.
+    _Field = models.Field
 
-class TypedField[T](models.Field):
+
+class _CloneableField(Protocol):
+    def clone(self) -> models.Field[Any, Any]: ...
+
+
+class TypedField[T](_Field):
     """Preserve scalar field behavior and reconstructible migration metadata."""
 
     def __init__(
@@ -32,10 +42,10 @@ class TypedField[T](models.Field):
         self._inner_field = inner_field
         # Call the base implementation to copy only common Django options;
         # specialized options (e.g. decimal_places) stay on the inner field.
-        _, _, _, common_kwargs = models.Field.deconstruct(inner_field)
+        _, _, _, common_kwargs = _Field.deconstruct(inner_field)
         super().__init__(**common_kwargs)
 
-    def deconstruct(self) -> tuple[str | None, str, list[Any], dict[str, Any]]:
+    def deconstruct(self) -> tuple[str, str, list[Any], dict[str, Any]]:
         name, path, _, kwargs = super().deconstruct()
         # Include explicit values even where they equal Django defaults:
         # null=False must override an inner field originally using null=True.
@@ -60,7 +70,7 @@ class TypedField[T](models.Field):
         ):
             kwargs[option] = getattr(self, option)
         # Keep the inner field consistent when removing an existing DB default.
-        inner = self._inner_field.clone()
+        inner = cast(_CloneableField, self._inner_field).clone()
         inner.db_default = self.db_default
 
         # Django expects an absent DB default to be omitted from migration kwargs.
