@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Omit Redis URLs and exception payloads from client initialization and shutdown logs. [S1]
 - Support JSON-only Redis and Memcached payloads without pickle fallback and document the
   trust boundary for ORM caches. [S3]
+- Update the development lock to Django 5.2.20 and sqlparse 0.6.1 for security fixes. [S4]
 
 ## [0.6.6] - 2026-12-08
 

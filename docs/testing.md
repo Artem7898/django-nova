@@ -352,3 +352,9 @@ Compare the same automatic read loop after warmup with no explicit collection
 or one `gc.collect(2)`. See [Preparatory collection](gc-preparation.md) for
 adjacent pairs within each profile, the 32-process matrix, full GC accounting
 and zero-based event positions. Preparation stays outside read latency.
+
+## Runtime security baseline
+
+The development lock uses Django 5.2.20 and sqlparse 0.6.1 to pick up security
+fixes. The application installing the wheel resolves its own dependencies.
+Keep those dependencies patched independently of this repository's lock.
