@@ -126,7 +126,9 @@ def make_case(kind, first, second, *, prefix=""):
             return RedisCacheBackend(
                 client=client, key_prefix=prefix, generation_writer=generation_writer
             )
-        return MemcachedCacheBackend(client=client, generation_writer=generation_writer)
+        return MemcachedCacheBackend(
+            namespace=None, client=client, generation_writer=generation_writer
+        )
 
     first_backend, second_backend = backend(first, transport), backend(second, writer(second))
     metadata = generation_key(SCOPE)
@@ -271,7 +273,7 @@ def test_unknown_retrying_client_is_rejected_before_reading_or_writing_metadata(
     backend = (
         RedisCacheBackend(client=unsafe, key_prefix="")
         if kind == "redis"
-        else MemcachedCacheBackend(client=unsafe)
+        else MemcachedCacheBackend(namespace=None, client=unsafe)
     )
     with pytest.raises(GenerationUnavailableError, match="single-attempt"):
         backend.get_generation(SCOPE)
@@ -294,7 +296,7 @@ def test_explicit_writer_bypasses_retrying_data_client(kind):
     backend = (
         RedisCacheBackend(client=unsafe, key_prefix="", generation_writer=writer)
         if kind == "redis"
-        else MemcachedCacheBackend(client=unsafe, generation_writer=writer)
+        else MemcachedCacheBackend(namespace=None, client=unsafe, generation_writer=writer)
     )
     old = backend.get_generation(SCOPE)
     new = backend.rotate_generation(SCOPE)

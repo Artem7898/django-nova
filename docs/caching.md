@@ -90,13 +90,40 @@ generation keys. Upgrade readers and writers together. Existing entries under
 the old prefix will miss. Choose an exclusive prefix if you override it. The
 old prefix `nova` also matches locks, rate limits and replica metrics.
 
-For shared Memcached instances pass a distinct, nonempty
-`namespace="my-app:production"` to every `MemcachedCacheBackend` in the group.
-A clear rotates a shared token for data and generation keys. Old entries
-remain unreachable until expiry or eviction, so set finite TTLs for results.
-This mode adds a metadata read and requires an acknowledged generation writer.
-**Without a namespace, Memcached clear still calls server-wide `flush_all()`
-for compatibility. Use that mode only on a dedicated instance.**
+### Memcached migration
+
+Memcached now uses `namespace="default"` unless configured otherwise. Give
+each application and environment its own nonempty name, such as
+`namespace="my-app:production"`. Configure every reader and writer in the
+same group identically. `clear()` rotates a shared token for entries and
+generation metadata. Old keys become unreachable and stay on the server
+until expiry or eviction. Set finite result TTLs. Allow room for 41 extra
+key bytes and one metadata read per operation. Custom clients require a
+single-attempt, acknowledged generation writer.
+
+Upgrade readers and writers together. Expect cold caches because the new
+default never falls back to legacy unprefixed keys. If a dedicated instance
+must keep raw keys temporarily, pass `namespace=None`. In this mode `clear()`
+raises `NovaCacheError`. Only an explicit
+`backend.clear(allow_global_clear=True)` in this mode can run server-wide
+`flush_all()`. Never enable it on a shared server.
+
+### Переход на новый режим очистки Memcached
+
+По умолчанию Memcached использует `namespace="default"`. Выберите отдельное
+имя для каждого приложения и окружения, например `namespace="my-app:production"`.
+Укажите его во всех процессах одной группы. Метод `clear()` меняет общий токен
+для данных и поколений. Старые записи остаются на сервере до истечения TTL
+или вытеснения. Задавайте конечный TTL для результатов. Учитывайте ещё 41 байт
+в ключе и дополнительное чтение метаданных на операцию. Для нестандартного
+клиента нужен `generation_writer` с подтверждением записи без повторной отправки.
+
+Обновляйте все процессы одновременно. Новый режим не читает старые ключи
+без префикса, и после обновления кэш заполнится заново. Для временного доступа
+к старым ключам на выделенном сервере задайте `namespace=None`. В этом режиме
+`clear()` выдаст `NovaCacheError`. Только явный вызов
+`backend.clear(allow_global_clear=True)` в этом режиме выполнит `flush_all()`
+для всего сервера. На общем сервере такой вызов недопустим.
 
 ## Failures and object ownership
 

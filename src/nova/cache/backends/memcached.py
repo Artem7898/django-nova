@@ -15,6 +15,7 @@ from datetime import timedelta
 from hashlib import sha256
 from typing import Any, Protocol, cast
 
+from ...core.exceptions import NovaCacheError
 from ..generation import (
     GenerationUnavailableError,
     GenerationWriter,
@@ -96,8 +97,9 @@ class MemcachedCacheBackend(CacheBackend):
 
         MemcachedCacheBackend(client=fake_client)
 
-    Use a distinct namespace on shared instances. Without a namespace,
-    clear() retains the legacy dedicated-server behavior of flush_all().
+    clear() rotates a shared namespace token by default. Use a distinct
+    namespace per application on shared instances. Pass namespace=None
+    only for legacy raw keys on a dedicated instance.
 
     Injected clients must acknowledge deletes; configure pymemcache clients
     with default_noreply=False for accurate delete/delete_many results.
@@ -116,7 +118,7 @@ class MemcachedCacheBackend(CacheBackend):
         *,
         client: _MemcachedClient | None = None,
         generation_writer: GenerationWriter | None = None,
-        namespace: str | None = None,
+        namespace: str | None = "default",
         serializer: CacheSerializer | None = None,
     ) -> None:
         if client is None:
@@ -332,11 +334,16 @@ class MemcachedCacheBackend(CacheBackend):
     def delete(self, key: str) -> bool:
         return bool(self._client.delete(self._prefix() + key))
 
-    def clear(self) -> None:
-        if self._namespace_key is None:
-            self._client.flush_all()
-        else:
+    def clear(self, *, allow_global_clear: bool = False) -> None:
+        """Rotate this namespace, or explicitly flush an unscoped dedicated server."""
+        if self._namespace_key is not None:
             self._replace_token(self._namespace_key)
+            return
+        if allow_global_clear is not True:
+            raise NovaCacheError(
+                "Unscoped Memcached clear requires allow_global_clear=True on a dedicated server."
+            )
+        self._client.flush_all()
 
     #
     # Bulk operations

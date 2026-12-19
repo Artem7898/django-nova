@@ -50,7 +50,7 @@ def batch_case(request):
     backend = (
         RedisCacheBackend(client=client, key_prefix="batch-test", generation_writer=writer)
         if kind == "redis"
-        else MemcachedCacheBackend(client=client, generation_writer=writer)
+        else MemcachedCacheBackend(namespace=None, client=client, generation_writer=writer)
     )
     return SimpleNamespace(
         backend=backend,

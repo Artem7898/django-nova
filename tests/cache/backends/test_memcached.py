@@ -340,6 +340,7 @@ class TestMemcachedCacheBackend:
     def test_get_returns_default_for_missing_key(self) -> None:
         backend = MemcachedCacheBackend(
             client=FakeMemcachedClient(),
+            namespace=None,
         )
 
         assert backend.get("missing") is None
@@ -348,6 +349,7 @@ class TestMemcachedCacheBackend:
     def test_set_and_get_round_trip(self) -> None:
         backend = MemcachedCacheBackend(
             client=FakeMemcachedClient(),
+            namespace=None,
         )
 
         backend.set(
@@ -359,7 +361,7 @@ class TestMemcachedCacheBackend:
 
     def test_set_passes_zero_expiration_without_ttl(self) -> None:
         client = FakeMemcachedClient()
-        backend = MemcachedCacheBackend(client=client)
+        backend = MemcachedCacheBackend(client=client, namespace=None)
 
         backend.set(
             "key",
@@ -376,7 +378,7 @@ class TestMemcachedCacheBackend:
 
     def test_set_passes_rounded_ttl_to_client(self) -> None:
         client = FakeMemcachedClient()
-        backend = MemcachedCacheBackend(client=client)
+        backend = MemcachedCacheBackend(client=client, namespace=None)
 
         with patch(
             "nova.cache.backends.memcached.time.time",
@@ -396,7 +398,7 @@ class TestMemcachedCacheBackend:
 
     def test_set_supports_timedelta_ttl(self) -> None:
         client = FakeMemcachedClient()
-        backend = MemcachedCacheBackend(client=client)
+        backend = MemcachedCacheBackend(client=client, namespace=None)
 
         backend.set(
             "key",
@@ -408,7 +410,7 @@ class TestMemcachedCacheBackend:
 
     def test_delete_returns_true_for_existing_key(self) -> None:
         client = FakeMemcachedClient()
-        backend = MemcachedCacheBackend(client=client)
+        backend = MemcachedCacheBackend(client=client, namespace=None)
 
         backend.set("key", "value")
 
@@ -418,18 +420,19 @@ class TestMemcachedCacheBackend:
     def test_delete_returns_false_for_missing_key(self) -> None:
         backend = MemcachedCacheBackend(
             client=FakeMemcachedClient(),
+            namespace=None,
         )
 
         assert backend.delete("missing") is False
 
     def test_clear_flushes_all_entries(self) -> None:
         client = FakeMemcachedClient()
-        backend = MemcachedCacheBackend(client=client)
+        backend = MemcachedCacheBackend(client=client, namespace=None)
 
         backend.set("first", 1)
         backend.set("second", 2)
 
-        backend.clear()
+        backend.clear(allow_global_clear=True)
 
         assert client.flush_calls == 1
         assert backend.get("first") is None
@@ -438,6 +441,7 @@ class TestMemcachedCacheBackend:
     def test_get_many_returns_values_and_none_for_missing_keys(self) -> None:
         backend = MemcachedCacheBackend(
             client=FakeMemcachedClient(),
+            namespace=None,
         )
 
         backend.set("first", 1)
@@ -456,6 +460,7 @@ class TestMemcachedCacheBackend:
     def test_set_many_stores_all_values(self) -> None:
         backend = MemcachedCacheBackend(
             client=FakeMemcachedClient(),
+            namespace=None,
         )
 
         backend.set_many(
@@ -476,7 +481,7 @@ class TestMemcachedCacheBackend:
 
     def test_set_many_applies_same_ttl_to_all_values(self) -> None:
         client = FakeMemcachedClient()
-        backend = MemcachedCacheBackend(client=client)
+        backend = MemcachedCacheBackend(client=client, namespace=None)
 
         backend.set_many(
             {
@@ -491,6 +496,7 @@ class TestMemcachedCacheBackend:
     def test_delete_many_returns_number_of_deleted_keys(self) -> None:
         backend = MemcachedCacheBackend(
             client=FakeMemcachedClient(),
+            namespace=None,
         )
 
         backend.set("first", 1)
@@ -505,6 +511,7 @@ class TestMemcachedCacheBackend:
     def test_delete_many_deletes_only_existing_keys(self) -> None:
         backend = MemcachedCacheBackend(
             client=FakeMemcachedClient(),
+            namespace=None,
         )
 
         backend.set("first", 1)
@@ -520,6 +527,7 @@ class TestMemcachedCacheBackend:
     def test_complex_values_round_trip_through_pickle(self) -> None:
         backend = MemcachedCacheBackend(
             client=FakeMemcachedClient(),
+            namespace=None,
         )
 
         value = {
@@ -543,6 +551,7 @@ class TestMemcachedCacheBackend:
     ) -> None:
         backend = MemcachedCacheBackend(
             client=FakeMemcachedClient(),
+            namespace=None,
         )
 
         backend.set(
@@ -584,3 +593,40 @@ def test_shared_memcached_clear_scopes_data_and_generations():
     first.set("a", 4)
     assert peer.delete("a")
     assert first.get("a") is None
+
+
+def test_default_clear_rotates_shared_memcached_namespace():
+    from nova.cache.generation_transport import MemcachedGenerationWriter
+    from tests.cache.test_generation_command_replay import StoreClient
+
+    client = StoreClient()
+    client.set("external", b"keep")
+    client.flush_all = MagicMock(wraps=client.values.clear)
+    writer = MemcachedGenerationWriter(client)
+    first = MemcachedCacheBackend(client=client, generation_writer=writer)
+    peer = MemcachedCacheBackend(client=client, generation_writer=writer)
+    neighbor = MemcachedCacheBackend(client=client, generation_writer=writer, namespace="neighbor")
+    first.set("a", 1)
+    neighbor.set("a", 2)
+    token = first.get_generation("model")
+    assert peer.get_generation("model") == token
+    assert peer.get("a") == 1
+    peer.clear()
+    client.flush_all.assert_not_called()
+    assert first.get("a") is None
+    assert first.get_generation("model") != token
+    assert first.get_generation("model") == peer.get_generation("model")
+    assert neighbor.get("a") == 2
+    assert client.get("external") == b"keep"
+
+
+def test_unscoped_memcached_clear_needs_explicit_permission():
+    from nova.core.exceptions import NovaCacheError
+
+    client = FakeMemcachedClient()
+    backend = MemcachedCacheBackend(client=client, namespace=None)
+    backend.set("legacy", 1)
+    with pytest.raises(NovaCacheError, match="allow_global_clear"):
+        backend.clear()
+    assert client.flush_calls == 0
+    assert backend.get("legacy") == 1

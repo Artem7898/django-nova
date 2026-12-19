@@ -27,7 +27,7 @@ NOW = 1_800_000_000.25
 @pytest.mark.parametrize("bulk", [False, True], ids=["set", "set-many"])
 def test_server_expiration_uses_protocol_boundary(ttl, expected, bulk):
     client = FakeMemcachedClient()
-    backend = MemcachedCacheBackend(client=client)
+    backend = MemcachedCacheBackend(namespace=None, client=client)
     with patch("nova.cache.backends.memcached.time.time", return_value=NOW):
         if bulk:
             backend.set_many({"a": 1, "b": 2}, ttl=ttl)
@@ -39,8 +39,8 @@ def test_server_expiration_uses_protocol_boundary(ttl, expected, bulk):
 @pytest.mark.parametrize("reader_monotonic", [5.0, 90_000_000.0])
 def test_readers_with_different_monotonic_origins_share_deadline(reader_monotonic):
     client = FakeMemcachedClient()
-    writer = MemcachedCacheBackend(client=client)
-    reader = MemcachedCacheBackend(client=client)
+    writer = MemcachedCacheBackend(namespace=None, client=client)
+    reader = MemcachedCacheBackend(namespace=None, client=client)
     with (
         patch("nova.cache.backends.memcached.time.time", return_value=NOW),
         patch("nova.cache.backends.memcached.time.monotonic", return_value=1000.0),
@@ -57,7 +57,7 @@ def test_readers_with_different_monotonic_origins_share_deadline(reader_monotoni
 
 def test_fractional_deadline_boundary_without_sleep():
     client = FakeMemcachedClient()
-    backend = MemcachedCacheBackend(client=client)
+    backend = MemcachedCacheBackend(namespace=None, client=client)
     with patch("nova.cache.backends.memcached.time.time", return_value=NOW):
         backend.set("key", "value", ttl=0.125)
     with patch("nova.cache.backends.memcached.time.time", return_value=NOW + 0.124):
@@ -69,7 +69,7 @@ def test_fractional_deadline_boundary_without_sleep():
 @pytest.mark.parametrize("bulk", [False, True])
 def test_persistent_overwrite_removes_payload_and_server_deadlines(bulk):
     client = FakeMemcachedClient()
-    backend = MemcachedCacheBackend(client=client)
+    backend = MemcachedCacheBackend(namespace=None, client=client)
     with patch("nova.cache.backends.memcached.time.time", return_value=NOW):
         backend.set("key", "old", ttl=5)
         if bulk:
@@ -85,14 +85,14 @@ def test_persistent_overwrite_removes_payload_and_server_deadlines(bulk):
 def test_legacy_persistent_payload_still_readable(value):
     client = FakeMemcachedClient()
     client.data["legacy"] = PickleSerializer().dumps((None, value))
-    assert MemcachedCacheBackend(client=client).get("legacy", "MISS") == value
+    assert MemcachedCacheBackend(namespace=None, client=client).get("legacy", "MISS") == value
 
 
 @pytest.mark.parametrize("deadline", [0.0, 1e20])
 def test_legacy_monotonic_payload_is_a_miss_without_deleting_key(deadline):
     client = FakeMemcachedClient()
     client.data["legacy"] = PickleSerializer().dumps((deadline, "old"))
-    backend = MemcachedCacheBackend(client=client)
+    backend = MemcachedCacheBackend(namespace=None, client=client)
     sentinel = object()
     assert backend.get("legacy", sentinel) is sentinel
     # No read-time delete that could race with another client's replacement.
@@ -114,5 +114,5 @@ def test_legacy_monotonic_payload_is_a_miss_without_deleting_key(deadline):
 def test_invalid_versioned_deadline_is_a_miss(envelope):
     client = FakeMemcachedClient()
     client.data["key"] = PickleSerializer().dumps(envelope)
-    backend = MemcachedCacheBackend(client=client)
+    backend = MemcachedCacheBackend(namespace=None, client=client)
     assert backend.get("key", "MISS") == "MISS"

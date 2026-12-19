@@ -17,9 +17,10 @@ DATA = {"items": [1, 2.5, "text", True, None]}
 @pytest.mark.parametrize("backend_type", [RedisCacheBackend, MemcachedCacheBackend])
 def test_json_backend_ignores_pickled_values(backend_type):
     client = fakeredis.FakeRedis() if backend_type is RedisCacheBackend else FakeMemcachedClient()
-    legacy = backend_type(client=client)
+    options = {"namespace": None} if backend_type is MemcachedCacheBackend else {}
+    legacy = backend_type(client=client, **options)
     legacy.set("legacy", DATA)
-    safe = backend_type(client=client, serializer=serializers.JSONSerializer())
+    safe = backend_type(client=client, serializer=serializers.JSONSerializer(), **options)
     with patch("pickle.loads", side_effect=AssertionError("pickle decoder used")) as decoder:
         safe.set("new", DATA)
         assert safe.get("legacy") is None
@@ -47,7 +48,9 @@ def test_json_backend_rejects_lossy_values(value):
 @pytest.mark.parametrize("payload", [b"NaN", b"1e500", b"{}", b"invalid"])
 def test_json_memcached_rejects_invalid_envelopes(payload):
     client = FakeMemcachedClient()
-    backend = MemcachedCacheBackend(client=client, serializer=serializers.JSONSerializer())
+    backend = MemcachedCacheBackend(
+        client=client, namespace=None, serializer=serializers.JSONSerializer()
+    )
     client.data["bad"] = b"nova:json:v1:" + payload
     client.data["legacy"] = serializers.JSONSerializer().dumps([None, 1])
     assert backend.get("bad", "miss") == "miss"

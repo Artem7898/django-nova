@@ -40,7 +40,7 @@ def remote_backend(spec):
         )
         try:
             assert client.version()
-            yield MemcachedCacheBackend(client=client)
+            yield MemcachedCacheBackend(namespace=None, client=client)
         finally:
             client.close()
 

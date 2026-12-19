@@ -51,14 +51,17 @@ def backend(request, monkeypatch):
         monkeypatch.setattr("nova.cache.backends.django_cache.caches", {"ttl": cache})
         result = DjangoCacheBackend(alias="ttl")
     elif name == "memcached":
-        result = MemcachedCacheBackend(client=MemcachedStub())
+        result = MemcachedCacheBackend(client=MemcachedStub(), namespace=None)
     else:
         client = fakeredis.FakeRedis()
         result = RedisCacheBackend(client=client)
     try:
         yield result
     finally:
-        result.clear()
+        if isinstance(result, MemcachedCacheBackend):
+            result.clear(allow_global_clear=True)
+        else:
+            result.clear()
         if client is not None:
             client.close()
 

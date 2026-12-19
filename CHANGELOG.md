@@ -20,8 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Propagate db_manager() database selection and hints to async querysets for reads and writes.
   [D3]
 - Bypass ambiguous annotated QuerySets and use v5 result keys to prevent type collisions. [K1]
-- Use nova:cache for default Redis keys and add namespace-based clearing for shared Memcached
-  servers. [K2]
+- Use `nova:cache` for Redis and rotate the Memcached namespace by default. Server-wide
+  clearing requires both `namespace=None` and `clear(allow_global_clear=True)`. [K2]
+  По умолчанию Memcached меняет токен пространства имён. Для очистки всего сервера
+  нужны оба явных параметра. [Инструкция по переходу](docs/caching.md)
 - Invalidate concrete parent caches after child saves commit, including partial writes. [K3]
 - Restart the in-process task backend after shutdown, preserving results and rejecting new
   work while accepted tasks drain. [T1]

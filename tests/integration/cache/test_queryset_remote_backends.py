@@ -106,7 +106,7 @@ def remote_cache(request, transactional_db):
                 )
                 resources.callback(client.close)
                 assert client.version()
-                backend = MemcachedCacheBackend(client=client)
+                backend = MemcachedCacheBackend(namespace=None, client=client)
             backends.append(backend)
             return QuerySetCache(backend=TrackedBackend(backend, keys), ttl=60)
 
