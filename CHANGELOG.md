@@ -63,8 +63,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and 1,000 completed results retained for up to one hour by default. [T4]
   Для каждого экземпляра действуют [лимиты](docs/tasks.md) в 1 000 незавершённых
   задач и 1 000 результатов. Срок хранения результата составляет один час.
-- Report field names and codes on schema conversion errors, sanitize exception events and omit
-  handler tracebacks from task logs. [S2]
+- Sanitize telemetry and task logs, expose only error categories in task status and
+  detach raw Django and Pydantic errors from public validation exceptions. [S2]
+  В статусе задачи осталась категория ошибки. Для ошибок Django и Pydantic используйте
+  [поля и коды](docs/validation.md) вместо исходного исключения.
 - Use Django’s schema editor for AddFieldConcurrently, preserve field options, and quote
   PostgreSQL index identifiers in both migration directions. [M1]
 - Check every Nova module with Pyright, including TypedField and the asyncio worker. [C1]

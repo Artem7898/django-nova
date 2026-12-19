@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 
-from nova.core.exceptions import NovaValidationError
+from nova.core.exceptions import NovaValidationError, django_validation_details
 from nova.typing.django import get_model_pk, is_concrete_field
 
 if TYPE_CHECKING:
@@ -71,71 +71,31 @@ def _validate_django_fields(
         try:
             cleaned_value = model_field.clean(value, instance)
         except DjangoValidationError as exc:
-            raise NovaValidationError(
-                "Django field validation failed.",
-                details=_django_validation_details(exc),
-            ) from exc
+            details = django_validation_details(exc, fallback=model_field.name)
+        else:
+            setattr(instance, model_field.attname, cleaned_value)
+            continue
 
-        setattr(instance, model_field.attname, cleaned_value)
-
-
-def _django_validation_details(
-    exc: DjangoValidationError,
-) -> dict[str, str]:
-    """Convert Django ValidationError into a stable Nova error payload."""
-    if hasattr(exc, "message_dict"):
-        return {
-            field_name: "; ".join(str(message) for message in messages)
-            for field_name, messages in exc.message_dict.items()
-        }
-
-    if hasattr(exc, "messages"):
-        return {
-            "non_field_errors": "; ".join(str(message) for message in exc.messages),
-        }
-
-    return {
-        "non_field_errors": str(exc),
-    }
+        # Raise outside the handler to keep the original input out of __context__.
+        raise NovaValidationError("Django field validation failed.", details=details) from None
 
 
-def _validate_model_clean(
-    instance: NovaModel,
-) -> None:
-    """Execute Django's model-level clean() hook."""
+def _validate_django_model(instance: NovaModel) -> None:
+    """Preserve validation order and identify the failing stage without echoing inputs."""
+    stage = "model"
     try:
         instance.clean()
-    except DjangoValidationError as exc:
-        raise NovaValidationError(
-            "Django model validation failed.",
-            details=_django_validation_details(exc),
-        ) from exc
-
-
-def _validate_unique(
-    instance: NovaModel,
-) -> None:
-    """Validate Django uniqueness constraints."""
-    try:
+        stage = "uniqueness"
         instance.validate_unique()
-    except DjangoValidationError as exc:
-        raise NovaValidationError(
-            "Django uniqueness validation failed.",
-            details=_django_validation_details(exc),
-        ) from exc
-
-
-def _validate_constraints(
-    instance: NovaModel,
-) -> None:
-    """Validate Django database constraints."""
-    try:
+        stage = "constraint"
         instance.validate_constraints()
     except DjangoValidationError as exc:
-        raise NovaValidationError(
-            "Django constraint validation failed.",
-            details=_django_validation_details(exc),
-        ) from exc
+        fields = {field.name for field in instance._meta.concrete_fields}
+        details = django_validation_details(exc, fields=fields)
+    else:
+        return
+
+    raise NovaValidationError(f"Django {stage} validation failed.", details=details) from None
 
 
 def validate_model_instance(
@@ -154,6 +114,4 @@ def validate_model_instance(
     """
     _validate_pydantic(instance)
     _validate_django_fields(instance)
-    _validate_model_clean(instance)
-    _validate_unique(instance)
-    _validate_constraints(instance)
+    _validate_django_model(instance)

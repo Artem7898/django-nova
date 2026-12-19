@@ -103,6 +103,26 @@ Unlimited queues and results can exhaust memory.
 используйте `NovaTaskEngine(max_pending=None, max_results=None, result_ttl=None)`.
 Без ограничений очередь и результаты могут исчерпать память.
 
+## Handling task failures
+
+For the built-in asyncio backend, use `status` and `attempts` to track retries.
+During `RETRYING` and `FAILED`, `TaskResult.error` contains one category from
+`TimeoutError`, `OSError`, `ValueError`, `TypeError`, `LookupError`,
+`RuntimeError` or `Exception`. The next attempt clears it. On success or
+cancellation it is `None`, including after a retry. Remove any code that parses
+exception messages. Use the task ID to correlate diagnostics. The handler's
+return value remains application data and can be sensitive.
+
+## Обработка ошибок задач
+
+В стандартном бэкенде asyncio отслеживайте повторы по `status` и `attempts`.
+В состояниях `RETRYING` и `FAILED` поле `TaskResult.error` содержит одну из
+категорий `TimeoutError`, `OSError`, `ValueError`, `TypeError`, `LookupError`,
+`RuntimeError` или `Exception`. Новая попытка очищает поле. После успешного
+выполнения или отмены в нём будет `None`, в том числе после повтора. Удалите
+разбор текста исключений и связывайте диагностические записи по ID задачи.
+Результат, который возвращает сам обработчик, может содержать закрытые данные.
+
 ## API
 
 ::: nova.tasks.engine

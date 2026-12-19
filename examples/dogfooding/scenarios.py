@@ -3,6 +3,7 @@
 import asyncio
 from decimal import Decimal
 
+from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
 
 from nova import NovaManager, TypedField, TypedQuerySet, get_default_cache, nova_task
@@ -56,12 +57,20 @@ def models_demo() -> None:
     require("labels" not in project.to_dict(), "M2M unexpectedly entered scalar payload")
     print("OK migrated database, Decimal normalization, 4096-byte file and saved M2M")
 
+    invalid = Project(slug="negative", budget="-1.00")
     try:
-        Project(slug="negative", budget="-1.00").save()
+        invalid.save()
     except NovaValidationError as exc:
-        require("Budget must be non-negative" in str(exc.details), "Expected Model.clean error")
+        require(exc.details == {"budget": "invalid"}, "Expected a budget error code")
+        require(exc.__cause__ is None and exc.__context__ is None, "Unsafe error chain")
     else:
         raise AssertionError("Negative budget was saved")
+    try:
+        invalid.clean()
+    except ValidationError as exc:
+        require("Budget must be non-negative" in str(exc), "Expected Model.clean error")
+    else:
+        raise AssertionError("Model.clean accepted a negative budget")
     require(Project.objects.count() == 1, "Invalid project reached the database")
     print("OK Model.clean rejects a negative Decimal before persistence")
 

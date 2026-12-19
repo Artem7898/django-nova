@@ -16,6 +16,33 @@ Database read failures and Django's `SynchronousOnlyOperation` during schema
 conversion propagate unchanged. Pre-save checks cannot replace database
 constraints under concurrent writes.
 
+## Public validation errors
+
+When Nova wraps a Pydantic conversion failure, use `NovaValidationError.details`
+for the top-level schema field and standard error code, for example
+`{"amount": "int_parsing"}`. Other locations use `non_field_errors`. Custom
+codes become `value_error`. The wrapper no longer chains the original exception,
+which could contain rejected values or custom validator text. This change also
+applies to reverse conversion in `from_pydantic()`.
+
+For Django validation during save, Nova reports the validation stage and the
+first code per concrete field. Common codes include `blank`, `invalid` and
+`unique`. Unknown codes become `invalid`. Model errors with undeclared keys
+use `non_field_errors`. The standalone `NovaValidationError.from_django()`
+factory has no model metadata, so it reports `source="django"` and a code
+under `non_field_errors`. Nova omits original validator messages and chains.
+Direct Django and Pydantic calls and application errors may include sensitive
+text. Handle these exceptions separately.
+
+**Ошибки валидации.** В `NovaValidationError.details` доступны имя поля
+и код ошибки. Ошибкам вне поля соответствует ключ `non_field_errors`.
+Нестандартные коды Pydantic заменяются на `value_error`, Django — на
+`invalid`. При сохранении Nova сообщает этап проверки Django и первый код
+ошибки для каждого поля модели. У `NovaValidationError.from_django()` нет
+сведений о модели, поэтому код доступен в `non_field_errors`. Nova исключает
+сообщения валидаторов и цепочку исходных исключений. Прямые вызовы Django
+и Pydantic и ошибки приложения по-прежнему могут раскрыть введённые данные.
+
 ## Strictness and conversion
 
 `NovaConfig(strict_validation=False)` disables only the Pydantic save stage.

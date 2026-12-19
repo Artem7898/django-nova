@@ -25,6 +25,14 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def _task_error_category(exc: Exception) -> str:
+    """Avoid rendering user exceptions or disclosing dynamic class names."""
+    for category in (TimeoutError, OSError, ValueError, TypeError, LookupError, RuntimeError):
+        if isinstance(exc, category):
+            return category.__name__
+    return "Exception"
+
+
 def _set_attribute(span: Span | None, name: str, value: SpanAttribute) -> None:
     """Telemetry is best-effort, including after a task has been accepted."""
     if span is not None:
@@ -93,6 +101,7 @@ class AsyncioBackend:
                 if result.status == "RUNNING":
                     result.attempts = payload.attempts + 1
                 result.status = "CANCELLED"
+                result.error = None
                 # User code runs as a child task. Its own cancellation is
                 # terminal for this job only. Honour cancellation of the worker.
                 worker = asyncio.current_task()
@@ -125,6 +134,7 @@ class AsyncioBackend:
             await asyncio.sleep(payload.delay)
 
         result.status = "RUNNING"
+        result.error = None
         if result.started_at is None:
             result.started_at = datetime.now(UTC)
 
@@ -134,12 +144,12 @@ class AsyncioBackend:
             start_exec = time.perf_counter()
             try:
                 res = await asyncio.create_task(payload.func(*payload.args, **payload.kwargs))
-            except Exception as e:
+            except Exception as exc:
+                result.error = _task_error_category(exc)
                 if payload.attempts < payload.max_retries:
                     payload.attempts += 1
                     result.attempts = payload.attempts
                     result.status = "RETRYING"
-                    result.error = f"Attempt {payload.attempts} failed: {e!s}"
 
                     _set_attribute(span, "task.status", "RETRYING")
                     _set_attribute(span, "task.attempt", payload.attempts)
@@ -155,7 +165,6 @@ class AsyncioBackend:
                     self._queue.put_nowait(payload)
                 else:
                     result.status = "FAILED"
-                    result.error = str(e)
                     result.attempts = payload.attempts + 1
                     _set_attribute(span, "task.status", "FAILED")
                     _set_attribute(span, "task.attempts", payload.attempts + 1)

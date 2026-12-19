@@ -62,9 +62,12 @@ async def test_asave_rejects_invalid_title(
     with pytest.raises(NovaValidationError) as exc_info:
         await instance.asave()
 
-    cause = exc_info.value.__cause__
-    assert isinstance(cause, DjangoValidationError)
-    assert cause.code == "blank"
+    with pytest.raises(DjangoValidationError) as direct:
+        instance._meta.get_field("title").clean(instance.title, instance)
+    assert direct.value.code == "blank"
+    assert exc_info.value.details == {"title": "blank"}
+    assert exc_info.value.__cause__ is None
+    assert exc_info.value.__context__ is None
 
 
 @pytest.mark.asyncio

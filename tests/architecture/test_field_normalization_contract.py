@@ -10,7 +10,6 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import models
 from django.test.utils import isolate_apps
 from pydantic import BaseModel
-from pydantic import ValidationError as PydanticValidationError
 
 from nova import NovaConfig, NovaModel
 from nova.core.exceptions import NovaValidationError
@@ -76,8 +75,19 @@ def test_invalid_value_stops_before_model_clean(budget_model, monkeypatch):
     with pytest.raises(NovaValidationError) as caught:
         instance._run_validation()
 
-    expected_cause = PydanticValidationError if strict else DjangoValidationError
-    assert isinstance(caught.value.__cause__, expected_cause)
+    if strict:
+        assert caught.value.details == {"budget": "decimal_parsing"}
+        assert caught.value.__cause__ is None
+        assert caught.value.__context__ is None
+        assert "not-a-number" not in str(caught.value)
+    else:
+        with pytest.raises(DjangoValidationError) as direct:
+            instance._meta.get_field("budget").clean(instance.budget, instance)
+        assert direct.value.code == "invalid"
+        assert caught.value.details == {"budget": "invalid"}
+        assert caught.value.__cause__ is None
+        assert caught.value.__context__ is None
+        assert "not-a-number" not in str(caught.value)
     assert instance.budget == "not-a-number"
     assert observations == []
     unique.assert_not_called()
@@ -91,10 +101,14 @@ def test_business_rule_receives_normalized_value(budget_model, monkeypatch):
     with pytest.raises(NovaValidationError) as caught:
         instance._run_validation()
 
-    cause = caught.value.__cause__
-    assert isinstance(cause, DjangoValidationError)
-    assert cause.message_dict == {"budget": ["Budget cannot be negative"]}
+    assert caught.value.__cause__ is None
+    assert caught.value.__context__ is None
+    assert caught.value.details == {"budget": "invalid"}
+    assert "Budget cannot be negative" not in str(caught.value)
     assert observations == [Decimal("-1.00")]
     assert isinstance(instance.budget, Decimal)
     unique.assert_not_called()
     constraints.assert_not_called()
+    with pytest.raises(DjangoValidationError) as direct:
+        instance.clean()
+    assert direct.value.message_dict == {"budget": ["Budget cannot be negative"]}

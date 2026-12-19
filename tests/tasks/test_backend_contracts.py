@@ -204,7 +204,8 @@ class TaskBackendContract:
             assert result.id == task_id
             assert result.status == "FAILED"
             assert result.result is None
-            assert result.error == "contract failure"
+            assert result.error == "ValueError"
+            assert "contract failure" not in result.model_dump_json()
             assert result.attempts == 1
             assert result.started_at is not None
             assert result.finished_at is not None
@@ -246,7 +247,8 @@ class TaskBackendContract:
 
             assert result.status == "SUCCESS"
             assert result.result == "recovered"
-            assert result.error is not None
+            assert result.error is None
+            assert "temporary failure" not in result.model_dump_json()
             assert result.attempts == 3
             assert attempts == 3
 
@@ -275,7 +277,8 @@ class TaskBackendContract:
 
             assert result.status == "FAILED"
             assert result.result is None
-            assert result.error == "permanent failure"
+            assert result.error == "RuntimeError"
+            assert "permanent failure" not in result.model_dump_json()
             assert result.attempts == 3
             assert attempts == 3
 
