@@ -66,6 +66,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   skipped tests. [C2]
 - Publish the checked documentation artifact in a separate job with write access only on
   pushes to main. [C3]
+- Test release commits, pin actions and uv, and verify tags, distribution metadata and Twine
+  checks before publishing. [C4]
 
 ## [0.6.6] - 2026-12-08
 

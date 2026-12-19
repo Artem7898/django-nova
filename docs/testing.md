@@ -118,6 +118,24 @@ In **Actions → Docs & Status**, inspect **build** for MkDocs errors and **depl
 for publication errors. A skipped deployment on a pull request is expected.
 Confirm the published URL under **Settings → Pages** after merging.
 
+## Release checks
+
+Publishing a GitHub release reruns the test workflow on the release commit.
+Only after those jobs pass does the build job create distributions with the
+locked build tools. For a local check, start with an empty `dist/` directory
+and the locked development environment. Substitute your release tag below.
+
+```bash
+uv run --locked python -m build --no-isolation
+uv run --locked python scripts/check_release.py v0.6.6
+uv run --locked twine check --strict dist/*
+```
+
+The tag, project version, filenames and embedded metadata must agree. The
+publication job receives only the checked artifact and requests the OIDC token
+for PyPI. Keep the action commit IDs and uv version in all workflows up to date
+when refreshing the development toolchain.
+
 ## Benchmarks and scripts
 
 The default test path is `tests`; workload benchmarks run explicitly:

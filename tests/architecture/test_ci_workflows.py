@@ -1,5 +1,6 @@
 """Check the actual workflow configuration, including permissions and release gates."""
 
+import re
 import tomllib
 from pathlib import Path
 
@@ -71,3 +72,39 @@ def test_docs_pr_build_is_read_only_and_only_main_deploys_the_built_site():
     assert download["with"]["name"] == upload["with"]["name"]
     assert publish["uses"].startswith("peaceiris/actions-gh-pages@")
     assert publish["with"]["publish_dir"] == download["with"]["path"]
+
+
+def test_ci_pins_actions_and_build_tools():
+    for name in ("tests", "docs", "python-publish"):
+        for job in workflow(name)["jobs"].values():
+            for step in job.get("steps", []):
+                if "uses" not in step:
+                    continue
+                action, ref = step["uses"].split("@")
+                assert re.fullmatch("[0-9a-f]{40}", ref), step["uses"]
+                if action == "actions/checkout":
+                    assert step["with"]["persist-credentials"] == "false"
+                if action == "astral-sh/setup-uv":
+                    assert re.fullmatch(r"\d+\.\d+\.\d+", step["with"]["version"])
+                    assert step["with"]["require-checksums"] == "true"
+
+
+def test_release_requires_tests_on_the_release_commit_and_verified_artifacts():
+    jobs = workflow("python-publish")["jobs"]
+    assert "workflow_call" in workflow("tests")["on"]
+    assert jobs["verify"]["uses"] == "./.github/workflows/tests.yml"
+    build = jobs["release-build"]
+    assert build["needs"] == "verify"
+    assert build["env"]["UV_PYTHON"] == "3.12"
+    assert build["env"]["RELEASE_TAG"] == "${{ github.event.release.tag_name }}"
+    checks = commands(build)
+    assert "uv sync --locked" in checks
+    assert "python -m build --no-isolation" in checks
+    assert 'python scripts/check_release.py "$RELEASE_TAG"' in checks
+    assert "twine check --strict dist/*" in checks
+    upload = build["steps"][-1]
+    assert upload["uses"].startswith("actions/upload-artifact@")
+    publish = jobs["pypi-publish"]
+    assert publish["needs"] == "release-build"
+    assert publish["permissions"] == {"id-token": "write"}
+    assert publish["steps"][0]["with"]["name"] == upload["with"]["name"]
