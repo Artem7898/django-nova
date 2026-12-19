@@ -66,3 +66,18 @@ a manifest/lockfile mismatch rather than updating the lockfile implicitly.
 
 See the [demo](quickstart.md) and [testing guide](testing.md) for expected output
 and integration setup.
+
+## Environment settings helper
+
+`nova.core.config.NovaSettings` reads environment variables such as
+`SECRET_KEY`, `DATABASE_URL`, `NOVA_CACHE_BACKEND`, `NOVA_CACHE_TTL` and
+`NOVA_REDIS_URL`. Set real application values before calling
+`to_django_settings()` and apply the mapping to your Django settings module
+before importing `nova.conf`. Treat the mapping as confidential.
+
+Use a single-host PostgreSQL URL (`postgres://` or `postgresql://`) and
+percent-encode special characters in credentials. The helper populates
+Django's database keys and forwards connection options such as `sslmode`.
+It also exports the flat `NOVA_*` keys used by the runtime configuration.
+The nested `NOVA` mapping and the original database `URL` remain available for
+compatibility. Per-model validation and task worker startup are separate.
