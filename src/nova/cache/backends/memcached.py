@@ -15,6 +15,7 @@ from datetime import timedelta
 from hashlib import sha256
 from typing import Any, Protocol, cast
 
+from ...core.exceptions import NovaCacheError
 from ..generation import (
     GenerationUnavailableError,
     GenerationWriter,
@@ -23,7 +24,13 @@ from ..generation import (
     validate_generation,
 )
 from .protocol import TTL, CacheBackend
-from .serializers import CacheSerializer, JSONSerializer, PickleSerializer
+from .serializers import (
+    CacheSerializer,
+    InvalidCachePayloadError,
+    JSONSerializer,
+    PickleSerializer,
+    SafeSerializer,
+)
 
 
 class _MemcachedClient(Protocol):
@@ -96,8 +103,9 @@ class MemcachedCacheBackend(CacheBackend):
 
         MemcachedCacheBackend(client=fake_client)
 
-    Use a distinct namespace on shared instances. Without a namespace,
-    clear() retains the legacy dedicated-server behavior of flush_all().
+    clear() rotates a shared namespace token by default. Use a distinct
+    namespace per application on shared instances. Pass namespace=None
+    only for legacy raw keys on a dedicated instance.
 
     Injected clients must acknowledge deletes; configure pymemcache clients
     with default_noreply=False for accurate delete/delete_many results.
@@ -116,7 +124,7 @@ class MemcachedCacheBackend(CacheBackend):
         *,
         client: _MemcachedClient | None = None,
         generation_writer: GenerationWriter | None = None,
-        namespace: str | None = None,
+        namespace: str | None = "default",
         serializer: CacheSerializer | None = None,
     ) -> None:
         if client is None:
@@ -129,7 +137,7 @@ class MemcachedCacheBackend(CacheBackend):
             )
 
         self._client: _MemcachedClient = client
-        self._serializer = serializer if serializer is not None else PickleSerializer()
+        self._serializer = serializer if serializer is not None else SafeSerializer()
         self._generation_writer = generation_writer
         if namespace == "":
             raise ValueError("Memcached namespace must be nonempty")
@@ -145,14 +153,25 @@ class MemcachedCacheBackend(CacheBackend):
         return f"nova:mc:{self._read_token(self._namespace_key)}:"
 
     @property
+    def requires_data_rows(self) -> bool:
+        """Store model fields using the data-only QuerySet format."""
+        return type(self._serializer) is SafeSerializer
+
+    @property
     def returns_detached_values(self) -> bool:
-        """Native pickle reads own their result; custom implementations opt in."""
-        return type(self) is MemcachedCacheBackend and type(self._serializer) is PickleSerializer
+        """Native deserializers own their result; custom implementations opt in."""
+        return type(self) is MemcachedCacheBackend and type(self._serializer) in (
+            SafeSerializer,
+            PickleSerializer,
+        )
 
     @property
     def stores_detached_values(self) -> bool:
         """Native set serializes its envelope before invoking the client."""
-        return type(self) is MemcachedCacheBackend and type(self._serializer) is PickleSerializer
+        return type(self) is MemcachedCacheBackend and type(self._serializer) in (
+            SafeSerializer,
+            PickleSerializer,
+        )
 
     def get_generation(self, scope: str) -> str:
         """Initialize metadata with acknowledged ADD, never a blind SET."""
@@ -271,7 +290,10 @@ class MemcachedCacheBackend(CacheBackend):
         if raw is None:
             return _MISSING
 
-        loaded: object = self._serializer.loads(raw)
+        try:
+            loaded: object = self._serializer.loads(raw)
+        except InvalidCachePayloadError:
+            return _MISSING
 
         if isinstance(self._serializer, JSONSerializer):
             if not isinstance(loaded, list):
@@ -288,6 +310,8 @@ class MemcachedCacheBackend(CacheBackend):
         # Legacy entries without TTL are safe to reuse. Legacy deadlines
         # used a machine-local monotonic clock and cannot be translated.
         if len(envelope) == 2:
+            if isinstance(self._serializer, SafeSerializer):
+                return _MISSING
             return envelope[1] if envelope[0] is None else _MISSING
 
         if len(envelope) != 3 or envelope[0] != _ENVELOPE_VERSION:
@@ -300,7 +324,9 @@ class MemcachedCacheBackend(CacheBackend):
             if isinstance(expires_at, bool) or not isinstance(expires_at, int | float):
                 return _MISSING
 
-            if not math.isfinite(expires_at) or time.time() >= expires_at:
+            if (
+                isinstance(expires_at, float) and not math.isfinite(expires_at)
+            ) or time.time() >= expires_at:
                 return _MISSING
 
         return value
@@ -332,11 +358,16 @@ class MemcachedCacheBackend(CacheBackend):
     def delete(self, key: str) -> bool:
         return bool(self._client.delete(self._prefix() + key))
 
-    def clear(self) -> None:
-        if self._namespace_key is None:
-            self._client.flush_all()
-        else:
+    def clear(self, *, allow_global_clear: bool = False) -> None:
+        """Rotate this namespace, or explicitly flush an unscoped dedicated server."""
+        if self._namespace_key is not None:
             self._replace_token(self._namespace_key)
+            return
+        if allow_global_clear is not True:
+            raise NovaCacheError(
+                "Unscoped Memcached clear requires allow_global_clear=True on a dedicated server."
+            )
+        self._client.flush_all()
 
     #
     # Bulk operations

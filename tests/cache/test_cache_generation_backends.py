@@ -61,7 +61,7 @@ def metadata(request):
     if request.param == "redis":
         backend = RedisCacheBackend(client=client, key_prefix="", generation_writer=writer)
     else:
-        backend = MemcachedCacheBackend(client=client, generation_writer=writer)
+        backend = MemcachedCacheBackend(namespace=None, client=client, generation_writer=writer)
     return backend, client
 
 

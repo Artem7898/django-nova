@@ -19,6 +19,7 @@ from django.db.models.signals import post_delete, post_save
 from nova.cache import invalidation
 from nova.cache.generation import GenerationUnavailableError, generation_key, generation_scope
 from nova.cache.queryset_cache import QuerySetCache
+from tests.integration.cache._remote_rows import decode_model_rows
 from tests.models import CachedItem
 
 pytestmark = pytest.mark.integration
@@ -34,6 +35,10 @@ class TrackedBackend:
     def get(self, key):
         self.keys.add(key)
         return self.backend.get(key)
+
+    @property
+    def requires_data_rows(self):
+        return self.backend.requires_data_rows
 
     @property
     def returns_detached_values(self):
@@ -106,7 +111,7 @@ def remote_cache(request, transactional_db):
                 )
                 resources.callback(client.close)
                 assert client.version()
-                backend = MemcachedCacheBackend(client=client)
+                backend = MemcachedCacheBackend(namespace=None, client=client)
             backends.append(backend)
             return QuerySetCache(backend=TrackedBackend(backend, keys), ttl=60)
 
@@ -252,7 +257,8 @@ def test_committed_write_invalidates_remote_result(
     row = CachedItem.objects.create(name="Nova", value=1)
     pk = row.pk
     assert [item.value for item in signal_cache.get_or_set(CachedItem.objects.filter(pk=pk))] == [1]
-    old_key = signal_cache._generate_key(CachedItem.objects.filter(pk=pk))[0]
+    query = CachedItem.objects.filter(pk=pk)
+    old_key = signal_cache._generate_key(query)[0]
     backend = signal_cache._state.backend
     with transaction.atomic():
         if operation == "save":
@@ -264,11 +270,11 @@ def test_committed_write_invalidates_remote_result(
             assert signal_cache.get(CachedItem.objects.filter(pk=pk)) is None
             # The committed entry survives until on_commit; the writer's
             # transactional lookup must not return it or overwrite it.
-            assert backend.get(old_key)[0].value == 1
+            assert decode_model_rows(query, backend.get(old_key))[0].value == 1
         with django_assert_num_queries(1):
             own_rows = signal_cache.get_or_set(CachedItem.objects.filter(pk=pk))
         assert [item.value for item in own_rows] == ([2] if operation == "save" else [])
-        assert backend.get(old_key)[0].value == 1
+        assert decode_model_rows(query, backend.get(old_key))[0].value == 1
     assert signal_cache.get(CachedItem.objects.filter(pk=pk)) is None
     with django_assert_num_queries(1):
         fresh = signal_cache.get_or_set(CachedItem.objects.filter(pk=pk))
@@ -316,7 +322,7 @@ def test_real_metadata_eviction_hides_surviving_results(remote_cache, scope_db):
     cache.get_or_set(query)
     old = cache._generate_key(query)[0]
     assert backend.delete(generation_key(generation_scope("cacheditem", scope_db)))
-    assert backend.get(old)[0].value == 1
+    assert decode_model_rows(query, backend.get(old))[0].value == 1
     assert cache.get(CachedItem.objects.filter(pk=row.pk)) is None
     assert cache._generate_key(query)[0] != old
 
@@ -336,7 +342,7 @@ def test_real_corrupt_metadata_bypasses_stale_data(remote_cache, django_assert_n
     assert cache.get(CachedItem.objects.filter(pk=row.pk)) is None
     with django_assert_num_queries(1):
         assert cache.get_or_set(CachedItem.objects.filter(pk=row.pk))[0].value == 2
-    assert backend.get(old)[0].value == 1
+    assert decode_model_rows(query, backend.get(old))[0].value == 1
     cache.invalidate_model(CachedItem._meta.label_lower)
     assert cache.get_or_set(CachedItem.objects.filter(pk=row.pk))[0].value == 2
 
@@ -390,7 +396,8 @@ def test_failed_post_commit_rotation_preserves_write_and_retries(signal_cache, m
     cache = signal_cache
     backend = cache._state.backend.backend
     cache.get_or_set(CachedItem.objects.filter(pk=row.pk))
-    old = cache._generate_key(CachedItem.objects.filter(pk=row.pk))[0]
+    query = CachedItem.objects.filter(pk=row.pk)
+    old = cache._generate_key(query)[0]
 
     def unavailable(*args, **kwargs):
         raise GenerationUnavailableError("simulated metadata transport failure")
@@ -402,10 +409,10 @@ def test_failed_post_commit_rotation_preserves_write_and_retries(signal_cache, m
             row.value = 2
             row.save(update_fields=["value"])
         assert CachedItem.objects.get(pk=row.pk).value == 2
-        assert backend.get(old)[0].value == 1
+        assert decode_model_rows(query, backend.get(old))[0].value == 1
         assert cache.get(CachedItem.objects.filter(pk=row.pk)) is None
         assert cache.get_or_set(CachedItem.objects.filter(pk=row.pk))[0].value == 2
-        assert backend.get(old)[0].value == 1
+        assert decode_model_rows(query, backend.get(old))[0].value == 1
     assert "Shared cache generation rotation failed" in caplog.text
     assert cache.get(CachedItem.objects.filter(pk=row.pk)) is None
     assert cache.get_or_set(CachedItem.objects.filter(pk=row.pk))[0].value == 2

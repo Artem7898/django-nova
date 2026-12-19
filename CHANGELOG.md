@@ -20,8 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Propagate db_manager() database selection and hints to async querysets for reads and writes.
   [D3]
 - Bypass ambiguous annotated QuerySets and use v5 result keys to prevent type collisions. [K1]
-- Use nova:cache for default Redis keys and add namespace-based clearing for shared Memcached
-  servers. [K2]
+- Use `nova:cache` for Redis and rotate the Memcached namespace by default. Server-wide
+  clearing requires both `namespace=None` and `clear(allow_global_clear=True)`. [K2]
+  По умолчанию Memcached меняет токен пространства имён. Для очистки всего сервера
+  нужны оба явных параметра. [Инструкция по переходу](docs/caching.md)
 - Invalidate concrete parent caches after child saves commit, including partial writes. [K3]
 - Restart the in-process task backend after shutdown, preserving results and rejecting new
   work while accepted tasks drain. [T1]
@@ -30,8 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Treat task span writes as best-effort so an instrumentation failure cannot retry a
   successful handler or hide its task ID. [T3]
 - Omit Redis URLs and exception payloads from client initialization and shutdown logs. [S1]
-- Support JSON-only Redis and Memcached payloads without pickle fallback and document the
-  trust boundary for ORM caches. [S3]
+- Use versioned, data-only JSON for Redis and Memcached. Rebuild flat ORM rows using
+  the local query schema. Pickle requires explicit opt-in on a trusted store. [S3]
+  Redis и Memcached перешли на версионированный JSON. ORM восстанавливает данные
+  по локальной схеме. Старые записи нужно [заполнить заново](docs/caching.md).
 - Update the development lock to Django 5.2.20 and sqlparse 0.6.1 for security fixes. [S4]
 - Accept explicit historical model names and a positive batch size in chunked_migration(),
   serialize the callback, and use the schema editor database for reads and transactions. [D6]
@@ -55,10 +59,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   delete retries. [K4]
 - Apply each QuerySetCache instance’s TTL on fill, including when sharing the default memory
   backend. [K5]
-- Isolate task contexts and add optional max_pending, max_results and result_ttl limits to the
-  asyncio backend. [T4]
-- Report field names and codes on schema conversion errors, sanitize exception events and omit
-  handler tracebacks from task logs. [S2]
+- Isolate task contexts and limit each asyncio backend to 1,000 outstanding tasks
+  and 1,000 completed results retained for up to one hour by default. [T4]
+  Для каждого экземпляра действуют [лимиты](docs/tasks.md) в 1 000 незавершённых
+  задач и 1 000 результатов. Срок хранения результата составляет один час.
+- Sanitize telemetry and task logs, expose only error categories in task status and
+  detach raw Django and Pydantic errors from public validation exceptions. [S2]
+  В статусе задачи осталась категория ошибки. Для ошибок Django и Pydantic используйте
+  [поля и коды](docs/validation.md) вместо исходного исключения.
 - Use Django’s schema editor for AddFieldConcurrently, preserve field options, and quote
   PostgreSQL index identifiers in both migration directions. [M1]
 - Check every Nova module with Pyright, including TypedField and the asyncio worker. [C1]

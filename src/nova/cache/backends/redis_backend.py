@@ -11,7 +11,7 @@ from typing import Any, Final
 
 from ...core.exceptions import NovaCacheError
 from .protocol import TTL, AsyncCacheBackend
-from .serializers import CacheSerializer, PickleSerializer
+from .serializers import CacheSerializer, InvalidCachePayloadError, SafeSerializer
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +71,7 @@ class AsyncRedisCacheBackend(AsyncCacheBackend):
 
         self._client: Any = client
         self._key_prefix = key_prefix
-        self._serializer = serializer if serializer is not None else PickleSerializer()
+        self._serializer = serializer if serializer is not None else SafeSerializer()
 
     #
     # Internal helpers
@@ -95,11 +95,14 @@ class AsyncRedisCacheBackend(AsyncCacheBackend):
     def _serialize(self, value: Any) -> bytes:
         return self._serializer.dumps(value)
 
-    def _deserialize(self, raw: Any) -> Any:
+    def _deserialize(self, raw: Any, default: Any = None) -> Any:
         if raw is None:
             return None
 
-        return self._serializer.loads(raw)
+        try:
+            return self._serializer.loads(raw)
+        except InvalidCachePayloadError:
+            return default
 
     def _handle_redis_error(self, exc: Exception) -> None:
         raise NovaCacheError(f"Async Redis backend operation failed: {exc}") from exc
@@ -115,7 +118,7 @@ class AsyncRedisCacheBackend(AsyncCacheBackend):
             if raw is None:
                 return default
 
-            return self._deserialize(raw)
+            return self._deserialize(raw, default)
         except Exception as e:
             if REDIS_AVAILABLE and isinstance(e, RedisError):
                 self._handle_redis_error(e)

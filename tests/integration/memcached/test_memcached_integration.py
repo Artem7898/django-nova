@@ -35,7 +35,7 @@ def memcached_pair(memcached_server):
         backends = []
         for _ in range(2):
             # Exercise the public constructor, not an injected fake/client.
-            backend = MemcachedCacheBackend(server=memcached_server)
+            backend = MemcachedCacheBackend(server=memcached_server, namespace=None)
             client = backend._client
             client.connect_timeout = 3
             client.timeout = 3
@@ -179,7 +179,10 @@ def test_persistent_overwrite_removes_both_deadlines(memcached_pair, key, bulk):
 
 @pytest.mark.parametrize("value", [None, "legacy", {"items": [1, 2]}])
 def test_legacy_persistent_payload_is_readable(memcached_pair, key, value):
-    writer, reader = memcached_pair
+    writer, peer = memcached_pair
+    reader = MemcachedCacheBackend(
+        client=peer._client, namespace=None, serializer=PickleSerializer()
+    )
     name = key("legacy")
     payload = PickleSerializer().dumps((None, value))
     assert writer._client.set(name, payload, expire=60)
@@ -188,10 +191,45 @@ def test_legacy_persistent_payload_is_readable(memcached_pair, key, value):
 
 @pytest.mark.parametrize("deadline", [1.0, 9_000_000_000.0])
 def test_legacy_timed_payload_is_a_miss_without_read_side_delete(memcached_pair, key, deadline):
-    writer, reader = memcached_pair
+    writer, peer = memcached_pair
+    reader = MemcachedCacheBackend(
+        client=peer._client, namespace=None, serializer=PickleSerializer()
+    )
     name = key("legacy-timed")
     payload = PickleSerializer().dumps((deadline, "legacy"))
     assert writer._client.set(name, payload, expire=60)
     sentinel = object()
     assert reader.get(name, sentinel) is sentinel
     assert reader._client.get(name) == payload
+
+
+def test_default_clear_shared_by_independent_clients(memcached_pair, monkeypatch):
+    from nova.cache.generation import generation_key
+
+    # A per-test client prefix isolates all raw wire keys, including the
+    # namespace token. Guard against a regression flushing the shared server.
+    prefix = f"nova-clear:{uuid4().hex}:".encode("ascii")
+    for backend in memcached_pair:
+        client = backend._client
+        monkeypatch.setattr(client, "key_prefix", prefix)
+        monkeypatch.setattr(client, "flush_all", lambda: pytest.fail("global flush attempted"))
+
+    first, peer = [MemcachedCacheBackend(client=b._client) for b in memcached_pair]
+    client = first._client
+    keys = {"external", first._namespace_key}
+    try:
+        assert client.set("external", b"keep", expire=60)
+        keys.update({first._prefix() + "item", first._prefix() + generation_key("model")})
+        first.set("item", 1, ttl=60)
+        token = first.get_generation("model")
+        assert peer.get("item") == 1
+        assert peer.get_generation("model") == token
+        peer.clear()
+        assert first.get("item") is None
+        keys.add(first._prefix() + generation_key("model"))
+        assert first.get_generation("model") != token
+        assert first.get_generation("model") == peer.get_generation("model")
+        assert client.get("external") == b"keep"
+    finally:
+        for key in keys:
+            client.delete(key)

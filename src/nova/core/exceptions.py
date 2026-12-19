@@ -7,6 +7,47 @@ with additional context for debugging and logging.
 
 from __future__ import annotations
 
+from collections.abc import Collection
+
+from django.core.exceptions import ValidationError as DjangoValidationError
+
+_DJANGO_ERROR_CODES = frozenset(
+    {
+        "blank",
+        "invalid",
+        "invalid_choice",
+        "max_decimal_places",
+        "max_digits",
+        "max_length",
+        "max_value",
+        "max_whole_digits",
+        "min_length",
+        "min_value",
+        "null",
+        "required",
+        "unique",
+        "unique_for_date",
+        "unique_together",
+    }
+)
+
+
+def django_validation_details(
+    exc: Exception, *, fields: Collection[str] = (), fallback: str = "non_field_errors"
+) -> dict[str, str]:
+    """Project validation errors onto trusted metadata without formatting messages."""
+    if not isinstance(exc, DjangoValidationError):
+        return {fallback: "invalid"}
+    errors = exc.error_dict if hasattr(exc, "error_dict") else {fallback: exc.error_list}
+    details: dict[str, str] = {}
+    for name, failures in errors.items():
+        key = name if type(name) is str and name in fields else fallback
+        code = failures[0].code if failures else None
+        details.setdefault(
+            key, code if type(code) is str and code in _DJANGO_ERROR_CODES else "invalid"
+        )
+    return details or {fallback: "invalid"}
+
 
 class NovaError(Exception):
     """Base exception for all Nova errors."""
@@ -29,7 +70,10 @@ class NovaValidationError(NovaError):
     @classmethod
     def from_django(cls, exc: Exception) -> NovaValidationError:
         """Convert Django ValidationError to Nova ValidationError."""
-        return cls(str(exc), details={"source": "django"})
+        return cls(
+            "Django validation failed.",
+            details={"source": "django", **django_validation_details(exc)},
+        )
 
 
 class NovaCacheError(NovaError):

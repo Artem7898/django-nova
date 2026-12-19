@@ -24,7 +24,7 @@ import pytest
 from django.core.exceptions import SynchronousOnlyOperation
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import OperationalError, models
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, ValidationError, model_validator
 
 from nova import NovaConfig, NovaModel
 from nova.core.exceptions import NovaValidationError
@@ -209,9 +209,13 @@ class TestSaveValidation:
             end_date=date(2024, 1, 1),
         )
 
+        with pytest.raises(ValidationError, match="end_date must be after start_date"):
+            GrantSchema.model_validate(grant.to_dict())
         with pytest.raises(NovaValidationError, match="non_field_errors=value_error") as caught:
             grant.save()
-        assert "end_date must be after start_date" in str(caught.value.__cause__)
+        assert caught.value.__cause__ is None
+        assert caught.value.__context__ is None
+        assert "end_date must be after start_date" not in str(caught.value)
         assert caught.value.details == {"non_field_errors": "value_error"}
 
     def test_save_update_fields_runs_full_validation(self) -> None:
@@ -233,7 +237,9 @@ class TestSaveValidation:
 
         with pytest.raises(NovaValidationError, match="non_field_errors=value_error") as caught:
             grant.save(update_fields=["start_date"])
-        assert "end_date must be after start_date" in str(caught.value.__cause__)
+        assert caught.value.__cause__ is None
+        assert caught.value.__context__ is None
+        assert "end_date must be after start_date" not in str(caught.value)
         assert caught.value.details == {"non_field_errors": "value_error"}
 
         grant.refresh_from_db()
@@ -260,7 +266,9 @@ class TestSaveValidation:
         grant.to_pydantic()
         with pytest.raises(NovaValidationError, match="non_field_errors=value_error") as caught:
             grant.save(update_fields=["start_date"])
-        assert "end_date must be after start_date" in str(caught.value.__cause__)
+        assert caught.value.__cause__ is None
+        assert caught.value.__context__ is None
+        assert "end_date must be after start_date" not in str(caught.value)
         assert caught.value.details == {"non_field_errors": "value_error"}
         assert Grant.objects.get(pk=grant.pk).start_date == date(2024, 1, 1)
 
@@ -330,6 +338,9 @@ class TestDjangoValidationBoundary:
             duplicate.save()
 
         assert "unique" in str(exc_info.value).lower()
+        assert exc_info.value.details == {"code": "unique"}
+        assert exc_info.value.__cause__ is None
+        assert exc_info.value.__context__ is None
 
     def test_check_constraint_violation_is_rejected(self) -> None:
         invalid = ConstraintModel(age=16)
@@ -340,15 +351,21 @@ class TestDjangoValidationBoundary:
         message = str(exc_info.value).lower()
 
         assert "constraint" in message or "check" in message
+        assert exc_info.value.details == {"non_field_errors": "invalid"}
+        assert exc_info.value.__cause__ is None
+        assert exc_info.value.__context__ is None
 
     def test_custom_clean_error_is_wrapped(self) -> None:
         obj = CleanFailModel(name="Test")
 
-        with pytest.raises(
-            NovaValidationError,
-            match="Custom business rule failed",
-        ):
+        with pytest.raises(DjangoValidationError, match="Custom business rule failed"):
+            obj.clean()
+        with pytest.raises(NovaValidationError, match="Django model validation failed") as caught:
             obj.save()
+        assert caught.value.details == {"non_field_errors": "invalid"}
+        assert caught.value.__cause__ is None
+        assert caught.value.__context__ is None
+        assert "Custom business rule failed" not in str(caught.value)
 
 
 # ---------------------------------------------------------------------------

@@ -18,7 +18,7 @@ from ..generation import (
     validate_generation,
 )
 from .protocol import TTL, CacheBackend
-from .serializers import CacheSerializer, PickleSerializer
+from .serializers import CacheSerializer, InvalidCachePayloadError, PickleSerializer, SafeSerializer
 
 logger = logging.getLogger(__name__)
 
@@ -73,7 +73,7 @@ class RedisCacheBackend(CacheBackend):
 
         self._client: Any = client
         self._key_prefix = key_prefix
-        self._serializer = serializer if serializer is not None else PickleSerializer()
+        self._serializer = serializer if serializer is not None else SafeSerializer()
         self._generation_writer = generation_writer
 
     #
@@ -81,14 +81,25 @@ class RedisCacheBackend(CacheBackend):
     #
 
     @property
+    def requires_data_rows(self) -> bool:
+        """Store model fields using the data-only QuerySet format."""
+        return type(self._serializer) is SafeSerializer
+
+    @property
     def returns_detached_values(self) -> bool:
-        """Native pickle reads own their result; custom implementations opt in."""
-        return type(self) is RedisCacheBackend and type(self._serializer) is PickleSerializer
+        """Native deserializers own their result; custom implementations opt in."""
+        return type(self) is RedisCacheBackend and type(self._serializer) in (
+            SafeSerializer,
+            PickleSerializer,
+        )
 
     @property
     def stores_detached_values(self) -> bool:
         """Native set serializes to immutable bytes before invoking the client."""
-        return type(self) is RedisCacheBackend and type(self._serializer) is PickleSerializer
+        return type(self) is RedisCacheBackend and type(self._serializer) in (
+            SafeSerializer,
+            PickleSerializer,
+        )
 
     def _make_key(self, key: str) -> str:
         if not self._key_prefix:
@@ -187,11 +198,14 @@ class RedisCacheBackend(CacheBackend):
     def _serialize(self, value: Any) -> bytes:
         return self._serializer.dumps(value)
 
-    def _deserialize(self, raw: Any) -> Any:
+    def _deserialize(self, raw: Any, default: Any = None) -> Any:
         if raw is None:
             return None
 
-        return self._serializer.loads(raw)
+        try:
+            return self._serializer.loads(raw)
+        except InvalidCachePayloadError:
+            return default
 
     def _handle_redis_error(self, exc: Exception) -> None:
         raise NovaCacheError(f"Redis backend operation failed: {exc}") from exc
@@ -207,7 +221,7 @@ class RedisCacheBackend(CacheBackend):
             if raw is None:
                 return default
 
-            return self._deserialize(raw)
+            return self._deserialize(raw, default)
         except Exception as e:
             if REDIS_AVAILABLE and isinstance(e, RedisError):
                 self._handle_redis_error(e)

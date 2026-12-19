@@ -133,5 +133,6 @@ async def test_task_permanent_failure():
 
     status = engine.get_status(task_id)
     assert status.status == "FAILED"
-    assert "Fatal error" in status.error
+    assert status.error == "RuntimeError"
+    assert "Fatal error" not in status.model_dump_json()
     assert status.attempts == 2  # 1 original + 1 repeat

@@ -9,6 +9,7 @@ from django.test.utils import CaptureQueriesContext
 from nova.cache.backends.redis import RedisCacheBackend
 from nova.cache.generation import GenerationUnavailableError, generation_key, generation_scope
 from tests.cache.test_related_invalidation import relations as relations
+from tests.integration.cache._remote_rows import decode_model_rows
 from tests.integration.cache.test_queryset_remote_backends import remote_cache as remote_cache
 
 pytestmark = pytest.mark.integration
@@ -104,7 +105,9 @@ def test_failed_batch_read_bypasses_cache_without_publication(
             result = reader.get_or_set(query)
         assert [row.title for row in result] == ["new"]
         assert len(sql) == 1
-    assert [row.title for row in backend.get(key)] == ["article"], "Failed batch must not publish"
+    assert [row.title for row in decode_model_rows(query, backend.get(key))] == ["article"], (
+        "Failed batch must not publish"
+    )
 
 
 @pytest.mark.parametrize("alias", ["default", "*"])
@@ -127,7 +130,7 @@ def test_evicted_dependency_metadata_cannot_reuse_an_old_result(relations, remot
         assert reader.get_or_set(query)[0].author.name == "new"
     assert len(sql) == 1
     assert backend._client.get(raw_key) != old_token
-    assert backend.get(key)[0].author.name == "author-old"
+    assert decode_model_rows(query, backend.get(key))[0].author.name == "author-old"
     with CaptureQueriesContext(connection) as sql:
         assert reader.get_or_set(query)[0].author.name == "new"
     assert len(sql) == 0

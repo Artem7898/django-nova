@@ -13,6 +13,7 @@ from django.db import connection, connections
 from nova.cache.generation import generation_key, generation_scope
 from nova.cache.queryset_cache import QuerySetCache
 from tests.integration.cache._queryset_process_worker import remote_backend, worker_main
+from tests.integration.cache._remote_rows import decode_model_rows
 from tests.models import CachedItem
 
 pytestmark = pytest.mark.integration
@@ -152,7 +153,8 @@ def test_overlapping_fill_cannot_republish_into_current_generation(process_case,
     assert result["database"] == expected
     assert result["values"] == expected
     with remote_backend(spec) as backend:
-        old = backend.get(spec["key"])
+        query = CachedItem.objects.filter(pk=spec["pk"])
+        old = decode_model_rows(query, backend.get(spec["key"]))
         if phase == "before-set":
             assert [row.value for row in old] == [1], "The stale SET must really reach the server"
         else:

@@ -34,7 +34,7 @@ def redis_case() -> Iterator[RedisCase]:
     if not url:
         pytest.skip("Set NOVA_TEST_REDIS_URL to run real Redis integration tests")
 
-    # Keep responses binary: the backend stores pickled values.
+    # Keep responses binary: the backend stores versioned bytes.
     client = Redis.from_url(
         url,
         decode_responses=False,

@@ -231,9 +231,12 @@ def test_transport_failure_preserves_rows_before_or_after_apply(
     query = QueryStub({"items": [1]})
     key = cache._generate_key(query)[0]
     original = native_backend._client.set
+    wire_key = (
+        native_backend._prefix() + key if isinstance(native_backend, MemcachedCacheBackend) else key
+    )
 
     def failing_set(candidate, value, **kwargs):
-        if candidate != key:
+        if candidate != wire_key:
             return original(candidate, value, **kwargs)
         if applied:
             original(candidate, value, **kwargs)
@@ -322,9 +325,14 @@ def test_rotation_after_last_check_cannot_republish_into_new_generation(
         monkeypatch.setattr(native_backend._serializer, "dumps", rotating_dumps)
     else:
         original = native_backend._client.set
+        wire_key = (
+            native_backend._prefix() + old_key
+            if isinstance(native_backend, MemcachedCacheBackend)
+            else old_key
+        )
 
         def rotating_set(key, value, **kwargs):
-            if key == old_key:
+            if key == wire_key:
                 rotate_once()
             return original(key, value, **kwargs)
 

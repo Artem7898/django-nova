@@ -75,7 +75,7 @@ def _check_expression(expression: Any, seen: set[int]) -> None:
             _check_expression(child, seen)
 
 
-def _relation_field(model: Any, part: str) -> Any:
+def relation_field(model: Any, part: str) -> Any:
     meta: Any = model._meta
     try:
         return meta.get_field(part)
@@ -167,7 +167,7 @@ def query_dependencies(queryset: object) -> QueryDependencies | None:
         prefetches.append(lookup)
         current = model
         for part in lookup.split("__"):
-            relation = _relation_field(current, part)
+            relation = relation_field(current, part)
             target = getattr(relation, "related_model", None)
             if not isinstance(target, type) or not issubclass(target, Model):
                 raise UncacheableQueryError("Generic/custom prefetch dependencies are unknown")

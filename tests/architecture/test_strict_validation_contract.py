@@ -9,7 +9,6 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import models
 from django.test.utils import isolate_apps
 from pydantic import BaseModel, Field
-from pydantic import ValidationError as PydanticValidationError
 
 from nova import NovaConfig, NovaModel
 from nova.core.exceptions import NovaValidationError
@@ -56,10 +55,10 @@ def test_strict_mode_rejects_pydantic_rule(
     with pytest.raises(NovaValidationError) as exc_info:
         article._run_validation()
 
-    cause = exc_info.value.__cause__
-    assert isinstance(cause, PydanticValidationError)
-    assert cause.errors()[0]["loc"] == ("title",)
-    assert cause.errors()[0]["type"] == "string_too_short"
+    assert exc_info.value.details == {"title": "string_too_short"}
+    assert exc_info.value.__cause__ is None
+    assert exc_info.value.__context__ is None
+    assert "demo" not in str(exc_info.value)
 
     clean.assert_not_called()
     unique.assert_not_called()
@@ -127,9 +126,12 @@ def test_non_strict_mode_still_rejects_django_field_error(
     with pytest.raises(NovaValidationError) as exc_info:
         article._run_validation()
 
-    cause = exc_info.value.__cause__
-    assert isinstance(cause, DjangoValidationError)
-    assert cause.code == "blank"
+    with pytest.raises(DjangoValidationError) as direct:
+        article._meta.get_field("title").clean(article.title, article)
+    assert direct.value.code == "blank"
+    assert exc_info.value.details == {"title": "blank"}
+    assert exc_info.value.__cause__ is None
+    assert exc_info.value.__context__ is None
 
     clean.assert_not_called()
     unique.assert_not_called()

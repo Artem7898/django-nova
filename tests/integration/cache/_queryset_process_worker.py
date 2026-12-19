@@ -40,7 +40,7 @@ def remote_backend(spec):
         )
         try:
             assert client.version()
-            yield MemcachedCacheBackend(client=client)
+            yield MemcachedCacheBackend(namespace=None, client=client)
         finally:
             client.close()
 
@@ -63,6 +63,7 @@ def worker_main(channel, spec, role):
 
         from nova.cache.invalidation import connect_invalidation
         from nova.cache.queryset_cache import QuerySetCache
+        from tests.integration.cache._remote_rows import decode_model_rows
         from tests.models import CachedItem
 
         def query():
@@ -132,7 +133,7 @@ def worker_main(channel, spec, role):
                         "Reader must still be paused before publication"
                     )
                 else:
-                    assert values(backend.get(key)) == [1], (
+                    assert values(decode_model_rows(query(), backend.get(key))) == [1], (
                         "Writer cannot see the reader's cache entry"
                     )
                 if spec["prime_writer"]:

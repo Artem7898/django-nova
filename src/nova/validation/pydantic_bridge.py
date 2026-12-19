@@ -17,13 +17,14 @@ Architecture v0.7:
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, cast, get_args
 
 from django.db import models
 from django.db.models.fields.related import RelatedField
 from pydantic import BaseModel, ConfigDict, ValidationError, create_model
 from pydantic import Field as PydanticField
 from pydantic.fields import FieldInfo
+from pydantic_core.core_schema import ErrorType
 
 from nova.core.exceptions import NovaValidationError
 from nova.validation.field_compiler import compile_field
@@ -36,6 +37,10 @@ from nova.validation.serialization import (
 
 if TYPE_CHECKING:
     from nova.typing.models import NovaModel
+
+
+# Custom Pydantic errors can embed input even in their code.
+_STANDARD_ERROR_CODES = frozenset(get_args(ErrorType))
 
 
 def _extract_field_info(
@@ -197,10 +202,10 @@ def pydantic_to_model(
                 model_cls=model_cls,
             ),
         )
-    except (TypeError, ValueError) as exc:
-        raise NovaValidationError(
-            f"Failed to convert Pydantic schema to {model_cls.__name__}."
-        ) from exc
+    except (TypeError, ValueError):
+        message = f"Failed to convert Pydantic schema to {model_cls.__name__}."
+    # Raise outside the handler so __context__ cannot retain the raw failure.
+    raise NovaValidationError(message) from None
 
 
 def model_to_pydantic(
@@ -258,8 +263,12 @@ def model_to_pydantic(
                 # Dynamic mapping keys in a location may themselves contain user data.
                 loc = error["loc"]
                 field = loc[0] if loc and loc[0] in schema_cls.model_fields else "non_field_errors"
-                details[str(field)] = error["type"]
-        raise NovaValidationError(
-            f"Failed to convert {type(instance).__name__} to {schema_cls.__name__}.",
-            details=details,
-        ) from exc
+                code = error["type"]
+                details[str(field)] = code if code in _STANDARD_ERROR_CODES else "value_error"
+
+    # Suppressing display with 'from None' inside the handler would still
+    # retain the input-bearing validation exception on __context__.
+    raise NovaValidationError(
+        f"Failed to convert {type(instance).__name__} to {schema_cls.__name__}.",
+        details=details,
+    ) from None

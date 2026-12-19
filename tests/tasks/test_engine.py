@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 from typing import Any
 
@@ -282,3 +283,60 @@ def test_engine_submission_errors_are_not_swallowed() -> None:
 
     with pytest.raises(RuntimeError, match="backend unavailable"):
         engine.submit(sample_task, 1, priority="high")
+
+
+def test_default_engine_rejects_the_1001st_outstanding_job() -> None:
+    engine = NovaTaskEngine()
+    for i in range(1000):
+        engine.submit(sample_task, i, priority="normal")
+    with pytest.raises(asyncio.QueueFull):
+        engine.submit(sample_task, 1000, priority="normal")
+
+
+async def test_default_engine_keeps_the_last_1000_results_for_one_hour(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = 100.0
+    monkeypatch.setattr("nova.tasks.backends.asyncio_backend.monotonic", lambda: now)
+    engine = NovaTaskEngine(max_concurrent=1)
+    jobs = [engine.submit(sample_task, i, priority="normal") for i in range(1000)]
+    await engine.start()
+    await asyncio.wait_for(engine.stop(), timeout=10)
+    assert engine.get_status(jobs[0]) is not None
+
+    now += 1
+    newest = engine.submit(sample_task, 1000, priority="normal")
+    await engine.start()
+    await asyncio.wait_for(engine.stop(), timeout=10)
+    assert engine.get_status(jobs[0]) is None
+
+    now += 3598
+    assert all(engine.get_status(job) is not None for job in jobs[1:])
+    now += 1
+    assert all(engine.get_status(job) is None for job in jobs)
+    result = engine.get_status(newest)
+    assert result is not None and result.result == "1000:normal"
+    now += 1
+    assert engine.get_status(newest) is None
+
+
+async def test_explicit_none_restores_unlimited_admission_and_retention(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = 100.0
+    monkeypatch.setattr("nova.tasks.backends.asyncio_backend.monotonic", lambda: now)
+    engine = NovaTaskEngine(max_pending=None, max_results=None, result_ttl=None)
+    jobs = [engine.submit(sample_task, i, priority="normal") for i in range(1001)]
+    await engine.start()
+    await asyncio.wait_for(engine.stop(), timeout=10)
+    now += 7200
+    for job in jobs:
+        result = engine.get_status(job)
+        assert result is not None and result.status == "SUCCESS"
+
+
+@pytest.mark.parametrize("option", ["max_pending", "max_results"])
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), 1.5, True])
+def test_invalid_count_cannot_bypass_task_limits(option: str, value: float) -> None:
+    with pytest.raises(ValueError, match=option):
+        NovaTaskEngine(**{option: value})

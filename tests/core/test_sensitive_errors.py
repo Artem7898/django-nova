@@ -1,11 +1,18 @@
 """Application exceptions can be sensitive even when instrumentation succeeds."""
 
+import asyncio
+import traceback
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
-from pydantic import BaseModel, ValidationError
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import OperationalError, models
+from django.test.utils import isolate_apps
+from pydantic import BaseModel, ValidationError, field_validator
+from pydantic_core import PydanticCustomError
 
+from nova import NovaConfig, NovaModel
 from nova.core import tracing
 from nova.core.exceptions import NovaValidationError
 from nova.tasks.backends.asyncio_backend import AsyncioBackend
@@ -22,7 +29,11 @@ def test_validation_reports_field_without_value(monkeypatch):
     monkeypatch.setattr(pydantic_bridge, "model_to_dict", lambda *a, **kw: {"amount": MARKER})
     with pytest.raises(NovaValidationError) as caught:
         pydantic_bridge.model_to_pydantic(instance)
-    assert isinstance(caught.value.__cause__, ValidationError)
+    # The original Pydantic exception demonstrably contains the rejected value.
+    with pytest.raises(ValidationError) as original:
+        Form.model_validate({"amount": MARKER})
+    assert original.value.errors()[0]["input"] == MARKER
+    assert_clean_conversion_error(caught.value)
     assert MARKER not in str(caught.value)
     assert caught.value.details == {"amount": "int_parsing"}
 
@@ -53,3 +64,154 @@ async def test_task_log_omits_handler_message(caplog):
     await backend.stop()
     assert task_id in caplog.text
     assert MARKER not in caplog.text
+
+
+def assert_clean_conversion_error(error):
+    assert error.__cause__ is None
+    assert error.__context__ is None
+    assert MARKER not in repr((error.args, vars(error), error.details))
+    assert MARKER not in "".join(traceback.format_exception(error))
+
+
+def test_custom_validator_cannot_echo_data_in_code_or_traceback(monkeypatch):
+    class Form(BaseModel):
+        amount: str
+
+        @field_validator("amount")
+        @classmethod
+        def check_amount(cls, value):
+            raise PydanticCustomError(value, "Rejected {amount}", {"amount": value})
+
+    instance = SimpleNamespace(_nova_config=SimpleNamespace(pydantic_schema=Form))
+    monkeypatch.setattr(pydantic_bridge, "model_to_dict", lambda *a, **kw: {"amount": MARKER})
+    with pytest.raises(NovaValidationError) as caught:
+        pydantic_bridge.model_to_pydantic(instance)
+    assert caught.value.details == {"amount": "value_error"}
+    assert_clean_conversion_error(caught.value)
+
+
+def test_reverse_conversion_detaches_exception(monkeypatch):
+    def invalid(*args, **kwargs):
+        raise ValueError(MARKER)
+
+    monkeypatch.setattr(pydantic_bridge, "schema_to_model", invalid)
+    with pytest.raises(NovaValidationError, match="Failed to convert") as caught:
+        pydantic_bridge.pydantic_to_model(SimpleNamespace, SimpleNamespace())
+    assert_clean_conversion_error(caught.value)
+
+
+async def test_retry_status_exposes_safe_category_and_clears_error(monkeypatch):
+    waiting = asyncio.Event()
+    resume = asyncio.Event()
+
+    async def retry_delay(delay):
+        assert delay == 1.0
+        waiting.set()
+        await resume.wait()
+
+    attempts = 0
+
+    async def fail_once():
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise ValueError(MARKER)
+        return "ok"
+
+    monkeypatch.setattr(asyncio, "sleep", retry_delay)
+    backend = AsyncioBackend()
+    await backend.start()
+    task_id = backend.submit(fail_once, max_retries=1)
+    try:
+        await asyncio.wait_for(waiting.wait(), timeout=5)
+        retry = backend.get_status(task_id)
+        assert retry.status == "RETRYING"
+        assert retry.error == "ValueError"
+        assert MARKER not in retry.model_dump_json()
+    finally:
+        resume.set()
+        await asyncio.wait_for(backend.stop(), timeout=5)
+    final = backend.get_status(task_id)
+    assert final.status == "SUCCESS"
+    assert final.error is None
+    assert final.result == "ok"
+    assert final.attempts == 2
+
+
+async def test_failed_task_omits_custom_exception_name_and_message():
+    error_type = type(MARKER, (Exception,), {})
+
+    async def fail():
+        raise error_type(MARKER)
+
+    backend = AsyncioBackend()
+    await backend.start()
+    task_id = backend.submit(fail)
+    await asyncio.wait_for(backend.stop(), timeout=5)
+    failed = backend.get_status(task_id)
+    assert failed.status == "FAILED"
+    assert failed.error == "Exception"
+    assert MARKER not in failed.model_dump_json()
+
+
+@pytest.fixture
+def private_record():
+    with isolate_apps():
+
+        class Record(NovaModel):
+            amount = models.IntegerField()
+            _nova_config = NovaConfig(strict_validation=False)
+
+            class Meta:
+                app_label = "sensitive_error_tests"
+
+        yield Record(amount=1)
+
+
+def test_django_error_factory_omits_message_and_dynamic_keys():
+    error = DjangoValidationError({MARKER: DjangoValidationError(MARKER, code=MARKER)})
+    wrapped = NovaValidationError.from_django(error)
+    assert wrapped.details == {"source": "django", "non_field_errors": "invalid"}
+    assert_clean_conversion_error(wrapped)
+
+
+def test_django_field_error_omits_substituted_params(private_record):
+    private_record.amount = MARKER
+    with pytest.raises(DjangoValidationError) as direct:
+        private_record._meta.get_field("amount").clean(MARKER, private_record)
+    assert MARKER in str(direct.value)
+    with pytest.raises(NovaValidationError, match="Django field validation failed") as caught:
+        private_record._run_validation()
+    assert caught.value.details == {"amount": "invalid"}
+    assert_clean_conversion_error(caught.value)
+
+
+@pytest.mark.parametrize("stage", ["clean", "validate_unique", "validate_constraints"])
+def test_django_validation_uses_declared_fields_and_known_codes(private_record, monkeypatch, stage):
+    def reject():
+        raise DjangoValidationError(
+            {
+                "amount": DjangoValidationError(MARKER, code="unique"),
+                MARKER: DjangoValidationError(MARKER, code=MARKER),
+            }
+        )
+
+    monkeypatch.setattr(private_record, stage, reject)
+    with pytest.raises(DjangoValidationError) as direct:
+        getattr(private_record, stage)()
+    assert direct.value.message_dict == {"amount": [MARKER], MARKER: [MARKER]}
+    with pytest.raises(NovaValidationError) as caught:
+        private_record._run_validation()
+    assert caught.value.details == {"amount": "unique", "non_field_errors": "invalid"}
+    assert_clean_conversion_error(caught.value)
+
+
+@pytest.mark.parametrize("error", [RuntimeError(MARKER), OperationalError(MARKER)])
+def test_non_validation_errors_propagate_unchanged(private_record, monkeypatch, error):
+    def fail():
+        raise error
+
+    monkeypatch.setattr(private_record, "clean", fail)
+    with pytest.raises(type(error)) as caught:
+        private_record._run_validation()
+    assert caught.value is error
