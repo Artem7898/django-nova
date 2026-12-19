@@ -38,3 +38,9 @@ See the [database API](api/db.md).
 `nova.db.router.NovaDatabaseRouter` accepts Django's relation and migration
 hints, including historical models. It leaves both decisions to subsequent
 routers and Django's default rules.
+
+Writes to instances loaded from `NOVA_REPLICA_DB_ALIAS` are routed to
+`NOVA_PRIMARY_DB_ALIAS` (default `"default"`). A custom primary also handles
+new instances and unbound writes. Place more specific routers first when
+using multiple database groups. Instances bound to unrelated aliases retain
+Django's routing behavior. Explicit `using=` takes precedence.

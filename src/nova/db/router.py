@@ -10,6 +10,8 @@ import threading
 import time
 from typing import Any
 
+from django.db import DEFAULT_DB_ALIAS
+
 from nova.conf import nova_settings
 
 # Thread-local storage to keep track of replica state per request/thread
@@ -106,6 +108,17 @@ class NovaDatabaseRouter:
     Add `nova.db.router.NovaDatabaseRouter` to the Django `DATABASE_ROUTERS` list.
     """
 
+    @staticmethod
+    def _primary_for_instance(instance: Any) -> str | None:
+        alias = instance._state.db if instance is not None else None
+        if alias == nova_settings.replica_db_alias:
+            # Returning None here lets Django reuse the instance's replica.
+            return nova_settings.primary_db_alias
+        if alias is None and nova_settings.primary_db_alias != DEFAULT_DB_ALIAS:
+            return nova_settings.primary_db_alias
+        # Respect other database groups and Django's ordinary default fallback.
+        return None
+
     def db_for_read(self, model: Any, **hints: Any) -> str | None:
         """
         Routes to replica IF requested via .using_replica() AND lag is acceptable.
@@ -121,7 +134,7 @@ class NovaDatabaseRouter:
         Clears thread-local replica state to prevent stale reads in the same request.
         """
         replica_state.clear_replica_state()
-        return None
+        return self._primary_for_instance(hints.get("instance"))
 
     def allow_relation(
         self, obj1: Any = None, obj2: Any = None, model2: Any = None, **hints: Any

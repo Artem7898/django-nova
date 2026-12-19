@@ -259,3 +259,28 @@ def test_connection_router_delegates_relations_with_hints() -> None:
 def test_connection_router_delegates_migration_model_hint() -> None:
     router = ConnectionRouter([NovaDatabaseRouter()])
     assert router.allow_migrate_model("default", FakeModel) is True
+
+
+def test_connection_router_writes_replica_instances_to_primary() -> None:
+    instance = FakeModel()
+    instance._state.db = nova_settings.replica_db_alias
+    router = ConnectionRouter([NovaDatabaseRouter()])
+    assert router.db_for_write(FakeModel, instance=instance) == "default"
+    with patch.object(nova_settings, "primary_db_alias", "writer"):
+        assert router.db_for_write(FakeModel, instance=instance) == "writer"
+        assert router.db_for_write(FakeModel) == "writer"
+        instance._state.db = "unrelated"
+        assert router.db_for_write(FakeModel, instance=instance) == "unrelated"
+
+
+def test_replica_write_preserves_explicit_using_and_earlier_routers() -> None:
+    instance = FakeModel()
+    instance._state.db = nova_settings.replica_db_alias
+    first = MagicMock()
+    first.db_for_write.return_value = "tenant"
+    router = ConnectionRouter([first, NovaDatabaseRouter()])
+    assert router.db_for_write(FakeModel, instance=instance) == "tenant"
+    with patch("django.db.models.base.router", router), patch.object(instance, "save_base") as save:
+        instance.save(using="manual")
+        assert save.call_args.kwargs["using"] == "manual"
+    first.db_for_write.assert_called_once()
