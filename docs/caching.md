@@ -59,6 +59,24 @@ invalidation after commit for every affected model/database scope, including a
 through table when changing its rows directly. Cache TTL is not a replacement
 for that notification.
 
+## Remote cache trust
+
+Redis, async Redis and Memcached default to Python pickle for compatibility with
+ORM results. **All writers must be as trusted as application code.** Unpickling
+can execute code before envelope checks or error handling. Isolate environments
+and restrict write access at the service or network boundary. A key prefix
+alone provides no access control.
+
+For data-only entries, pass `serializer=JSONSerializer()` from
+`nova.cache.backends.serializers` to the backend and use a new, isolated
+namespace. This format accepts only JSON values with string object keys and
+finite numbers. It rejects model instances and tuples and never reads pickle.
+For example, cache a list of dictionaries with JSON-compatible values.
+Validate the decoded data against your application schema before using it.
+JSON prevents Python object reconstruction, but a writer can still alter
+results, forge metadata or exhaust resources. Do not treat cache data as
+authorization or rely on it for integrity checks.
+
 ## Clearing a shared cache
 
 Redis and async Redis now use the default prefix `nova:cache` for cache data and

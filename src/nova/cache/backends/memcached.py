@@ -23,7 +23,7 @@ from ..generation import (
     validate_generation,
 )
 from .protocol import TTL, CacheBackend
-from .serializers import CacheSerializer, PickleSerializer
+from .serializers import CacheSerializer, JSONSerializer, PickleSerializer
 
 
 class _MemcachedClient(Protocol):
@@ -117,6 +117,7 @@ class MemcachedCacheBackend(CacheBackend):
         client: _MemcachedClient | None = None,
         generation_writer: GenerationWriter | None = None,
         namespace: str | None = None,
+        serializer: CacheSerializer | None = None,
     ) -> None:
         if client is None:
             if not _memcached_available or PyMemcacheClient is None:
@@ -128,7 +129,7 @@ class MemcachedCacheBackend(CacheBackend):
             )
 
         self._client: _MemcachedClient = client
-        self._serializer = PickleSerializer()
+        self._serializer = serializer if serializer is not None else PickleSerializer()
         self._generation_writer = generation_writer
         if namespace == "":
             raise ValueError("Memcached namespace must be nonempty")
@@ -262,6 +263,8 @@ class MemcachedCacheBackend(CacheBackend):
 
         expires_at: float | None = None if seconds is None else time.time() + seconds
 
+        if isinstance(self._serializer, JSONSerializer):
+            return self._serializer.dumps([_ENVELOPE_VERSION, expires_at, value])
         return self._serializer.dumps((_ENVELOPE_VERSION, expires_at, value))
 
     def _unpack(self, raw: bytes | None) -> Any:
@@ -269,6 +272,13 @@ class MemcachedCacheBackend(CacheBackend):
             return _MISSING
 
         loaded: object = self._serializer.loads(raw)
+
+        if isinstance(self._serializer, JSONSerializer):
+            if not isinstance(loaded, list):
+                return _MISSING
+            loaded = tuple(cast("list[object]", loaded))
+            if len(loaded) != 3:
+                return _MISSING
 
         if not isinstance(loaded, tuple):
             return _MISSING

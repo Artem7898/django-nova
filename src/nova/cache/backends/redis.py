@@ -57,6 +57,7 @@ class RedisCacheBackend(CacheBackend):
         *,
         client: Any | None = None,
         key_prefix: str = "nova:cache",
+        serializer: CacheSerializer | None = None,
         generation_writer: GenerationWriter | None = None,
     ) -> None:
         if url is not None:
@@ -72,7 +73,7 @@ class RedisCacheBackend(CacheBackend):
 
         self._client: Any = client
         self._key_prefix = key_prefix
-        self._serializer = PickleSerializer()
+        self._serializer = serializer if serializer is not None else PickleSerializer()
         self._generation_writer = generation_writer
 
     #
