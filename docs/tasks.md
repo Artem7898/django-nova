@@ -50,6 +50,11 @@ attempts. To bound how long shutdown blocks your caller, use
 `await asyncio.wait_for(engine.stop(), timeout=5)`. A timeout leaves the backend
 draining accepted work. You can await `stop()` again to observe completion.
 
+Only handler failures enter the retry policy. Ordinary errors from tracing
+attributes cannot trigger a retry, kill a worker or hide an accepted task ID.
+Handlers should still be idempotent when using retries, because a handler can
+raise after performing an external side effect.
+
 The event in this example is process-local synchronization. It is not a durable
 completion protocol. The default backend does not provide persistence across
 process restarts; shutdown, retries, and failure handling must match your

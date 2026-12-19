@@ -842,3 +842,50 @@ async def test_worker_cancelled_during_delay_balances_drain_and_preserves_queue(
     assert result.finished_at is not None
     await asyncio.wait_for(backend.stop(), timeout=2)
     assert backend.get_result(next_job) == 2
+
+
+@pytest.mark.parametrize(
+    "failing_attribute",
+    ["task.status", "task.execution_time_ms", "task.id"],
+)
+async def test_span_failure_never_repeats_a_successful_effect(
+    monkeypatch: pytest.MonkeyPatch, failing_attribute: str
+) -> None:
+    from contextlib import contextmanager
+
+    effects: list[str] = []
+    failures: list[str] = []
+
+    class BrokenSpan:
+        def set_attribute(self, name: str, value: object) -> None:
+            if name == failing_attribute and not failures:
+                failures.append(name)
+                raise RuntimeError("tracing unavailable")
+
+    @contextmanager
+    def fake_span(*args: object, **kwargs: object):
+        yield BrokenSpan()
+
+    monkeypatch.setattr("nova.tasks.backends.asyncio_backend.nova_span", fake_span)
+
+    async def effect() -> str:
+        effects.append("saved")
+        return "ok"
+
+    backend = AsyncioBackend(max_concurrent=1)
+    await backend.start()
+    try:
+        task_id = backend.submit(effect, max_retries=1, retry_delay=0)
+        await asyncio.wait_for(backend._queue.join(), timeout=2)
+        assert not backend._workers[0].done()
+    finally:
+        await asyncio.wait_for(backend.stop(), timeout=2)
+
+    assert failures == [failing_attribute]
+    assert effects == ["saved"]
+    result = backend.get_status(task_id)
+    assert result is not None
+    assert result.status == "SUCCESS"
+    assert result.attempts == 1
+    assert result.result == "ok"
+    assert result.error is None

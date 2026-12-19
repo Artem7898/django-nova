@@ -6,15 +6,26 @@ import asyncio
 import logging
 import time
 import uuid
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from nova.core.tracing import nova_span
+from nova.core.tracing import SpanAttribute, nova_span
 from nova.tasks.backends.protocol import TaskFunc
 from nova.tasks.models import TaskResult
 
+if TYPE_CHECKING:
+    from opentelemetry.trace import Span
+
 logger = logging.getLogger(__name__)
+
+
+def _set_attribute(span: Span | None, name: str, value: SpanAttribute) -> None:
+    """Telemetry is best-effort, including after a task has been accepted."""
+    if span is not None:
+        with suppress(Exception):
+            span.set_attribute(name, value)
 
 
 @dataclass
@@ -79,11 +90,6 @@ class AsyncioBackend:
             start_exec = time.perf_counter()
             try:
                 res = await asyncio.create_task(payload.func(*payload.args, **payload.kwargs))
-                result.status = "SUCCESS"
-                result.result = res
-                result.attempts = payload.attempts + 1
-                if span:
-                    span.set_attribute("task.status", "SUCCESS")
             except Exception as e:
                 if payload.attempts < payload.max_retries:
                     payload.attempts += 1
@@ -91,9 +97,8 @@ class AsyncioBackend:
                     result.status = "RETRYING"
                     result.error = f"Attempt {payload.attempts} failed: {e!s}"
 
-                    if span:
-                        span.set_attribute("task.status", "RETRYING")
-                        span.set_attribute("task.attempt", payload.attempts)
+                    _set_attribute(span, "task.status", "RETRYING")
+                    _set_attribute(span, "task.attempt", payload.attempts)
 
                     logger.warning(
                         "Task %s failed, retrying %d/%d",
@@ -108,18 +113,21 @@ class AsyncioBackend:
                     result.status = "FAILED"
                     result.error = str(e)
                     result.attempts = payload.attempts + 1
-                    if span:
-                        span.set_attribute("task.status", "FAILED")
-                        span.set_attribute("task.attempts", payload.attempts + 1)
+                    _set_attribute(span, "task.status", "FAILED")
+                    _set_attribute(span, "task.attempts", payload.attempts + 1)
                     logger.exception(
                         "Task %s failed permanently after %d attempts",
                         payload.task_id,
                         payload.max_retries + 1,
                     )
+            else:
+                result.status = "SUCCESS"
+                result.result = res
+                result.attempts = payload.attempts + 1
+                _set_attribute(span, "task.status", "SUCCESS")
             finally:
                 exec_time = (time.perf_counter() - start_exec) * 1000
-                if span:
-                    span.set_attribute("task.execution_time_ms", exec_time)
+                _set_attribute(span, "task.execution_time_ms", exec_time)
 
     def _check_not_stopping(self) -> None:
         if self._stopping is not None:
@@ -196,12 +204,11 @@ class AsyncioBackend:
 
             self._queue.put_nowait(payload)
             self._replace_cancelled_workers()
-            if span:
-                span.set_attribute("task.id", task_id)
-                if delay > 0:
-                    span.set_attribute("task.delay_seconds", delay)
-                if max_retries > 0:
-                    span.set_attribute("task.max_retries", max_retries)
+            _set_attribute(span, "task.id", task_id)
+            if delay > 0:
+                _set_attribute(span, "task.delay_seconds", delay)
+            if max_retries > 0:
+                _set_attribute(span, "task.max_retries", max_retries)
 
         return task_id
 

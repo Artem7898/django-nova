@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   work while accepted tasks drain. [T1]
 - Mark cancelled tasks as CANCELLED, account for interrupted delays and let workers continue
   serving the queue. [T2]
+- Treat task span writes as best-effort so an instrumentation failure cannot retry a
+  successful handler or hide its task ID. [T3]
 
 ## [0.6.6] - 2026-12-08
 
