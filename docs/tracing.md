@@ -36,3 +36,9 @@ explicit transport. See [Context semantics](context.md) for nested restoration,
 async task isolation, cancellation, and the logging bridge's boundaries.
 
 See the [Core API](api/core.md) for the full signatures.
+
+## Redis lifecycle logging
+
+Nova logs client initialization and shutdown failures without the connection URL
+or exception text. Asynchronous shutdown still raises the original exception so
+callers can retry. Treat that exception as sensitive in application logs.

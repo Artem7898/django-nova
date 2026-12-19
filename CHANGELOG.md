@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   serving the queue. [T2]
 - Treat task span writes as best-effort so an instrumentation failure cannot retry a
   successful handler or hide its task ID. [T3]
+- Omit Redis URLs and exception payloads from client initialization and shutdown logs. [S1]
 
 ## [0.6.6] - 2026-12-08
 

@@ -78,10 +78,7 @@ def get_redis_client() -> Any:
             "Redis package is not installed. Install it via: pip install 'django-nova[redis]'"
         )
 
-    logger.info(
-        "Initializing global Sync Redis client for URL: %s",
-        nova_settings.redis_url,
-    )
+    logger.info("Initializing global Sync Redis client.")
 
     pool = _get_sync_pool()
     _sync_client = redis.Redis(connection_pool=pool)
@@ -101,10 +98,7 @@ def get_async_redis_client() -> Any:
             "Async redis package is not installed. Install it via: pip install 'django-nova[redis]'"
         )
 
-    logger.info(
-        "Initializing global Async Redis client for URL: %s",
-        nova_settings.redis_url,
-    )
+    logger.info("Initializing global Async Redis client.")
 
     pool = _get_async_pool()
     _async_client = aioredis.Redis(connection_pool=pool)
@@ -165,11 +159,8 @@ def close_redis_clients() -> None:
         close_method()
 
         logger.info("Sync Redis client connection pool closed.")
-    except Exception as exc:
-        logger.error(
-            "Error closing Sync Redis client: %s",
-            exc,
-        )
+    except Exception:
+        logger.error("Error closing Sync Redis client.")
     finally:
         _sync_client = None
 
@@ -201,7 +192,7 @@ async def aclose_redis_clients() -> None:
         if inspect.isawaitable(result):
             await result
     except Exception:
-        logger.exception("Error closing Async Redis client.")
+        logger.error("Error closing Async Redis client.")
         raise
     else:
         _async_client = None
