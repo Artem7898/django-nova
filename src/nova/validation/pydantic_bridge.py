@@ -17,11 +17,13 @@ Architecture v0.7:
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast, get_args
+from datetime import timedelta
+from typing import TYPE_CHECKING, Annotated, Any, cast, get_args
 
 from django.db import models
 from django.db.models.fields.related import RelatedField
-from pydantic import BaseModel, ConfigDict, ValidationError, create_model
+from django.utils.dateparse import parse_duration
+from pydantic import BaseModel, BeforeValidator, ConfigDict, ValidationError, create_model
 from pydantic import Field as PydanticField
 from pydantic.fields import FieldInfo
 from pydantic_core.core_schema import ErrorType
@@ -43,6 +45,23 @@ if TYPE_CHECKING:
 _STANDARD_ERROR_CODES = frozenset(get_args(ErrorType))
 
 
+def _duration_input(value: object) -> timedelta:
+    """Use Django's sign and day conventions for duration strings."""
+    if isinstance(value, timedelta):
+        return value
+    if isinstance(value, str):
+        try:
+            parsed = parse_duration(value)
+        except (ValueError, OverflowError):
+            parsed = None
+        if parsed is not None:
+            return parsed
+    raise ValueError("Invalid duration")
+
+
+_DjangoDuration = Annotated[timedelta, BeforeValidator(_duration_input)]
+
+
 def _extract_field_info(
     django_field: models.Field[Any, Any],
 ) -> tuple[Any, FieldInfo]:
@@ -60,6 +79,8 @@ def _extract_field_info(
         field_kwargs["decimal_places"] = contract.decimal_places
 
     annotation = contract.python_type
+    if annotation is timedelta:
+        annotation = _DjangoDuration
 
     if contract.nullable or contract.primary_key or contract.generated:
         annotation = annotation | None

@@ -14,13 +14,13 @@ Use the [verification guide](testing.md) to refresh the report and interpret ski
 Keep the source revision, command, dependency versions, and coverage XML together.
 
 The latest local snapshot uses CPython 3.12 with PostgreSQL, Redis and
-Memcached. **2667 tests passed** with no failures or skips. Line coverage
-is **91.33%** (4046 of 4430 lines). The combined line and branch
-coverage is **88.83%**.
+Memcached. **2704 tests passed** with no failures or skips. Line coverage
+is **91.39%** (4074 of 4458 lines). The combined line and branch
+coverage is **88.89%**.
 
 В полном прогоне на CPython 3.12 с PostgreSQL, Redis и Memcached успешно
-выполнилось **2667 тестов**. Ошибок и пропусков нет. Покрытие строк
-составило **91.33%**, общее покрытие строк и ветвей — **88.83%**.
+выполнилось **2704 теста**. Ошибок и пропусков нет. Покрытие строк
+составило **91.39%**, общее покрытие строк и ветвей — **88.89%**.
 
 To reproduce the snapshot, start the three services and run the
 [full verification commands](testing.md). These commands also check the

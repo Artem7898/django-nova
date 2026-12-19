@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Changed
+
+- Generated schemas validate durations as `timedelta` and wrapped integer fields
+  as `int`. Review the [0.7.0 migration steps](docs/validation.md#migrating-duration-and-integer-fields-to-070)
+  before upgrading. [F1]
+  Автосхемы проверяют длительности как `timedelta`, а целочисленные поля
+  в `TypedField` как `int`. См. [инструкцию по переходу](docs/validation.md).
+
 ### Fixed
 
 - Validate partial saves against the current row in a write-side transaction while retaining
