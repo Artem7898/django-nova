@@ -221,3 +221,33 @@ def test_reverse_index_tracks_memory_eviction_and_expiration(monkeypatch, maxsiz
     for state in (cache._state, peer._state):
         assert state.key_models == {}
         assert state.model_keys == {}
+
+
+def test_default_backend_uses_filling_instances_ttl(monkeypatch):
+    from nova.cache import queryset_cache
+
+    monkeypatch.setattr(queryset_cache, "_default_state", None)
+    monkeypatch.setattr(queryset_cache, "_default_cache", None)
+    short = QuerySetCache(ttl=1)
+    long = QuerySetCache(ttl=20)
+    default = queryset_cache.get_default_cache()
+    assert short._state is long._state is default._state
+    now = [100.0]
+    monkeypatch.setattr(default._state.backend, "_now", lambda: now[0])
+
+    query = QueryStub()
+    assert short.get_or_set(query) == [1]
+    assert long.get(query) == [1]
+    now[0] += 1
+    assert default.get(query) is None
+    assert long.get_or_set(query) == [1]
+    now[0] += 19
+    assert short.get(query) == [1]
+    now[0] += 1
+    assert short.get(query) is None
+
+    assert default.get_or_set(query) == [1]
+    now[0] += 299
+    assert short.get(query) == [1]
+    assert long.invalidate_model("tests.record") == 1
+    assert default.get(query) is None

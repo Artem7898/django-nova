@@ -11,6 +11,12 @@ Set `cache_enabled=True` in the model's `NovaConfig`. Nova's app configuration
 connects invalidation for enabled models at Django startup. The default
 `QuerySetCache` and `get_default_cache()` share the default process-local state.
 
+The instance filling a cache miss sets the lifetime of that entry with its
+`ttl` argument (default 300 seconds), even when sharing the default backend.
+This explicit TTL overrides the memory backend's own default. A hit by another
+instance keeps the original deadline. Use separate backends if readers need
+different freshness guarantees.
+
 For a custom backend, create a cache at application startup and connect
 invalidation to that same cache in every reader and writer process:
 

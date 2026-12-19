@@ -89,7 +89,6 @@ class _QuerySetCacheState:
     """
 
     backend: CacheBackend
-    ttl: int
     lock: RLock = field(default_factory=_rlock_factory)
     model_keys: dict[str, set[str]] = field(default_factory=_model_keys_factory)
     key_models: dict[str, set[str]] = field(default_factory=_key_models_factory)
@@ -154,15 +153,13 @@ class QuerySetCache[T: django_models.Model]:
         ttl: int = 300,
         _state: _QuerySetCacheState | None = None,
     ) -> None:
+        self._ttl = ttl
         if _state is not None:
             self._state = _state
         elif backend is None:
             self._state = _get_default_state()
         else:
-            self._state = _QuerySetCacheState(
-                backend=backend,
-                ttl=ttl,
-            )
+            self._state = _QuerySetCacheState(backend=backend)
 
     #
     # Internal helpers
@@ -313,7 +310,7 @@ class QuerySetCache[T: django_models.Model]:
                 )
                 return False
         try:
-            backend.set(snapshot.key, detached, ttl=self._state.ttl)
+            backend.set(snapshot.key, detached, ttl=self._ttl)
         except Exception:
             if not snapshot.generations:
                 raise
@@ -677,10 +674,7 @@ def _get_default_state() -> _QuerySetCacheState:
     global _default_state
 
     if _default_state is None:
-        _default_state = _QuerySetCacheState(
-            backend=MemoryCacheBackend(),
-            ttl=300,
-        )
+        _default_state = _QuerySetCacheState(backend=MemoryCacheBackend())
 
     return _default_state
 

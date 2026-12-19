@@ -53,6 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   URL and nested mapping. [D5]
 - Remove reverse-index entries on memory eviction and expiration while preserving failed-
   delete retries. [K4]
+- Apply each QuerySetCache instance’s TTL on fill, including when sharing the default memory
+  backend. [K5]
 
 ## [0.6.6] - 2026-12-08
 
