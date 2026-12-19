@@ -73,6 +73,16 @@ docker compose -p nova-orm-tests \
 
 ## Refresh status from the same snapshot
 
+The PostgreSQL job archives `coverage.xml` under the tested commit SHA with
+Redis and Memcached enabled. The SQLite documentation build leaves the
+checked-in report and badge unchanged. To check a snapshot, use the service
+artifact for the same revision and run both commands before regenerating files.
+
+```bash
+uv run --locked python scripts/generate_status.py --check &&
+uv run --locked python scripts/update_badge.py --check
+```
+
 After the coverage command succeeds, use that XML to update both generated files:
 
 ```bash

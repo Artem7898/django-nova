@@ -32,12 +32,6 @@ jobs:
       - name: Run tests with coverage
         run: uv run --locked pytest --cov=src/nova --cov-report=xml --cov-report=term
 
-      - name: Generate honest status
-        run: uv run --locked python scripts/generate_status.py --write
-
-      - name: Update README badge
-        run: uv run --locked python scripts/update_badge.py --write
-
       - name: Build MkDocs
         run: uv run --locked --with-requirements docs/requirements.txt mkdocs build --strict
 

@@ -7,8 +7,8 @@
 | Metric | Value |
 |---|---|
 | Python source files in src/nova | 83 |
-| XML overall line coverage | 90.4% |
-| XML covered / executable lines | 3551 / 3926 |
+| XML overall line coverage | 91.0% |
+| XML covered / executable lines | 3791 / 4168 |
 | Source files absent from XML | 0 |
 | Source files with measured 0% coverage | 2 |
 | XML class entries not matched to src/nova | 0 |
@@ -27,42 +27,42 @@ XML report, which may differ from the src/nova file table below.
 | `admin/types.py` | 9 | 9 | 100.0% | Measured |
 | `apps.py` | 16 | 16 | 100.0% | Measured |
 | `async_orm/__init__.py` | 8 | 11 | 72.7% | Measured |
-| `async_orm/manager.py` | 12 | 12 | 100.0% | Measured |
-| `async_orm/queryset.py` | 17 | 20 | 85.0% | Measured |
+| `async_orm/manager.py` | 13 | 13 | 100.0% | Measured |
+| `async_orm/queryset.py` | 10 | 10 | 100.0% | Measured |
 | `cache/__init__.py` | 14 | 14 | 100.0% | Measured |
 | `cache/backends/__init__.py` | 15 | 17 | 88.2% | Measured |
 | `cache/backends/asyncio_backend.py` | 56 | 56 | 100.0% | Measured |
 | `cache/backends/django_cache.py` | 59 | 61 | 96.7% | Measured |
-| `cache/backends/memcached.py` | 192 | 194 | 99.0% | Measured |
-| `cache/backends/memory.py` | 97 | 100 | 97.0% | Measured |
+| `cache/backends/memcached.py` | 213 | 216 | 98.6% | Measured |
+| `cache/backends/memory.py` | 111 | 113 | 98.2% | Measured |
 | `cache/backends/null.py` | 55 | 56 | 98.2% | Measured |
 | `cache/backends/pool.py` | 17 | 19 | 89.5% | Measured |
 | `cache/backends/protocol.py` | 40 | 40 | 100.0% | Measured |
 | `cache/backends/redis.py` | 218 | 229 | 95.2% | Measured |
 | `cache/backends/redis_backend.py` | 146 | 159 | 91.8% | Measured |
-| `cache/backends/serializers.py` | 17 | 17 | 100.0% | Measured |
-| `cache/dependencies.py` | 110 | 127 | 86.6% | Measured |
+| `cache/backends/serializers.py` | 49 | 49 | 100.0% | Measured |
+| `cache/dependencies.py` | 114 | 131 | 87.0% | Measured |
 | `cache/generation.py` | 31 | 31 | 100.0% | Measured |
 | `cache/generation_transport.py` | 55 | 56 | 98.2% | Measured |
-| `cache/invalidation.py` | 53 | 55 | 96.4% | Measured |
-| `cache/queryset_cache.py` | 370 | 387 | 95.6% | Measured |
+| `cache/invalidation.py` | 58 | 60 | 96.7% | Measured |
+| `cache/queryset_cache.py` | 378 | 395 | 95.7% | Measured |
 | `cache/read_contract.py` | 6 | 6 | 100.0% | Measured |
 | `cache/result_snapshot.py` | 45 | 48 | 93.8% | Measured |
 | `cache/write_contract.py` | 6 | 6 | 100.0% | Measured |
-| `conf.py` | 44 | 45 | 97.8% | Measured |
+| `conf.py` | 46 | 47 | 97.9% | Measured |
 | `core/__init__.py` | 20 | 38 | 52.6% | Measured |
 | `core/checks.py` | 31 | 31 | 100.0% | Measured |
-| `core/config.py` | 18 | 18 | 100.0% | Measured |
+| `core/config.py` | 25 | 26 | 96.2% | Measured |
 | `core/context.py` | 44 | 44 | 100.0% | Measured |
 | `core/exceptions.py` | 33 | 39 | 84.6% | Measured |
 | `core/observability.py` | 14 | 20 | 70.0% | Measured |
-| `core/tracing.py` | 84 | 89 | 94.4% | Measured |
+| `core/tracing.py` | 86 | 91 | 94.5% | Measured |
 | `db/__init__.py` | 4 | 23 | 17.4% | Measured |
-| `db/router.py` | 59 | 59 | 100.0% | Measured |
-| `db/splitter.py` | 18 | 18 | 100.0% | Measured |
-| `db/zero_downtime.py` | 28 | 28 | 100.0% | Measured |
+| `db/router.py` | 80 | 80 | 100.0% | Measured |
+| `db/splitter.py` | 23 | 23 | 100.0% | Measured |
+| `db/zero_downtime.py` | 40 | 41 | 97.6% | Measured |
 | `ecosystem/__init__.py` | 18 | 20 | 90.0% | Measured |
-| `ecosystem/drf.py` | 108 | 114 | 94.7% | Measured |
+| `ecosystem/drf.py` | 104 | 110 | 94.5% | Measured |
 | `ecosystem/fastapi.py` | 38 | 49 | 77.6% | Measured |
 | `ecosystem/graphql.py` | 52 | 77 | 67.5% | Measured |
 | `metrics/__init__.py` | 4 | 14 | 28.6% | Measured |
@@ -71,7 +71,7 @@ XML report, which may differ from the src/nova file table below.
 | `metrics/registry.py` | 29 | 29 | 100.0% | Measured |
 | `metrics/timers.py` | 16 | 16 | 100.0% | Measured |
 | `query/__init__.py` | 4 | 17 | 23.5% | Measured |
-| `query/planner.py` | 84 | 87 | 96.6% | Measured |
+| `query/planner.py` | 92 | 96 | 95.8% | Measured |
 | `query/relations.py` | 50 | 50 | 100.0% | Measured |
 | `redis/__init__.py` | 4 | 38 | 10.5% | Measured |
 | `redis/client.py` | 77 | 83 | 92.8% | Measured |
@@ -81,7 +81,7 @@ XML report, which may differ from the src/nova file table below.
 | `redis/rate_limiter.py` | 30 | 30 | 100.0% | Measured |
 | `tasks/__init__.py` | 9 | 17 | 52.9% | Measured |
 | `tasks/backends/__init__.py` | 20 | 20 | 100.0% | Measured |
-| `tasks/backends/asyncio_backend.py` | 110 | 110 | 100.0% | Measured |
+| `tasks/backends/asyncio_backend.py` | 176 | 176 | 100.0% | Measured |
 | `tasks/backends/celery_backend.py` | 6 | 6 | 100.0% | Measured |
 | `tasks/backends/protocol.py` | 12 | 17 | 70.6% | Measured |
 | `tasks/backends/redis_backend.py` | 6 | 6 | 100.0% | Measured |
@@ -91,17 +91,17 @@ XML report, which may differ from the src/nova file table below.
 | `tasks/models.py` | 12 | 12 | 100.0% | Measured |
 | `typing/__init__.py` | 14 | 20 | 70.0% | Measured |
 | `typing/django.py` | 58 | 59 | 98.3% | Measured |
-| `typing/fields.py` | 38 | 38 | 100.0% | Measured |
+| `typing/fields.py` | 43 | 43 | 100.0% | Measured |
 | `typing/managers.py` | 10 | 10 | 100.0% | Measured |
-| `typing/models.py` | 64 | 67 | 95.5% | Measured |
-| `typing/querysets.py` | 31 | 31 | 100.0% | Measured |
+| `typing/models.py` | 82 | 86 | 95.3% | Measured |
+| `typing/querysets.py` | 29 | 29 | 100.0% | Measured |
 | `validation/__init__.py` | 4 | 8 | 50.0% | Measured |
 | `validation/field_compiler.py` | 44 | 44 | 100.0% | Measured |
 | `validation/field_contract.py` | 0 | 20 | 0.0% | Measured |
 | `validation/lifecycle.py` | 14 | 14 | 100.0% | Measured |
-| `validation/pydantic_bridge.py` | 69 | 74 | 93.2% | Measured |
+| `validation/pydantic_bridge.py` | 75 | 80 | 93.8% | Measured |
 | `validation/schema_registry.py` | 21 | 21 | 100.0% | Measured |
-| `validation/serialization.py` | 45 | 47 | 95.7% | Measured |
+| `validation/serialization.py` | 61 | 64 | 95.3% | Measured |
 | `validation/unified.py` | 52 | 53 | 98.1% | Measured |
 
 ## Interpretation

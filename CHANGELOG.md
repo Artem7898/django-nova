@@ -79,6 +79,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   integration tests. [P3]
 - Use locked tools in local hooks and stop tracking four generated diagnostics at the
   repository root. [C8]
+- Refresh the service coverage snapshot, archive the XML by commit and stop overwriting
+  coverage files in the SQLite documentation build. [C7]
 
 ## [0.6.6] - 2026-12-08
 

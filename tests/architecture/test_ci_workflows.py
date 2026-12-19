@@ -108,3 +108,20 @@ def test_release_requires_tests_on_the_release_commit_and_verified_artifacts():
     assert publish["needs"] == "release-build"
     assert publish["permissions"] == {"id-token": "write"}
     assert publish["steps"][0]["with"]["name"] == upload["with"]["name"]
+
+
+def test_coverage_snapshot_comes_from_the_service_run():
+    docs = commands(workflow("docs")["jobs"]["build"])
+    assert "generate_status.py --write" not in docs
+    assert "update_badge.py --write" not in docs
+    service = workflow("tests")["jobs"]["postgres"]
+    run = next(step["run"] for step in service["steps"] if "pytest -q" in step.get("run", ""))
+    assert "--ds=tests.example_project.settings_postgres" in run
+    assert "--cov=src/nova" in run and "--cov-branch" in run
+    assert "--cov-report=xml:coverage.xml" in run
+    upload = next(
+        step for step in service["steps"] if "actions/upload-artifact@" in step.get("uses", "")
+    )
+    assert "github.sha" in upload["with"]["name"]
+    assert "coverage.xml" in upload["with"]["path"].splitlines()
+    assert upload["with"]["if-no-files-found"] == "error"
