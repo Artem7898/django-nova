@@ -38,11 +38,11 @@ class AsyncioBackend:
         if max_concurrent <= 0:
             raise ValueError("max_concurrent must be greater than 0")
 
-        self._queue = asyncio.Queue()
-        self._results = {}
+        self._queue: asyncio.Queue[_TaskPayload] = asyncio.Queue()
+        self._results: dict[str, TaskResult] = {}
         self._max_concurrent = max_concurrent
-        self._workers = []
-        self._started = False
+        self._workers: list[asyncio.Task[None]] = []
+        self._stopping: asyncio.Task[None] | None = None
 
     async def _worker(self) -> None:
         while True:
@@ -111,26 +111,37 @@ class AsyncioBackend:
 
                     self._queue.task_done()
 
-    async def start(self) -> None:
-        if self._started:
-            return
+    def _check_not_stopping(self) -> None:
+        if self._stopping is not None:
+            raise RuntimeError("AsyncioBackend is stopping")
 
-        self._workers = [asyncio.create_task(self._worker()) for _ in range(self._max_concurrent)]
-        self._started = True
+    async def start(self) -> None:
+        self._check_not_stopping()
+        if not self._workers:
+            self._workers = [
+                asyncio.create_task(self._worker()) for _ in range(self._max_concurrent)
+            ]
 
     async def stop(self) -> None:
         if not self._workers:
             return
 
+        # Concurrent callers share the drain. Cancelling one waiter must
+        # neither abandon accepted work nor reopen admission mid-shutdown.
+        if self._stopping is None:
+            self._stopping = asyncio.create_task(self._drain())
+        await asyncio.shield(self._stopping)
+
+    async def _drain(self) -> None:
         await self._queue.join()
-
-        workers = self._workers
-        self._workers = []
-
-        for worker in workers:
+        for worker in self._workers:
             worker.cancel()
+        await asyncio.gather(*self._workers, return_exceptions=True)
 
-        await asyncio.gather(*workers, return_exceptions=True)
+        self._workers.clear()
+        # Queue waiters bind to an event loop. A later start may use another.
+        self._queue = asyncio.Queue()
+        self._stopping = None
 
     def submit(
         self,
@@ -141,6 +152,7 @@ class AsyncioBackend:
         retry_delay: float = 1.0,
         **kwargs: Any,
     ) -> str:
+        self._check_not_stopping()
         task_id = uuid.uuid4().hex
 
         task_name = getattr(func, "__name__", "unknown")

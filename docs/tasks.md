@@ -38,6 +38,11 @@ function's business result. The decorator uses `get_engine()`, so starting an
 unrelated `NovaTaskEngine()` instance does not start the decorator's engine.
 `engine.get_status(task_id)` exposes the current result/status when available.
 
+The default backend accepts work before startup. While `stop()` drains accepted
+work, `submit()` and `start()` raise `RuntimeError`. Concurrent calls to `stop()`
+share the drain. Once it finishes, you can start the same backend again, even in
+a new event loop. Completed results remain available across restarts.
+
 The event in this example is process-local synchronization. It is not a durable
 completion protocol. The default backend does not provide persistence across
 process restarts; shutdown, retries, and failure handling must match your

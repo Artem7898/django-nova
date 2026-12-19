@@ -742,3 +742,52 @@ def test_asyncio_backend_worker_cancellation_is_clean() -> None:
         assert worker.cancelled()
 
     asyncio.run(scenario())
+
+
+def test_backend_restarts_in_new_event_loop_and_retains_results() -> None:
+    backend = AsyncioBackend(max_concurrent=1)
+
+    async def echo(value: int) -> int:
+        return value
+
+    async def run(value: int) -> str:
+        await backend.start()
+        task_id = backend.submit(echo, value)
+        await asyncio.wait_for(backend.stop(), timeout=2)
+        assert backend.get_result(task_id) == value
+        return task_id
+
+    first = asyncio.run(run(1))
+    asyncio.run(run(2))
+    assert backend.get_result(first) == 1
+
+
+async def test_shutdown_rejects_new_work_until_drained() -> None:
+    backend = AsyncioBackend(max_concurrent=1)
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def blocked() -> str:
+        entered.set()
+        await release.wait()
+        return "finished"
+
+    await backend.start()
+    first = backend.submit(blocked)
+    await asyncio.wait_for(entered.wait(), timeout=2)
+    stopping = asyncio.create_task(backend.stop())
+    await asyncio.sleep(0)
+    try:
+        with pytest.raises(RuntimeError, match="stopping"):
+            backend.submit(blocked)
+        with pytest.raises(RuntimeError, match="stopping"):
+            await backend.start()
+    finally:
+        release.set()
+        await asyncio.wait_for(asyncio.gather(stopping, backend.stop()), timeout=2)
+    assert backend.get_result(first) == "finished"
+
+    second = backend.submit(blocked)
+    await backend.start()
+    await asyncio.wait_for(backend.stop(), timeout=2)
+    assert backend.get_result(second) == "finished"
