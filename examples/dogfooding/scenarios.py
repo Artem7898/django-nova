@@ -101,8 +101,12 @@ async def tasks_demo() -> None:
         require(not completed.is_set(), "Submission waited for business completion")
         release.set()
         await asyncio.wait_for(completed.wait(), timeout=5)
-        status = engine.get_status(task_id)
-        require(status is not None and status.result == "business-result", "Task result missing")
-        print("OK awaited engine lifecycle; decorated call returns a task ID")
     finally:
-        await engine.stop()
+        # The handler signals completion just before returning. Drain the worker
+        # before reading the result it publishes after awaiting the handler.
+        release.set()
+        await asyncio.wait_for(engine.stop(), timeout=5)
+    status = engine.get_status(task_id)
+    require(status is not None and status.status == "SUCCESS", "Task did not succeed")
+    require(status.result == "business-result", "Task result missing")
+    print("OK awaited engine lifecycle; decorated call returns a task ID")

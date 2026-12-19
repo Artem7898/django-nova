@@ -49,67 +49,77 @@ class AsyncioBackend:
             payload: _TaskPayload = await self._queue.get()
             result = self._results[payload.task_id]
 
-            if payload.attempts == 0 and payload.delay > 0:
-                await asyncio.sleep(payload.delay)
+            try:
+                await self._execute(payload, result)
+            except asyncio.CancelledError:
+                if result.status == "RUNNING":
+                    result.attempts = payload.attempts + 1
+                result.status = "CANCELLED"
+                # User code runs as a child task. Its own cancellation is
+                # terminal for this job only. Honour cancellation of the worker.
+                worker = asyncio.current_task()
+                if worker is not None and worker.cancelling():
+                    raise
+            finally:
+                if result.status != "RETRYING":
+                    result.finished_at = datetime.now(UTC)
+                self._queue.task_done()
 
-            result.status = "RUNNING"
-            if result.started_at is None:
-                result.started_at = datetime.now(UTC)
+    async def _execute(self, payload: _TaskPayload, result: TaskResult) -> None:
+        if payload.attempts == 0 and payload.delay > 0:
+            await asyncio.sleep(payload.delay)
 
-            task_name = getattr(payload.func, "__name__", "unknown")
+        result.status = "RUNNING"
+        if result.started_at is None:
+            result.started_at = datetime.now(UTC)
 
-            with nova_span(
-                "nova.task.execute", task_id=payload.task_id, task_name=task_name
-            ) as span:
-                start_exec = time.perf_counter()
-                try:
-                    res = await payload.func(*payload.args, **payload.kwargs)
-                    result.status = "SUCCESS"
-                    result.result = res
+        task_name = getattr(payload.func, "__name__", "unknown")
+
+        with nova_span("nova.task.execute", task_id=payload.task_id, task_name=task_name) as span:
+            start_exec = time.perf_counter()
+            try:
+                res = await asyncio.create_task(payload.func(*payload.args, **payload.kwargs))
+                result.status = "SUCCESS"
+                result.result = res
+                result.attempts = payload.attempts + 1
+                if span:
+                    span.set_attribute("task.status", "SUCCESS")
+            except Exception as e:
+                if payload.attempts < payload.max_retries:
+                    payload.attempts += 1
+                    result.attempts = payload.attempts
+                    result.status = "RETRYING"
+                    result.error = f"Attempt {payload.attempts} failed: {e!s}"
+
+                    if span:
+                        span.set_attribute("task.status", "RETRYING")
+                        span.set_attribute("task.attempt", payload.attempts)
+
+                    logger.warning(
+                        "Task %s failed, retrying %d/%d",
+                        payload.task_id,
+                        payload.attempts,
+                        payload.max_retries,
+                    )
+
+                    await asyncio.sleep(payload.retry_delay)
+                    self._queue.put_nowait(payload)
+                else:
+                    result.status = "FAILED"
+                    result.error = str(e)
                     result.attempts = payload.attempts + 1
                     if span:
-                        span.set_attribute("task.status", "SUCCESS")
-                except Exception as e:
-                    if payload.attempts < payload.max_retries:
-                        payload.attempts += 1
-                        result.attempts = payload.attempts
-                        result.status = "RETRYING"
-                        result.error = f"Attempt {payload.attempts} failed: {e!s}"
-
-                        if span:
-                            span.set_attribute("task.status", "RETRYING")
-                            span.set_attribute("task.attempt", payload.attempts)
-
-                        logger.warning(
-                            "Task %s failed, retrying %d/%d",
-                            payload.task_id,
-                            payload.attempts,
-                            payload.max_retries,
-                        )
-
-                        await asyncio.sleep(payload.retry_delay)
-                        self._queue.put_nowait(payload)
-                    else:
-                        result.status = "FAILED"
-                        result.error = str(e)
-                        result.attempts = payload.attempts + 1
-                        if span:
-                            span.set_attribute("task.status", "FAILED")
-                            span.set_attribute("task.attempts", payload.attempts + 1)
-                        logger.exception(
-                            "Task %s failed permanently after %d attempts",
-                            payload.task_id,
-                            payload.max_retries + 1,
-                        )
-                finally:
-                    exec_time = (time.perf_counter() - start_exec) * 1000
-                    if span:
-                        span.set_attribute("task.execution_time_ms", exec_time)
-
-                    if result.status not in ("RETRYING",):
-                        result.finished_at = datetime.now(UTC)
-
-                    self._queue.task_done()
+                        span.set_attribute("task.status", "FAILED")
+                        span.set_attribute("task.attempts", payload.attempts + 1)
+                    logger.exception(
+                        "Task %s failed permanently after %d attempts",
+                        payload.task_id,
+                        payload.max_retries + 1,
+                    )
+            finally:
+                exec_time = (time.perf_counter() - start_exec) * 1000
+                if span:
+                    span.set_attribute("task.execution_time_ms", exec_time)
 
     def _check_not_stopping(self) -> None:
         if self._stopping is not None:
@@ -118,9 +128,23 @@ class AsyncioBackend:
     async def start(self) -> None:
         self._check_not_stopping()
         if not self._workers:
-            self._workers = [
-                asyncio.create_task(self._worker()) for _ in range(self._max_concurrent)
-            ]
+            self._workers = [self._new_worker() for _ in range(self._max_concurrent)]
+
+    def _new_worker(self) -> asyncio.Task[None]:
+        worker = asyncio.create_task(self._worker())
+        worker.add_done_callback(self._worker_done)
+        return worker
+
+    def _worker_done(self, worker: asyncio.Task[None]) -> None:
+        # An externally cancelled worker must not strand already queued work.
+        # Normal shutdown only cancels workers once the queue has drained.
+        if worker.cancelled() and not self._queue.empty():
+            self._replace_cancelled_workers()
+
+    def _replace_cancelled_workers(self) -> None:
+        for index, worker in enumerate(self._workers):
+            if worker.cancelled():
+                self._workers[index] = self._new_worker()
 
     async def stop(self) -> None:
         if not self._workers:
@@ -171,6 +195,7 @@ class AsyncioBackend:
             )
 
             self._queue.put_nowait(payload)
+            self._replace_cancelled_workers()
             if span:
                 span.set_attribute("task.id", task_id)
                 if delay > 0:

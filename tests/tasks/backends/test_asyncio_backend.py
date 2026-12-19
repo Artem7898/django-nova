@@ -791,3 +791,54 @@ async def test_shutdown_rejects_new_work_until_drained() -> None:
     await backend.start()
     await asyncio.wait_for(backend.stop(), timeout=2)
     assert backend.get_result(second) == "finished"
+
+
+async def test_handler_cancellation_is_terminal_and_keeps_worker_available() -> None:
+    backend = AsyncioBackend(max_concurrent=1)
+
+    async def cancel_self() -> None:
+        current = asyncio.current_task()
+        assert current is not None
+        current.cancel()
+        await asyncio.sleep(0)
+
+    async def next_job() -> str:
+        return "done"
+
+    await backend.start()
+    worker = backend._workers[0]
+    job = backend.submit(cancel_self, max_retries=1)
+    await asyncio.wait_for(backend._queue.join(), timeout=2)
+    result = backend.get_status(job)
+    assert result is not None
+    assert result.status == "CANCELLED"
+    assert result.attempts == 1
+    assert result.finished_at is not None
+    assert not worker.done()
+    other = backend.submit(next_job)
+    await asyncio.wait_for(backend.stop(), timeout=2)
+    assert backend.get_result(other) == "done"
+
+
+async def test_worker_cancelled_during_delay_balances_drain_and_preserves_queue() -> None:
+    backend = AsyncioBackend(max_concurrent=1)
+
+    async def echo(value: int) -> int:
+        return value
+
+    delayed = backend.submit(echo, 1, delay=60)
+    next_job = backend.submit(echo, 2)
+    await backend.start()
+    worker = backend._workers[0]
+    await TaskBackendContract._wait_until(lambda: backend._queue.qsize() == 1)
+    worker.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await worker
+    result = backend.get_status(delayed)
+    assert result is not None
+    assert result.status == "CANCELLED"
+    assert result.attempts == 0
+    assert result.started_at is None
+    assert result.finished_at is not None
+    await asyncio.wait_for(backend.stop(), timeout=2)
+    assert backend.get_result(next_job) == 2

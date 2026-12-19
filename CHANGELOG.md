@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Invalidate concrete parent caches after child saves commit, including partial writes. [K3]
 - Restart the in-process task backend after shutdown, preserving results and rejecting new
   work while accepted tasks drain. [T1]
+- Mark cancelled tasks as CANCELLED, account for interrupted delays and let workers continue
+  serving the queue. [T2]
 
 ## [0.6.6] - 2026-12-08
 

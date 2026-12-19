@@ -43,6 +43,13 @@ work, `submit()` and `start()` raise `RuntimeError`. Concurrent calls to `stop()
 share the drain. Once it finishes, you can start the same backend again, even in
 a new event loop. Completed results remain available across restarts.
 
+A handler that raises `asyncio.CancelledError` or cancels its own task ends with
+status `CANCELLED` and a completion timestamp. Cancellation does not trigger a
+retry or stop the worker. Cancellation during the initial delay counts as zero
+attempts. To bound how long shutdown blocks your caller, use
+`await asyncio.wait_for(engine.stop(), timeout=5)`. A timeout leaves the backend
+draining accepted work. You can await `stop()` again to observe completion.
+
 The event in this example is process-local synchronization. It is not a durable
 completion protocol. The default backend does not provide persistence across
 process restarts; shutdown, retries, and failure handling must match your
