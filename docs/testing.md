@@ -111,11 +111,12 @@ uv run --locked --with-requirements docs/requirements.txt mkdocs serve
 See [MkDocs configuration](https://www.mkdocs.org/user-guide/configuration/) and
 [uv script dependencies](https://docs.astral.sh/uv/guides/scripts/) for these options.
 
-The documentation workflow builds on pull requests and publishes after a push
-to `main`. On GitHub, open **Actions → Docs & Status → the run → build** and
-expand **Build MkDocs** and **Deploy to GitHub Pages**. A skipped deploy on a pull
-request is expected. Confirm the published URL under **Settings → Pages** after
-merging; a successful site build alone does not prove a successful publication.
+The documentation workflow builds and uploads the site with read-only repository
+access. Only a push to `main` runs the separate **deploy** job with write access.
+It downloads the same run's `docs-site` artifact and publishes it without rebuilding.
+In **Actions → Docs & Status**, inspect **build** for MkDocs errors and **deploy**
+for publication errors. A skipped deployment on a pull request is expected.
+Confirm the published URL under **Settings → Pages** after merging.
 
 ## Benchmarks and scripts
 

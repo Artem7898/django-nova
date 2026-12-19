@@ -64,6 +64,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Check every Nova module with Pyright, including TypedField and the asyncio worker. [C1]
 - Check Python 3.13, lower bounds and formatting in CI and fail the full service run on
   skipped tests. [C2]
+- Publish the checked documentation artifact in a separate job with write access only on
+  pushes to main. [C3]
 
 ## [0.6.6] - 2026-12-08
 
