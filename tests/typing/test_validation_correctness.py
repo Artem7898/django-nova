@@ -21,8 +21,9 @@ from decimal import Decimal
 from unittest.mock import patch
 
 import pytest
+from django.core.exceptions import SynchronousOnlyOperation
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import models
+from django.db import OperationalError, models
 from pydantic import BaseModel, model_validator
 
 from nova import NovaConfig, NovaModel
@@ -381,6 +382,17 @@ class TestValidationOrdering:
                 obj.save()
 
             validate.assert_called_once()
+
+    @pytest.mark.parametrize("error", [OperationalError("read"), SynchronousOnlyOperation("async")])
+    def test_bridge_preserves_read_errors(self, error: Exception) -> None:
+        obj = UniqueModel(code="SAFE-CODE")
+        with (
+            patch("nova.validation.pydantic_bridge.model_to_dict", side_effect=error),
+            pytest.raises(type(error)) as raised,
+        ):
+            obj.save()
+        assert raised.value is error
+        assert not UniqueModel.objects.exists()
 
     def test_infrastructure_error_is_not_masked(self) -> None:
         """

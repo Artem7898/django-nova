@@ -196,7 +196,7 @@ def pydantic_to_model(
                 model_cls=model_cls,
             ),
         )
-    except Exception as exc:
+    except (TypeError, ValueError) as exc:
         raise NovaValidationError(
             f"Failed to convert Pydantic schema to {model_cls.__name__}: {exc}"
         ) from exc
@@ -250,7 +250,7 @@ def model_to_pydantic(
         )
 
         return schema_cls.model_validate(data)
-    except Exception as exc:
+    except (TypeError, ValueError) as exc:
         raise NovaValidationError(
             f"Failed to convert {type(instance).__name__} to {schema_cls.__name__}: {exc}"
         ) from exc

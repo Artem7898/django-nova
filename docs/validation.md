@@ -12,7 +12,9 @@ implementation. The stages run in this order:
 
 An earlier failure stops later stages. Nova reports validation failures as
 `NovaValidationError`; database errors remain a separate persistence concern.
-Pre-save checks cannot replace database constraints under concurrent writes.
+Database read failures and Django's `SynchronousOnlyOperation` during schema
+conversion propagate unchanged. Pre-save checks cannot replace database
+constraints under concurrent writes.
 
 ## Strictness and conversion
 
