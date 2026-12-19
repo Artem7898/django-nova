@@ -466,4 +466,4 @@ Developed and maintained by **Artem Alimpiev**.
 
 ## License
 
-MIT, as declared in the [package metadata](pyproject.toml).
+[MIT](LICENSE), as declared in the [package metadata](pyproject.toml).
