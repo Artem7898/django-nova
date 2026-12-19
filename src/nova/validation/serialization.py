@@ -87,6 +87,22 @@ def _model_to_dict(
     return result
 
 
+def schema_input(
+    schema: type[BaseModel],
+    values: dict[str, Any],
+) -> dict[str, Any]:
+    """Project Django attributes to Pydantic input names, independently of output rules."""
+    payload: dict[str, Any] = {}
+    for name, value in values.items():
+        field = schema.model_fields.get(name)
+        alias = field.validation_alias if field is not None else None
+        if isinstance(alias, str) and schema.model_config.get("validate_by_alias", True):
+            payload[alias] = value
+        else:
+            payload[name] = value
+    return payload
+
+
 def schema_to_model(
     schema: BaseModel,
     *,

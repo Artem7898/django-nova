@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from decimal import Decimal
 from typing import Literal, Self
+from uuid import uuid4
 
 import pytest
 
@@ -69,6 +70,23 @@ class DrfInvoice(NovaModel):
     def clean(self):
         if self.title == "blocked by Django":
             raise DjangoValidationError({"title": "Django clean rejected this title"})
+
+
+class ProjectedInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    code: str = Field(exclude=True)
+    amount: int
+
+
+class DrfProjectedRecord(NovaModel):
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    code = models.CharField(max_length=30)
+    amount = models.IntegerField()
+    _nova_config = NovaConfig(pydantic_schema=ProjectedInput)
+
+    class Meta:
+        app_label = "tests"
 
 
 class OwnerSchema(BaseModel):
@@ -184,6 +202,42 @@ def test_create_validates_without_writes_then_persists(serializer_cls, payload):
     assert serializer.data["id"] == result.pk
     assert serializer.data["amount"] == "12.50"
     assert DrfInvoice.objects.count() == 1
+
+
+def test_uuid_default_is_retained_only_for_persistence():
+    serializer = to_drf_serializer(DrfProjectedRecord)(data={"code": "server", "amount": 1})
+    assert serializer.is_valid(), serializer.errors
+    generated = serializer.validated_data["id"]
+    assert generated is not None
+    assert serializer.save().pk == generated
+
+
+def test_patch_uses_required_input_excluded_from_schema_dump():
+    row = DrfProjectedRecord.objects.create(code="old", amount=1)
+    assert row.to_pydantic().model_dump() == {"amount": 1}
+    serializer = to_drf_serializer(DrfProjectedRecord)(row, data={"amount": 2}, partial=True)
+    assert serializer.is_valid(), serializer.errors
+    assert serializer.validated_data == {"amount": 2}
+    serializer.save()
+    row.refresh_from_db()
+    assert (row.code, row.amount) == ("old", 2)
+
+
+def test_validation_alias_does_not_rename_drf_or_django_fields(monkeypatch):
+    class AliasedInput(ProjectedInput):
+        code: str = Field(alias="reference", exclude=True)
+
+    monkeypatch.setattr(DrfProjectedRecord._nova_config, "pydantic_schema", AliasedInput)
+    serializer_cls = to_drf_serializer(DrfProjectedRecord)
+    create = serializer_cls(data={"code": "old", "amount": 1})
+    assert create.is_valid(), create.errors
+    row = create.save()
+    patch = serializer_cls(row, data={"amount": 2}, partial=True)
+    assert patch.is_valid(), patch.errors
+    patch.save()
+    row.refresh_from_db()
+    assert row.to_pydantic().code == "old"
+    assert row.amount == 2
 
 
 def test_create_applies_django_defaults_before_pydantic_validation(serializer_cls):

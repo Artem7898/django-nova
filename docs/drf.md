@@ -113,10 +113,16 @@ model, preserve its presence information with `model_dump(exclude_unset=True)`
 before handing it to a partial serializer; already materialized defaults in a
 plain dictionary cannot be distinguished from explicitly supplied values.
 
-A partial update can repair an invalid existing value: if the current model
-cannot be converted to a valid Pydantic instance, Nova reconstructs its canonical
-dictionary, overlays the supplied attributes, and validates the merged state.
-It does not suppress validation of invalid values left unrepaired.
+A partial update can repair an invalid stored value. Nova overlays incoming
+attributes on the current Django values and validates the merged state. Required
+inputs remain available even when excluded from Pydantic output with
+`Field(exclude=True)`. String validation aliases apply to Pydantic input while
+DRF and Django use the field name. Excluding a field from Pydantic output does
+not make it private in DRF. Configure transport permissions separately.
+
+A server-generated UUID primary key omitted from the schema stays in
+`validated_data` for persistence and is excluded from Pydantic input, including
+when the schema sets `extra="forbid"`.
 
 Creation defaults are taken from Django persistence fields. Pydantic-only
 defaults are not automatically turned into saved model attributes. Server-side

@@ -30,6 +30,7 @@ from nova.validation.field_compiler import compile_field
 from nova.validation.schema_registry import SchemaRegistry
 from nova.validation.serialization import (
     model_to_dict,
+    schema_input,
     schema_to_model,
 )
 
@@ -249,7 +250,7 @@ def model_to_pydantic(
             schema_cls=schema_cls,
         )
 
-        return schema_cls.model_validate(data)
+        return schema_cls.model_validate(schema_input(schema_cls, data))
     except (TypeError, ValueError) as exc:
         raise NovaValidationError(
             f"Failed to convert {type(instance).__name__} to {schema_cls.__name__}: {exc}"

@@ -36,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Accept explicit historical model names and a positive batch size in chunked_migration(),
   serialize the callback, and use the schema editor database for reads and transactions. [D6]
 - Propagate database and async access failures through the Pydantic bridge. [V3]
+- Keep generated UUID defaults for persistence, preserve excluded inputs during PATCH and
+  respect string validation aliases. [V4]
 
 ## [0.6.6] - 2026-12-08
 
