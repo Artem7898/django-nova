@@ -59,6 +59,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   primary when replication lag is unknown. [D4]
 - Populate PostgreSQL connection parameters and flat NOVA_* keys while retaining the legacy
   URL and nested mapping. [D5]
+- Read the cache backend and TTL from the legacy `NOVA` mapping when their respective
+  flat settings are absent. [D5]
+  Если соответствующий ключ `NOVA_*` не задан, тип кэша и TTL берутся из
+  [словаря NOVA](docs/installation.md#environment-settings-helper).
 - Remove reverse-index entries on memory eviction and expiration while preserving failed-
   delete retries. [K4]
 - Apply each QuerySetCache instance’s TTL on fill, including when sharing the default memory
