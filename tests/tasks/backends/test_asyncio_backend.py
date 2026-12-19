@@ -579,12 +579,22 @@ def test_asyncio_backend_stop_waits_for_queued_work() -> None:
     asyncio.run(scenario())
 
 
-def test_asyncio_backend_retry_does_not_reapply_initial_delay() -> None:
+def test_asyncio_backend_retry_does_not_reapply_initial_delay(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Initial delay applies once; retries use retry_delay independently."""
     backend = AsyncioBackend(max_concurrent=1)
 
     attempts = 0
+    waits: list[float] = []
     timestamps: list[float] = []
+    sleep = asyncio.sleep
+
+    async def record_wait(seconds: float) -> None:
+        await sleep(seconds)
+        waits.append(seconds)
+
+    monkeypatch.setattr(asyncio, "sleep", record_wait)
 
     initial_delay = 0.08
     retry_delay = 0.02
@@ -602,7 +612,6 @@ def test_asyncio_backend_retry_does_not_reapply_initial_delay() -> None:
 
     async def scenario() -> None:
         submitted_at = time.monotonic()
-
         task_id = backend.submit(
             cast(TaskFunc, task),
             delay=initial_delay,
@@ -613,7 +622,7 @@ def test_asyncio_backend_retry_does_not_reapply_initial_delay() -> None:
         await backend.start()
 
         try:
-            await backend._queue.join()
+            await asyncio.wait_for(backend._queue.join(), timeout=2)
 
             result = backend.get_status(task_id)
 
@@ -622,19 +631,10 @@ def test_asyncio_backend_retry_does_not_reapply_initial_delay() -> None:
             assert result.result == "recovered"
             assert result.attempts == 2
             assert attempts == 2
+            assert waits == [initial_delay, retry_delay]
             assert len(timestamps) == 2
-
-            first_start = timestamps[0]
-            second_start = timestamps[1]
-
-            # Initial delay applies to the first execution.
-            assert first_start - submitted_at >= initial_delay * 0.8
-
-            # Retry uses retry_delay instead of initial_delay.
-            retry_elapsed = second_start - first_start
-
-            assert retry_elapsed >= retry_delay * 0.8
-            assert retry_elapsed < initial_delay * 1.8
+            assert timestamps[0] - submitted_at >= initial_delay * 0.8
+            assert timestamps[1] - timestamps[0] >= retry_delay * 0.8
         finally:
             await backend.stop()
 
@@ -742,3 +742,238 @@ def test_asyncio_backend_worker_cancellation_is_clean() -> None:
         assert worker.cancelled()
 
     asyncio.run(scenario())
+
+
+def test_backend_restarts_in_new_event_loop_and_retains_results() -> None:
+    backend = AsyncioBackend(max_concurrent=1)
+
+    async def echo(value: int) -> int:
+        return value
+
+    async def run(value: int) -> str:
+        await backend.start()
+        task_id = backend.submit(echo, value)
+        await asyncio.wait_for(backend.stop(), timeout=2)
+        assert backend.get_result(task_id) == value
+        return task_id
+
+    first = asyncio.run(run(1))
+    asyncio.run(run(2))
+    assert backend.get_result(first) == 1
+
+
+async def test_shutdown_rejects_new_work_until_drained() -> None:
+    backend = AsyncioBackend(max_concurrent=1)
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def blocked() -> str:
+        entered.set()
+        await release.wait()
+        return "finished"
+
+    await backend.start()
+    first = backend.submit(blocked)
+    await asyncio.wait_for(entered.wait(), timeout=2)
+    stopping = asyncio.create_task(backend.stop())
+    await asyncio.sleep(0)
+    try:
+        with pytest.raises(RuntimeError, match="stopping"):
+            backend.submit(blocked)
+        with pytest.raises(RuntimeError, match="stopping"):
+            await backend.start()
+    finally:
+        release.set()
+        await asyncio.wait_for(asyncio.gather(stopping, backend.stop()), timeout=2)
+    assert backend.get_result(first) == "finished"
+
+    second = backend.submit(blocked)
+    await backend.start()
+    await asyncio.wait_for(backend.stop(), timeout=2)
+    assert backend.get_result(second) == "finished"
+
+
+async def test_handler_cancellation_is_terminal_and_keeps_worker_available() -> None:
+    backend = AsyncioBackend(max_concurrent=1)
+
+    async def cancel_self() -> None:
+        current = asyncio.current_task()
+        assert current is not None
+        current.cancel()
+        await asyncio.sleep(0)
+
+    async def next_job() -> str:
+        return "done"
+
+    await backend.start()
+    worker = backend._workers[0]
+    job = backend.submit(cancel_self, max_retries=1)
+    await asyncio.wait_for(backend._queue.join(), timeout=2)
+    result = backend.get_status(job)
+    assert result is not None
+    assert result.status == "CANCELLED"
+    assert result.attempts == 1
+    assert result.finished_at is not None
+    assert not worker.done()
+    other = backend.submit(next_job)
+    await asyncio.wait_for(backend.stop(), timeout=2)
+    assert backend.get_result(other) == "done"
+
+
+async def test_worker_cancelled_during_delay_balances_drain_and_preserves_queue() -> None:
+    backend = AsyncioBackend(max_concurrent=1)
+
+    async def echo(value: int) -> int:
+        return value
+
+    delayed = backend.submit(echo, 1, delay=60)
+    next_job = backend.submit(echo, 2)
+    await backend.start()
+    worker = backend._workers[0]
+    await TaskBackendContract._wait_until(lambda: backend._queue.qsize() == 1)
+    worker.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await worker
+    result = backend.get_status(delayed)
+    assert result is not None
+    assert result.status == "CANCELLED"
+    assert result.attempts == 0
+    assert result.started_at is None
+    assert result.finished_at is not None
+    await asyncio.wait_for(backend.stop(), timeout=2)
+    assert backend.get_result(next_job) == 2
+
+
+@pytest.mark.parametrize(
+    "failing_attribute",
+    ["task.status", "task.execution_time_ms", "task.id"],
+)
+async def test_span_failure_never_repeats_a_successful_effect(
+    monkeypatch: pytest.MonkeyPatch, failing_attribute: str
+) -> None:
+    from contextlib import contextmanager
+
+    effects: list[str] = []
+    failures: list[str] = []
+
+    class BrokenSpan:
+        def set_attribute(self, name: str, value: object) -> None:
+            if name == failing_attribute and not failures:
+                failures.append(name)
+                raise RuntimeError("tracing unavailable")
+
+    @contextmanager
+    def fake_span(*args: object, **kwargs: object):
+        yield BrokenSpan()
+
+    monkeypatch.setattr("nova.tasks.backends.asyncio_backend.nova_span", fake_span)
+
+    async def effect() -> str:
+        effects.append("saved")
+        return "ok"
+
+    backend = AsyncioBackend(max_concurrent=1)
+    await backend.start()
+    try:
+        task_id = backend.submit(effect, max_retries=1, retry_delay=0)
+        await asyncio.wait_for(backend._queue.join(), timeout=2)
+        assert not backend._workers[0].done()
+    finally:
+        await asyncio.wait_for(backend.stop(), timeout=2)
+
+    assert failures == [failing_attribute]
+    assert effects == ["saved"]
+    result = backend.get_status(task_id)
+    assert result is not None
+    assert result.status == "SUCCESS"
+    assert result.attempts == 1
+    assert result.result == "ok"
+    assert result.error is None
+
+
+async def test_each_attempt_has_fresh_context_even_when_started_with_bindings() -> None:
+    from nova.core import context
+
+    seen: list[object] = []
+    backend = AsyncioBackend(max_concurrent=1)
+
+    async def job() -> None:
+        seen.append(context.get("tenant"))
+        context.bind(tenant="inside")
+        if len(seen) == 1:
+            raise ValueError("retry me")
+
+    with context.new_context(tenant="outside"):
+        await backend.start()
+        backend.submit(job, max_retries=1, retry_delay=0)
+        backend.submit(job)
+        await asyncio.wait_for(backend.stop(), timeout=2)
+        assert context.get("tenant") == "outside"
+    assert seen == [None, None, None]
+
+
+async def test_pending_limit_includes_running_and_retrying_jobs() -> None:
+    backend = AsyncioBackend(max_concurrent=1, max_pending=1)
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    attempts = 0
+
+    async def job() -> int:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise ValueError("retry me")
+        entered.set()
+        await release.wait()
+        return attempts
+
+    task_id = backend.submit(job, max_retries=1, retry_delay=0)
+    with pytest.raises(asyncio.QueueFull):
+        backend.submit(job)
+    await backend.start()
+    try:
+        await asyncio.wait_for(entered.wait(), timeout=2)
+        with pytest.raises(asyncio.QueueFull):
+            backend.submit(job)
+    finally:
+        release.set()
+        await asyncio.wait_for(backend.stop(), timeout=2)
+    assert backend.get_result(task_id) == 2
+
+    again = backend.submit(job)
+    await backend.start()
+    await asyncio.wait_for(backend.stop(), timeout=2)
+    assert backend.get_result(again) == 3
+
+
+async def test_completed_results_have_independent_count_and_ttl_limits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = AsyncioBackend(max_concurrent=1, max_results=2, result_ttl=10)
+    now = 100.0
+    monkeypatch.setattr("nova.tasks.backends.asyncio_backend.monotonic", lambda: now)
+
+    async def echo(value: int) -> int:
+        return value
+
+    first, second, third = (backend.submit(echo, value) for value in (1, 2, 3))
+    await backend.start()
+    await asyncio.wait_for(backend.stop(), timeout=2)
+    assert backend.get_status(first) is None
+    assert backend.get_result(second) == 2
+    assert backend.get_result(third) == 3
+
+    pending = backend.submit(echo, 4)
+    now += 10
+    assert backend.get_result(second) is None
+    assert backend.get_status(third) is None
+    assert backend.get_status(pending) is not None
+    await backend.start()
+    await asyncio.wait_for(backend.stop(), timeout=2)
+    assert backend.get_result(pending) == 4
+
+
+@pytest.mark.parametrize("option", ["max_pending", "max_results", "result_ttl"])
+def test_limits_must_be_positive(option: str) -> None:
+    with pytest.raises(ValueError, match=option):
+        AsyncioBackend(**{option: 0})

@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import pytest
+from django.db.utils import ConnectionHandler
+from django.test import override_settings
 from pydantic import ValidationError
 
+from nova.conf import NovaSettings as RuntimeSettings
 from nova.core.config import NovaSettings
 
 
@@ -92,8 +95,18 @@ def test_to_django_settings_maps_core_values() -> None:
             "default": {
                 "ENGINE": "django.db.backends.postgresql",
                 "URL": "postgres://app:pass@db:5432/app",
+                "NAME": "app",
+                "USER": "app",
+                "PASSWORD": "pass",
+                "HOST": "db",
+                "PORT": "5432",
+                "OPTIONS": {},
             }
         },
+        "NOVA_CACHE_BACKEND": "redis",
+        "NOVA_CACHE_TTL": 300,
+        "NOVA_STRICT_VALIDATION": False,
+        "NOVA_TASK_WORKER_ENABLED": False,
         "NOVA": {
             "CACHE_BACKEND": "redis",
             "CACHE_TTL": 300,
@@ -111,3 +124,34 @@ def test_to_django_settings_serializes_database_url() -> None:
     assert settings.to_django_settings()["DATABASES"]["default"]["URL"] == (
         "postgres://user:pass@localhost:5432/nova"
     )
+
+
+def test_django_builds_postgresql_connection_parameters() -> None:
+    config = NovaSettings(
+        secret_key="test-secret",
+        database_url="postgresql://a%40b:p%3Ass@[::1]:5434/test%2Ddb?sslmode=require",
+    ).to_django_settings()
+    connection = ConnectionHandler(config["DATABASES"])["default"]
+    params = connection.get_connection_params()
+    assert params["dbname"] == "test-db"
+    assert params["user"] == "a@b"
+    assert params["password"] == "p:ss"
+    assert params["host"] == "::1"
+    assert params["port"] == "5434"
+    assert params["sslmode"] == "require"
+
+
+def test_runtime_settings_read_generated_nova_keys() -> None:
+    config = NovaSettings(
+        secret_key="test-secret",
+        nova_cache_backend="redis",
+        nova_cache_ttl=37,
+        nova_redis_url="redis://localhost:6380/1",
+    ).to_django_settings()
+    with override_settings(
+        **{key: value for key, value in config.items() if key.startswith("NOVA")}
+    ):
+        runtime = RuntimeSettings()
+        assert runtime.cache_ttl == 37
+        assert runtime.cache_backend == "redis"
+        assert runtime.redis_url == "redis://localhost:6380/1"

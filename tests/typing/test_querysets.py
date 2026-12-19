@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
+import pytest
 from django.db import models
 
+from nova.db.router import replica_state
 from nova.query.planner import QueryPlan
 from nova.typing.models import NovaModel
 from nova.typing.querysets import TypedQuerySet
@@ -99,35 +101,19 @@ class TestTypedQuerySet:
 
     def test_using_replica_sets_and_clears_state(self) -> None:
         queryset = self.make_queryset()
-        replica_state = MagicMock()
-
-        with patch(
-            "nova.db.router.replica_state",
-            replica_state,
-        ):
-            with queryset.using_replica() as result:
-                assert result is queryset
-                replica_state.set_read_from_replica.assert_called_once_with()
-                replica_state.clear_replica_state.assert_not_called()
-
-            replica_state.clear_replica_state.assert_called_once_with()
+        assert not replica_state.should_use_replica()
+        with queryset.using_replica() as result:
+            assert result is queryset
+            assert replica_state.should_use_replica()
+        assert not replica_state.should_use_replica()
 
     def test_using_replica_clears_state_on_exception(self) -> None:
         queryset = self.make_queryset()
-        replica_state = MagicMock()
-
-        with patch(
-            "nova.db.router.replica_state",
-            replica_state,
-        ):
-            try:
-                with queryset.using_replica():
-                    raise RuntimeError("test failure")
-            except RuntimeError:
-                pass
-
-        replica_state.set_read_from_replica.assert_called_once_with()
-        replica_state.clear_replica_state.assert_called_once_with()
+        assert not replica_state.should_use_replica()
+        with pytest.raises(RuntimeError, match="test failure"), queryset.using_replica():
+            assert replica_state.should_use_replica()
+            raise RuntimeError("test failure")
+        assert not replica_state.should_use_replica()
 
     def test_get_plan_delegates_to_build_query_plan(self) -> None:
         queryset = self.make_queryset()

@@ -12,7 +12,7 @@ class TaskResult(BaseModel):
     """Unified result model across all backends."""
 
     id: str = Field(default_factory=lambda: "unknown")
-    status: str = "PENDING"  # PENDING, RUNNING, SUCCESS, FAILED
+    status: str = "PENDING"  # PENDING, RUNNING, RETRYING, SUCCESS, FAILED, CANCELLED
     started_at: datetime | None = None
     finished_at: datetime | None = None
     result: Any = None

@@ -47,47 +47,49 @@ async def test_task_engine():
         return x * 2
 
     task_id = engine.submit(dummy_task, 21)
-    await asyncio.sleep(0.1)
+    await asyncio.wait_for(engine.stop(), timeout=2)
 
     status = engine.get_status(task_id)
     assert status is not None
     assert status.status == "SUCCESS"
     assert status.result == 42
 
-    await engine.stop()
-
 
 @pytest.mark.asyncio
-async def test_task_delayed_execution():
-    """we verify that the task has delay=0.2 is not executed immediately."""
+async def test_task_delayed_execution(monkeypatch: pytest.MonkeyPatch):
+    """Check PENDING halfway through the delay without racing the worker."""
     engine = NovaTaskEngine(max_concurrent=1)
     await engine.start()
-
+    halfway = asyncio.Event()
+    resume = asyncio.Event()
+    sleep = asyncio.sleep
+    loop = asyncio.get_running_loop()
     execution_time = None
+
+    async def controlled_delay(seconds: float) -> None:
+        assert seconds == 0.2
+        await sleep(seconds / 2)
+        halfway.set()
+        await resume.wait()
+        await sleep(seconds / 2)
 
     async def track_time_task():
         nonlocal execution_time
-        execution_time = time.time()
+        execution_time = loop.time()
         return "done"
 
-    import time
-
-    start = time.time()
+    monkeypatch.setattr(asyncio, "sleep", controlled_delay)
+    start = loop.time()
     task_id = engine.submit(track_time_task, delay=0.2)
-
-    # We check that the task is still in the PENDING status after 0.1 seconds.
-    await asyncio.sleep(0.1)
-    status = engine.get_status(task_id)
-    assert status.status == "PENDING"
-    assert execution_time is None
-
-    # Waiting for completion
-    await asyncio.sleep(0.3)
-    status = engine.get_status(task_id)
-    assert status.status == "SUCCESS"
-    assert (execution_time - start) >= 0.19  # Error per asink cycle
-
-    await engine.stop()
+    try:
+        await asyncio.wait_for(halfway.wait(), timeout=2)
+        assert engine.get_status(task_id).status == "PENDING"
+        assert execution_time is None
+    finally:
+        resume.set()
+        await asyncio.wait_for(engine.stop(), timeout=2)
+    assert engine.get_status(task_id).status == "SUCCESS"
+    assert execution_time - start >= 0.19
 
 
 @pytest.mark.asyncio
@@ -108,14 +110,12 @@ async def test_task_retry_mechanism():
     # We start with 2 retreats (3 attempts in total)
     task_id = engine.submit(flaky_task, max_retries=2, retry_delay=0.05)
 
-    await asyncio.sleep(0.5)  # We give you time for 3 attempts and delays
+    await asyncio.wait_for(engine.stop(), timeout=2)
 
     status = engine.get_status(task_id)
     assert status.status == "SUCCESS"
     assert status.result == "success"
     assert status.attempts == 3  # I made it on the third attempt
-
-    await engine.stop()
 
 
 @pytest.mark.asyncio
@@ -129,11 +129,9 @@ async def test_task_permanent_failure():
 
     task_id = engine.submit(bad_task, max_retries=1, retry_delay=0.05)
 
-    await asyncio.sleep(0.2)
+    await asyncio.wait_for(engine.stop(), timeout=2)
 
     status = engine.get_status(task_id)
     assert status.status == "FAILED"
     assert "Fatal error" in status.error
     assert status.attempts == 2  # 1 original + 1 repeat
-
-    await engine.stop()

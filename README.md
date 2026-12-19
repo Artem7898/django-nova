@@ -242,6 +242,14 @@ articles = list(queryset)
 ```
 
 The selected joins, prefetches, and deferred fields depend on the model/schema.
+If both `author` and `editor` use the same nested profile schema, the planner
+joins both `author__profile` and `editor__profile`. Cycle detection is local
+to each path. When a queryset already uses `.only()`, `.auto()` keeps the
+requested columns and adds connectors needed by explicit or planned joins.
+It also removes conflicting FK deferrals while preserving unrelated ones.
+Collection hints retain their parent path. For example, a list of items on
+a joined hub triggers `prefetch_related("hub__items")`. This prepares Django
+related managers for access without adding collections to the scalar serializer.
 Measure query counts for your actual workload; `.auto()` is not a universal
 performance guarantee.
 
@@ -384,8 +392,8 @@ The [dogfooding demo](docs/quickstart.md) applies migrations to its own in-memor
 database and checks validation, serialization, file handling, and task submission.
 Its models are included directly in the documentation from the executable source.
 
-Pyright uses the repository configuration, including exclusions and scoped
-exceptions. Application typing also depends on its checker and Django stubs.
+Pyright includes all Python modules under `src/nova` with the repository’s
+configured diagnostic levels. Application typing also depends on its checker and Django stubs.
 
 ### Coverage and generated status
 
@@ -411,12 +419,16 @@ as a live property of this README.
 Benchmark model construction and serialization separately:
 
 ```bash
-uv run python scripts/bench.py
+uv run --locked python scripts/bench.py --processes 3 --repeats 4 --iterations 10000
 ```
 
-Treat this as a local diagnostic, not a universal speed claim. Review the current
-benchmark script before publishing results; the roadmap tracks improvements to
-its execution and measurement setup.
+The JSON report pairs unsaved Django and Nova model construction on identical
+inputs. Each worker alternates the call order across repeats. The reported
+difference is the median of per-pair Nova minus Django times in microseconds
+per call. Workers run sequentially in fresh interpreters. The timer disables
+cyclic GC during each measurement and restores its previous state afterward.
+Pydantic validation and conversion of a prebuilt Nova instance have separate
+timings in `independent_us`.
 
 Django model construction, Pydantic validation, `to_pydantic()`, SQL execution,
 and cache access perform different work. Report Python and dependency versions,
@@ -458,4 +470,4 @@ Developed and maintained by **Artem Alimpiev**.
 
 ## License
 
-MIT, as declared in the [package metadata](pyproject.toml).
+[MIT](LICENSE), as declared in the [package metadata](pyproject.toml).

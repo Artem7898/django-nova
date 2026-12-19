@@ -21,3 +21,9 @@ build/
 /site/
 /drf-coverage.json
 /test-results.xml
+
+# Local diagnostics and tree listings
+/profile.prof
+/pytest-run.log
+/schemas.txt
+/bench-models-v3.json

@@ -40,7 +40,8 @@ def find_deep_relations(
     exclude: set[str] | None = None,
 ) -> dict[str, list[str]]:
     """Recursively analyzes the Pydantic schema to find nested relationships."""
-    current_visited: set[type[BaseModel]] = visited if visited is not None else set()
+    # Only ancestors can close a cycle. A sibling may reuse this entire subtree.
+    current_visited: set[type[BaseModel]] = set(visited) if visited is not None else set()
     current_exclude: set[str] = exclude if exclude is not None else set()
 
     if schema in current_visited:
@@ -67,7 +68,7 @@ def find_deep_relations(
                 inner_type = _unwrap_core_type(args[0])
                 # issubclass is required here because inner_type is type[Any]
                 if inner_type and issubclass(inner_type, BaseModel):
-                    prefetches.append(field_name)
+                    prefetches.append(full_field_path)
             continue
 
         resolved_type = _unwrap_core_type(annotation)

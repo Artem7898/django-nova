@@ -45,7 +45,7 @@ _DJANGO_TYPE_MAP: dict[type[models.Field[Any, Any]], Any] = {
     models.DateTimeField: datetime.datetime,
     models.DateField: datetime.date,
     models.TimeField: datetime.time,
-    models.JSONField: dict[str, Any] | list[Any] | None,
+    models.JSONField: dict[str, Any] | list[Any] | str | int | float | bool,
     models.FileField: str,
     models.ImageField: str,
 }

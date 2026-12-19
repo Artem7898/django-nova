@@ -49,7 +49,8 @@ class AsyncRedisCacheBackend(AsyncCacheBackend):
         url: str | None = None,
         *,
         client: Any | None = None,
-        key_prefix: str = "nova",
+        key_prefix: str = "nova:cache",
+        serializer: CacheSerializer | None = None,
     ) -> None:
         if url is not None:
             logger.warning(
@@ -70,7 +71,7 @@ class AsyncRedisCacheBackend(AsyncCacheBackend):
 
         self._client: Any = client
         self._key_prefix = key_prefix
-        self._serializer = PickleSerializer()
+        self._serializer = serializer if serializer is not None else PickleSerializer()
 
     #
     # Internal helpers

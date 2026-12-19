@@ -23,6 +23,15 @@ a running container alone does not select an integration fixture.
 Pyright respects the repository's exclusions and exceptions. A clean run is not
 a claim that every module is checked with unrestricted strict typing.
 
+CI runs SQLite on Python 3.12 and 3.13 and checks formatting with Ruff.
+A separate Python 3.12 job runs the isolated example with the lowest resolvable
+direct runtime dependencies. That job checks compatibility only. Use the locked
+environment for normal development and the latest security patches for deployment.
+The PostgreSQL job requires at least one test and no skips. To repeat its skip
+check locally, add `--junitxml=test-results.xml` to the service test command
+and run `uv run --locked python scripts/check_service_tests.py test-results.xml`
+after pytest succeeds.
+
 ## Full service run and coverage
 
 The development checkout uses PostgreSQL on `55432`, Redis on `56379`, and
@@ -64,6 +73,16 @@ docker compose -p nova-orm-tests \
 
 ## Refresh status from the same snapshot
 
+The PostgreSQL job archives `coverage.xml` under the tested commit SHA with
+Redis and Memcached enabled. The SQLite documentation build leaves the
+checked-in report and badge unchanged. To check a snapshot, use the service
+artifact for the same revision and run both commands before regenerating files.
+
+```bash
+uv run --locked python scripts/generate_status.py --check &&
+uv run --locked python scripts/update_badge.py --check
+```
+
 After the coverage command succeeds, use that XML to update both generated files:
 
 ```bash
@@ -102,13 +121,41 @@ uv run --locked --with-requirements docs/requirements.txt mkdocs serve
 See [MkDocs configuration](https://www.mkdocs.org/user-guide/configuration/) and
 [uv script dependencies](https://docs.astral.sh/uv/guides/scripts/) for these options.
 
-The documentation workflow builds on pull requests and publishes after a push
-to `main`. On GitHub, open **Actions → Docs & Status → the run → build** and
-expand **Build MkDocs** and **Deploy to GitHub Pages**. A skipped deploy on a pull
-request is expected. Confirm the published URL under **Settings → Pages** after
-merging; a successful site build alone does not prove a successful publication.
+The documentation workflow builds and uploads the site with read-only repository
+access. Only a push to `main` runs the separate **deploy** job with write access.
+It downloads the same run's `docs-site` artifact and publishes it without rebuilding.
+In **Actions → Docs & Status**, inspect **build** for MkDocs errors and **deploy**
+for publication errors. A skipped deployment on a pull request is expected.
+Confirm the published URL under **Settings → Pages** after merging.
+
+## Release checks
+
+Publishing a GitHub release reruns the test workflow on the release commit.
+Only after those jobs pass does the build job create distributions with the
+locked build tools. For a local check, start with an empty `dist/` directory
+and the locked development environment. Substitute your release tag below.
+
+```bash
+uv run --locked python -m build --no-isolation
+uv run --locked python scripts/check_release.py v0.6.6
+uv run --locked twine check --strict dist/*
+```
+
+The tag, project version, filenames and embedded metadata must agree. The
+publication job receives only the checked artifact and requests the OIDC token
+for PyPI. Keep the action commit IDs and uv version in all workflows up to date
+when refreshing the development toolchain.
 
 ## Benchmarks and scripts
+
+The SQLite tables in `benchmarks/results/REPORT-local-sqlite.md` are historical.
+The raw data identifies source hashes but has no Git revision. For a new
+comparison, run `uv run --locked pytest -q -s benchmarks/queryset_cache_cost.py`
+at each clean, pinned revision with the same database, cache servers, versions
+and benchmark settings. Set both service variables from the full run and
+choose a new `NOVA_BENCH_OUTPUT` JSON file per run. Retain the raw samples and
+check the recorded Git SHA, source hashes, `configuration` and `complete` flag
+before comparing the same rows, operations and backends.
 
 The default test path is `tests`; workload benchmarks run explicitly:
 
@@ -352,3 +399,15 @@ Compare the same automatic read loop after warmup with no explicit collection
 or one `gc.collect(2)`. See [Preparatory collection](gc-preparation.md) for
 adjacent pairs within each profile, the 32-process matrix, full GC accounting
 and zero-based event positions. Preparation stays outside read latency.
+
+## Runtime security baseline
+
+The development lock uses Django 5.2.20 and sqlparse 0.6.1 to pick up security
+fixes. The application installing the wheel resolves its own dependencies.
+Keep those dependencies patched independently of this repository's lock.
+
+The local status, badge and type-check hooks use `uv run --locked`. Keep a
+fresh coverage report for the status checks. Root-level profiler output,
+the local pytest log, the directory listing and `bench-models-v3.json` are
+local diagnostics. Store reproducible benchmark evidence with its methodology
+under `benchmarks/results/`.

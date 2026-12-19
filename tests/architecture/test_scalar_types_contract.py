@@ -121,3 +121,21 @@ def test_text_max_length_is_preserved() -> None:
         schema.model_validate({"value": "abcd"})
 
     assert exc_info.value.errors()[0]["type"] == "string_too_long"
+
+
+@pytest.mark.parametrize("value", [1, 1.5, "sample", True, False, [1, None], {"key": None}])
+def test_json_field_preserves_scalar_and_container_values(value: object) -> None:
+    field = models.JSONField()
+    annotation, field_info = _extract_field_info(field)
+    schema = create_model("JSONSchema", value=(annotation, field_info))
+    result = schema.model_validate({"value": value})
+    assert type(result.value) is type(value)
+    assert result.value == value
+
+
+def test_json_field_only_accepts_top_level_none_when_nullable() -> None:
+    required = create_model("RequiredJSON", value=_extract_field_info(models.JSONField()))
+    nullable = create_model("NullableJSON", value=_extract_field_info(models.JSONField(null=True)))
+    with pytest.raises(ValidationError):
+        required.model_validate({"value": None})
+    assert nullable.model_validate({"value": None}).value is None

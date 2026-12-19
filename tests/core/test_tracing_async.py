@@ -71,7 +71,11 @@ def test_async_exception_is_recorded() -> None:
             asyncio.run(operation())
 
     assert caught.value is error
-    span.record_exception.assert_called_once_with(error)
+    span.record_exception.assert_called_once()
+    (recorded,) = span.record_exception.call_args.args
+    assert type(recorded) is RuntimeError
+    assert recorded.args == ("ValueError",)
+    assert recorded.__traceback__ is None
     tracer.start_as_current_span.assert_called_once_with(
         "task.execute",
         attributes={"nova.component": "task", "nova.task.action": "execute"},

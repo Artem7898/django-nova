@@ -7,6 +7,81 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Fixed
+
+- Validate partial saves against the current row in a write-side transaction while retaining
+  full-instance validation. [V1]
+- Retain database checks for wrapped scalar fields during create, alter and reverse
+  migrations. Existing tables need a separate constraint review. [V2]
+- Accept relation and migration calls from Django’s ConnectionRouter, including historical
+  model hints. [D1]
+- Route writes for replica-bound instances to NOVA_PRIMARY_DB_ALIAS (default "default") while
+  respecting explicit aliases and earlier routers. [D2]
+- Propagate db_manager() database selection and hints to async querysets for reads and writes.
+  [D3]
+- Bypass ambiguous annotated QuerySets and use v5 result keys to prevent type collisions. [K1]
+- Use nova:cache for default Redis keys and add namespace-based clearing for shared Memcached
+  servers. [K2]
+- Invalidate concrete parent caches after child saves commit, including partial writes. [K3]
+- Restart the in-process task backend after shutdown, preserving results and rejecting new
+  work while accepted tasks drain. [T1]
+- Mark cancelled tasks as CANCELLED, account for interrupted delays and let workers continue
+  serving the queue. [T2]
+- Treat task span writes as best-effort so an instrumentation failure cannot retry a
+  successful handler or hide its task ID. [T3]
+- Omit Redis URLs and exception payloads from client initialization and shutdown logs. [S1]
+- Support JSON-only Redis and Memcached payloads without pickle fallback and document the
+  trust boundary for ORM caches. [S3]
+- Update the development lock to Django 5.2.20 and sqlparse 0.6.1 for security fixes. [S4]
+- Accept explicit historical model names and a positive batch size in chunked_migration(),
+  serialize the callback, and use the schema editor database for reads and transactions. [D6]
+- Propagate database and async access failures through the Pydantic bridge. [V3]
+- Keep generated UUID defaults for persistence, preserve excluded inputs during PATCH and
+  respect string validation aliases. [V4]
+- Round-trip scalar foreign keys, including nullable and to_field references, without fetching
+  related objects. [V5]
+- Accept JSON primitives in generated schemas and honor the JSON field's nullability. [F2]
+- Plan nested joins independently when sibling foreign keys reuse a schema, preventing lazy
+  SQL during serialization. [Q1]
+- Respect explicit only() columns and retain required foreign keys for existing and planned
+  joins in both auto() and aauto(). [Q2]
+- Preserve joined parent paths when prefetching nested reverse and many-to-many collections.
+  [Q4]
+- Isolate replica selection by context, honor nested scopes and writes, and fall back to the
+  primary when replication lag is unknown. [D4]
+- Populate PostgreSQL connection parameters and flat NOVA_* keys while retaining the legacy
+  URL and nested mapping. [D5]
+- Remove reverse-index entries on memory eviction and expiration while preserving failed-
+  delete retries. [K4]
+- Apply each QuerySetCache instance’s TTL on fill, including when sharing the default memory
+  backend. [K5]
+- Isolate task contexts and add optional max_pending, max_results and result_ttl limits to the
+  asyncio backend. [T4]
+- Report field names and codes on schema conversion errors, sanitize exception events and omit
+  handler tracebacks from task logs. [S2]
+- Use Django’s schema editor for AddFieldConcurrently, preserve field options, and quote
+  PostgreSQL index identifiers in both migration directions. [M1]
+- Check every Nova module with Pyright, including TypedField and the asyncio worker. [C1]
+- Check Python 3.13, lower bounds and formatting in CI and fail the full service run on
+  skipped tests. [C2]
+- Publish the checked documentation artifact in a separate job with write access only on
+  pushes to main. [C3]
+- Test release commits, pin actions and uv, and verify tags, distribution metadata and Twine
+  checks before publishing. [C4]
+- Align the security policy with Beta status and distinguish Django 5.2 LTS support from
+  compatibility with 5.0 and 5.1. [C5]
+- Ship the MIT license and copyright notice in both distribution formats. [C6]
+- Report paired unsaved Django and Nova constructor timings as JSON, with separate validation
+  and conversion results and checks outside the timer. [P1]
+- Identify the archived SQLite cache measurements by their original source hash and document
+  how to compare pinned revisions. [P2]
+- Check exact asyncio delay requests and wait for task completion with explicit timeouts in
+  integration tests. [P3]
+- Use locked tools in local hooks and stop tracking four generated diagnostics at the
+  repository root. [C8]
+- Refresh the service coverage snapshot, archive the XML by commit and stop overwriting
+  coverage files in the SQLite documentation build. [C7]
+
 ## [0.6.6] - 2026-12-08
 
 ### Overview

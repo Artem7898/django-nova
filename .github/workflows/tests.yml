@@ -1,6 +1,7 @@
 name: Run Tests
 
 on:
+  workflow_call:
   push:
     branches: ["main"]
   pull_request:
@@ -15,17 +16,20 @@ jobs:
     timeout-minutes: 15
     strategy:
       matrix:
-        python-version: ["3.12"]
+        python-version: ["3.12", "3.13"]
     env:
       UV_PYTHON: ${{ matrix.python-version }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v4
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "latest"
+          version: "0.11.29"
+          require-checksums: true
 
       - name: Set up Python
         run: uv python install "$UV_PYTHON"
@@ -39,8 +43,33 @@ jobs:
       - name: Lint
         run: uv run --locked ruff check .
 
+      - name: Check formatting
+        run: uv run --locked ruff format --check .
+
       - name: Run tests on SQLite
         run: uv run --locked pytest -q -rs
+
+  minimum:
+    name: Minimum core dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      UV_PYTHON: "3.12"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.11.29"
+          require-checksums: true
+
+      - name: Exercise the declared lower bounds without the development lock
+        run: |
+          uv venv --python "$UV_PYTHON"
+          uv pip install --python .venv/bin/python --resolution lowest-direct -r pyproject.toml
+          PYTHONPATH=src .venv/bin/python -m examples.dogfooding
 
   postgres:
     name: PostgreSQL ORM and migrations
@@ -86,12 +115,15 @@ jobs:
           --health-retries 30
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v4
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "latest"
+          version: "0.11.29"
+          require-checksums: true
 
       - name: Set up Python
         run: uv python install "$UV_PYTHON"
@@ -104,4 +136,15 @@ jobs:
           uv run --locked pytest -q -rs
           --ds=tests.example_project.settings_postgres
           -W error::pytest.PytestWarning
-          --tb=short
+          --tb=short --junitxml=test-results.xml
+          --cov=src/nova --cov-branch --cov-report=xml:coverage.xml
+
+      - name: Reject unexpected service test skips
+        run: uv run --locked python scripts/check_service_tests.py test-results.xml
+
+      - name: Archive service coverage for the tested commit
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-postgres-redis-memcached-${{ github.sha }}
+          path: coverage.xml
+          if-no-files-found: error

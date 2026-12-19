@@ -45,6 +45,7 @@ from pydantic import BaseModel
 from pydantic import ValidationError as PydanticValidationError
 
 from nova.typing.django import get_model_pk
+from nova.validation.serialization import schema_input
 
 if TYPE_CHECKING:
     from nova.typing.models import NovaModel
@@ -244,22 +245,11 @@ def _build_validation_payload(
     instance = getattr(serializer, "instance", None)
     values = _validation_attrs(serializer, attrs, schema)
 
-    if instance is None:
-        return values
-
-    try:
-        current_schema = instance.to_pydantic()
-        payload = current_schema.model_dump()
-    except Exception:
-        # This is not a fallback validation implementation.
-        #
-        # It only reconstructs the current state. The canonical Pydantic
-        # schema remains responsible for actual validation.
-        payload = instance.to_dict()
-
+    # Pydantic output can omit required input fields or serialize values
+    # differently. Validate the merged Django state once, after the overlay.
+    payload: dict[str, Any] = instance.to_dict() if instance is not None else {}
     payload.update(values)
-
-    return payload
+    return schema_input(schema, payload)
 
 
 def _translate_pydantic_errors(
@@ -325,8 +315,15 @@ def to_drf_serializer(model_cls: type[NovaModel]) -> type[Any]:
         This provides early API feedback. Persistence remains governed by
         NovaModel.save().
         """
-        attrs = _apply_create_defaults(self, attrs)
-        payload = _build_validation_payload(self, attrs, schema)
+        save_attrs = _apply_create_defaults(self, attrs)
+        # Only exclude persistence-only defaults. Explicit input must still
+        # pass the schema's extra-field policy.
+        inputs = {
+            name: value
+            for name, value in save_attrs.items()
+            if name in attrs or name in schema.model_fields
+        }
+        payload = _build_validation_payload(self, inputs, schema)
 
         try:
             schema.model_validate(
@@ -336,7 +333,7 @@ def to_drf_serializer(model_cls: type[NovaModel]) -> type[Any]:
         except PydanticValidationError as exc:
             raise serializers_module.ValidationError(_translate_pydantic_errors(exc)) from exc
 
-        return attrs
+        return save_attrs
 
     serializer_name = f"{model_cls.__name__}Serializer"
 

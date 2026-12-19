@@ -109,15 +109,17 @@ def nova_span(
     except BaseException as exc:
         if span is not None and isinstance(exc, Exception):
             with suppress(Exception):
-                span.record_exception(exc)
+                span.record_exception(RuntimeError(type(exc).__name__))
             with suppress(Exception):
                 if OtelStatus is not None and OtelStatusCode is not None:
-                    span.set_status(OtelStatus(OtelStatusCode.ERROR, str(exc)))
+                    span.set_status(OtelStatus(OtelStatusCode.ERROR, type(exc).__name__))
 
         with suppress(Exception):
-            # Ignore a provider's suppression request: business errors belong
-            # to the caller, not to the telemetry implementation.
-            span_context.__exit__(type(exc), exc, exc.__traceback__)
+            # Providers can automatically record any exception passed to exit.
+            if isinstance(exc, Exception):
+                span_context.__exit__(None, None, None)
+            else:
+                span_context.__exit__(type(exc), exc, exc.__traceback__)
         raise
     else:
         with suppress(Exception):

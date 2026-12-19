@@ -57,13 +57,13 @@ async def test_empty_prefix_refuses_clear(client):
 
 async def test_clear_continues_after_empty_scan_page():
     client = MagicMock()
-    client.scan = AsyncMock(side_effect=[(7, []), (9, [b"nova:a"]), (0, [b"nova:b"])])
+    client.scan = AsyncMock(side_effect=[(7, []), (9, [b"nova:cache:a"]), (0, [b"nova:cache:b"])])
     client.delete = AsyncMock(return_value=1)
     await AsyncRedisCacheBackend(client=client).clear()
     assert [call.kwargs["cursor"] for call in client.scan.await_args_list] == [0, 7, 9]
     assert [call.args for call in client.delete.await_args_list] == [
-        (b"nova:a",),
-        (b"nova:b",),
+        (b"nova:cache:a",),
+        (b"nova:cache:b",),
     ]
     client.flushdb.assert_not_called()
     client.flushall.assert_not_called()
@@ -96,14 +96,14 @@ async def test_ttl_and_persistent_overwrite(client, bulk, ttl):
     keys = ["a", "b"] if bulk else ["a"]
     limit = int((ttl.total_seconds() if isinstance(ttl, timedelta) else ttl) * 1000)
     for key in keys:
-        assert 0 < await client.pttl(f"nova:{key}") <= limit
+        assert 0 < await client.pttl(f"nova:cache:{key}") <= limit
     if bulk:
         await backend.set_many(dict.fromkeys(keys, 3))
     else:
         await backend.set("a", 3)
     for key in keys:
         assert await backend.get(key) == 3
-        assert await client.pttl(f"nova:{key}") == -1
+        assert await client.pttl(f"nova:cache:{key}") == -1
 
 
 OPERATIONS = ("get", "set", "delete", "clear", "get_many", "set_many", "delete_many")
@@ -182,3 +182,14 @@ async def test_programming_error_is_not_wrapped(operation):
     with pytest.raises(TypeError) as caught:
         await invoke(AsyncRedisCacheBackend(client=client), operation)
     assert caught.value is error
+
+
+async def test_default_clear_preserves_nova_coordination_keys(client):
+    external = ["nova:lock:job", "nova:rl:request", "nova:replica_lag"]
+    for key in external:
+        await client.set(key, b"preserve")
+    backend = AsyncRedisCacheBackend(client=client)
+    await backend.set("cached", 1)
+    await backend.clear()
+    assert await backend.get("cached") is None
+    assert await client.mget(external) == [b"preserve"] * len(external)

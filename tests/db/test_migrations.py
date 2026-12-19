@@ -45,7 +45,7 @@ class TestZeroDowntimeMigrations:
         op = CreateIndexConcurrently(
             table="tests_fakemodel", index_name="idx_fake_name", columns=["name"]
         )
-        assert "DROP INDEX IF EXISTS idx_fake_name" in op.reverse_sql
+        assert 'DROP INDEX IF EXISTS "idx_fake_name"' in op.reverse_sql
 
 
 class TestChunkedMigration:

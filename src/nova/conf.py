@@ -68,6 +68,7 @@ class NovaSettings:
 
     tracing_enabled: bool = True
     auto_discovery: bool = True
+    primary_db_alias: str = "default"
 
     def __post_init__(self) -> None:
         """Load values from Django settings when available."""
@@ -115,6 +116,11 @@ class NovaSettings:
         self.redis_health_check_interval = _get_setting(
             "NOVA_REDIS_HEALTH_CHECK_INTERVAL",
             self.redis_health_check_interval,
+        )
+
+        self.primary_db_alias = _get_setting(
+            "NOVA_PRIMARY_DB_ALIAS",
+            self.primary_db_alias,
         )
 
         self.replica_db_alias = _get_setting(

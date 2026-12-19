@@ -51,7 +51,7 @@ def connect_invalidation(
 
     related_models, through_models = related_model_graph(model_cls)
 
-    def _invalidate(sender: Any, **kwargs: Any) -> None:
+    def _schedule(sender: Any, db: str) -> None:
         meta: Any = getattr(sender, "_meta", None)
         if meta is None:
             return
@@ -63,7 +63,6 @@ def connect_invalidation(
             return
 
         full_name = f"{app_label}.{model_name}" if app_label else model_name
-        db = str(kwargs.get("using", "default") or "default")
 
         def invalidate_after_commit() -> None:
             try:
@@ -84,6 +83,15 @@ def connect_invalidation(
                 )
 
         transaction.on_commit(invalidate_after_commit, using=db)
+
+    def _invalidate(sender: Any, **kwargs: Any) -> None:
+        db = str(kwargs.get("using", "default") or "default")
+        _schedule(sender, db)
+        if kwargs.get("signal") is post_save:
+            # Django saves parent tables without sending a separate post_save
+            # for each one. Deletes already emit their own per-table signals.
+            for parent in sender._meta.get_parent_list():
+                _schedule(parent, db)
 
     for dependency in related_models:
         connection_key = (dependency, id(target_cache))

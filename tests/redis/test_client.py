@@ -341,3 +341,32 @@ def test_close_redis_clients_is_safe_when_no_clients_exist() -> None:
 
     assert redis_client._sync_client is None
     assert redis_client._async_client is None
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+async def test_redis_lifecycle_logs_omit_credentials(monkeypatch, caplog, asynchronous):
+    marker = "synthetic-dsn-marker"
+    caplog.set_level("INFO", logger=redis_client.__name__)
+    settings = SimpleNamespace(redis_url=f"redis://user:{marker}@localhost/0")
+    monkeypatch.setattr(redis_client, "nova_settings", settings)
+    module = MagicMock()
+    monkeypatch.setattr(redis_client, "aioredis" if asynchronous else "redis", module)
+    monkeypatch.setattr(
+        redis_client, "_get_async_pool" if asynchronous else "_get_sync_pool", object
+    )
+    try:
+        if asynchronous:
+            client = redis_client.get_async_redis_client()
+            client.aclose.side_effect = RuntimeError(settings.redis_url)
+            with pytest.raises(RuntimeError, match=marker):
+                await redis_client.aclose_redis_clients()
+        else:
+            client = redis_client.get_redis_client()
+            client.close.side_effect = RuntimeError(settings.redis_url)
+            redis_client.close_redis_clients()
+
+        assert "Initializing" in caplog.text
+        assert "Error closing" in caplog.text
+        assert marker not in caplog.text
+    finally:
+        redis_client.reset_redis_clients()

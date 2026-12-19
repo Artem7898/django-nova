@@ -21,8 +21,9 @@ from decimal import Decimal
 from unittest.mock import patch
 
 import pytest
+from django.core.exceptions import SynchronousOnlyOperation
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import models
+from django.db import OperationalError, models
 from pydantic import BaseModel, model_validator
 
 from nova import NovaConfig, NovaModel
@@ -208,11 +209,10 @@ class TestSaveValidation:
             end_date=date(2024, 1, 1),
         )
 
-        with pytest.raises(
-            NovaValidationError,
-            match="end_date must be after start_date",
-        ):
+        with pytest.raises(NovaValidationError, match="non_field_errors=value_error") as caught:
             grant.save()
+        assert "end_date must be after start_date" in str(caught.value.__cause__)
+        assert caught.value.details == {"non_field_errors": "value_error"}
 
     def test_save_update_fields_runs_full_validation(self) -> None:
         """
@@ -231,16 +231,47 @@ class TestSaveValidation:
 
         grant.start_date = date(2025, 1, 1)
 
-        with pytest.raises(
-            NovaValidationError,
-            match="end_date must be after start_date",
-        ):
+        with pytest.raises(NovaValidationError, match="non_field_errors=value_error") as caught:
             grant.save(update_fields=["start_date"])
+        assert "end_date must be after start_date" in str(caught.value.__cause__)
+        assert caught.value.details == {"non_field_errors": "value_error"}
 
         grant.refresh_from_db()
 
         assert grant.start_date == date(2024, 1, 1)
         assert grant.end_date == date(2024, 12, 31)
+
+    @pytest.mark.parametrize("stale", [False, True])
+    def test_partial_save_validates_the_projected_row(self, stale: bool) -> None:
+        grant = Grant.objects.create(
+            title="Partial",
+            budget=Decimal("1000.00"),
+            start_date=date(2024, 1, 1),
+            end_date=date(2024, 12, 31),
+        )
+        if stale:
+            Grant.objects.filter(pk=grant.pk).update(end_date=date(2024, 5, 1))
+            grant.start_date = date(2024, 6, 1)
+        else:
+            grant.start_date = date(2025, 1, 1)
+            grant.end_date = date(2025, 12, 31)
+
+        # Both in-memory dates pass validation, but only the start would be written.
+        grant.to_pydantic()
+        with pytest.raises(NovaValidationError, match="non_field_errors=value_error") as caught:
+            grant.save(update_fields=["start_date"])
+        assert "end_date must be after start_date" in str(caught.value.__cause__)
+        assert caught.value.details == {"non_field_errors": "value_error"}
+        assert Grant.objects.get(pk=grant.pk).start_date == date(2024, 1, 1)
+
+        # A valid partial write preserves unrelated, unsaved changes on the instance.
+        grant.start_date = date(2024, 2, 1)
+        grant.title = "Pending"
+        grant.save(update_fields=iter(["start_date"]))
+        assert grant.title == "Pending"
+        saved = Grant.objects.get(pk=grant.pk)
+        assert saved.title == "Partial"
+        assert saved.start_date == grant.start_date
 
     def test_validation_error_is_stable_nova_exception(self) -> None:
         grant = Grant(
@@ -351,6 +382,17 @@ class TestValidationOrdering:
                 obj.save()
 
             validate.assert_called_once()
+
+    @pytest.mark.parametrize("error", [OperationalError("read"), SynchronousOnlyOperation("async")])
+    def test_bridge_preserves_read_errors(self, error: Exception) -> None:
+        obj = UniqueModel(code="SAFE-CODE")
+        with (
+            patch("nova.validation.pydantic_bridge.model_to_dict", side_effect=error),
+            pytest.raises(type(error)) as raised,
+        ):
+            obj.save()
+        assert raised.value is error
+        assert not UniqueModel.objects.exists()
 
     def test_infrastructure_error_is_not_masked(self) -> None:
         """

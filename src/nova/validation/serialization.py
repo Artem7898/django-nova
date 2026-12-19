@@ -87,6 +87,22 @@ def _model_to_dict(
     return result
 
 
+def schema_input(
+    schema: type[BaseModel],
+    values: dict[str, Any],
+) -> dict[str, Any]:
+    """Project Django attributes to Pydantic input names, independently of output rules."""
+    payload: dict[str, Any] = {}
+    for name, value in values.items():
+        field = schema.model_fields.get(name)
+        alias = field.validation_alias if field is not None else None
+        if isinstance(alias, str) and schema.model_config.get("validate_by_alias", True):
+            payload[alias] = value
+        else:
+            payload[name] = value
+    return payload
+
+
 def schema_to_model(
     schema: BaseModel,
     *,
@@ -95,9 +111,18 @@ def schema_to_model(
     """Create a Django model from a validated Pydantic schema."""
     data = schema.model_dump(exclude_unset=True)
 
-    valid_fields = {field.name for field in model_cls._meta.concrete_fields}
-
-    kwargs = {name: value for name, value in data.items() if name in valid_fields}
+    kwargs: dict[str, Any] = {}
+    for field in model_cls._meta.concrete_fields:
+        if field.name not in data:
+            continue
+        value = data[field.name]
+        if isinstance(field, models.ForeignKey) and not isinstance(value, models.Model):
+            if isinstance(value, (dict, list, BaseModel)):
+                raise ValueError(f"Nested writes for {field.name} require an explicit mapping.")
+            # A scalar belongs to the storage attribute, including to_field keys.
+            kwargs[field.attname] = value
+        else:
+            kwargs[field.name] = value
 
     return model_cls(**kwargs)
 

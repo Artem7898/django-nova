@@ -168,27 +168,7 @@ include = [
     "src",
 ]
 
-exclude = [
-    # Experimental / incomplete integrations
-    "src/nova/admin/components.py",
-    "src/nova/ecosystem/fastapi.py",
-    "src/nova/ecosystem/graphql.py",
-
-    # Complex Django typing boundaries
-    "src/nova/typing/querysets.py",
-    "src/nova/db/splitter.py",
-    "src/nova/db/zero_downtime.py",
-
-    # Experimental async infrastructure
-    "src/nova/async_orm/manager.py",
-    "src/nova/async_orm/queryset.py",
-    "src/nova/tasks/backends/asyncio_backend.py",
-    "src/nova/tasks/backends/celery_backend.py",
-    "src/nova/tasks/backends/redis_backend.py",
-    "src/nova/tasks/decorators.py",
-    "src/nova/tasks/engine.py",
-    "src/nova/tasks/exceptions.py",
-]
+exclude = ["**/__pycache__", "tests"]
 
 # Django's dynamic / metaclass-driven API.
 reportUnknownMemberType = "warning"

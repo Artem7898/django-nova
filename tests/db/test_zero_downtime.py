@@ -6,10 +6,12 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
-from django.db import migrations
+from django.db import connection, migrations, models
 from django.db.migrations.operations.fields import AddField
+from django.db.migrations.state import ProjectState
 from django.db.models import IntegerField
 from django.db.models.fields import NOT_PROVIDED
+from django.db.utils import ConnectionHandler
 
 from nova.db.zero_downtime import (
     AddFieldConcurrently,
@@ -17,43 +19,26 @@ from nova.db.zero_downtime import (
 )
 
 
-class FakeMeta:
-    """Minimal Django model metadata used by migration tests."""
-
-    db_table = "test_model"
-
-    def __init__(self, field: IntegerField) -> None:
-        self._field = field
-
-    def get_field(self, name: str) -> IntegerField:
-        assert name == "value"
-        return self._field
-
-
-class FakeModel:
-    """Minimal model object required by AddFieldConcurrently."""
-
-    def __init__(self, field: IntegerField) -> None:
-        self._meta = FakeMeta(field)
-
-
-class FakeApps:
-    """Minimal apps registry used by migration tests."""
-
-    def __init__(self, model: FakeModel) -> None:
-        self.model = model
-
-    def get_model(self, app_label: str, model_name: str) -> FakeModel:
-        assert app_label == "test_app"
-        assert model_name == "TestModel"
-        return self.model
-
-
-class FakeState:
-    """Minimal migration state containing an apps registry."""
-
-    def __init__(self, apps: FakeApps) -> None:
-        self.apps = apps
+def postgres_operation():
+    """Render a real PostgreSQL schema editor against historical Django states."""
+    db = ConnectionHandler(
+        {"default": {"ENGINE": "django.db.backends.postgresql", "NAME": "test"}}
+    )["default"]
+    editor = db.schema_editor(collect_sql=True, atomic=False)
+    before = ProjectState()
+    migrations.CreateModel(
+        name="TestModel",
+        fields=[("id", models.AutoField(primary_key=True))],
+        options={"db_table": "test_model"},
+    ).state_forwards("test_app", before)
+    operation = AddFieldConcurrently(
+        model_name="TestModel",
+        name="value",
+        field=make_field(),
+    )
+    after = before.clone()
+    operation.state_forwards("test_app", after)
+    return operation, editor, before, after
 
 
 class FakeConnection:
@@ -61,12 +46,6 @@ class FakeConnection:
 
     def __init__(self, vendor: str) -> None:
         self.vendor = vendor
-        self.cursor_mock = MagicMock()
-        self.cursor_mock.__enter__.return_value = self.cursor_mock
-        self.cursor_mock.__exit__.return_value = False
-
-    def cursor(self) -> MagicMock:
-        return self.cursor_mock
 
 
 class FakeSchemaEditor:
@@ -137,64 +116,20 @@ class TestAddFieldConcurrently:
             )
 
     def test_database_forwards_executes_sql_on_postgresql(self) -> None:
-        field = make_field(null=True)
-        model = FakeModel(field)
-        apps = FakeApps(model)
-        to_state = FakeState(apps)
-        schema_editor = FakeSchemaEditor("postgresql")
-
-        operation = AddFieldConcurrently(
-            model_name="TestModel",
-            name="value",
-            field=field,
-        )
-
-        with patch.object(
-            field,
-            "db_type",
-            return_value="integer",
-        ) as db_type:
-            operation.database_forwards(
-                "test_app",
-                schema_editor,
-                MagicMock(),
-                to_state,
-            )
-
-        db_type.assert_called_once_with(schema_editor.connection)
-        schema_editor.connection.cursor_mock.execute.assert_called_once_with(
-            "ALTER TABLE test_model ADD COLUMN value integer"
-        )
+        operation, editor, before, after = postgres_operation()
+        with editor:
+            operation.database_forwards("test_app", editor, before, after)
+        assert editor.collected_sql == ['ALTER TABLE "test_model" ADD COLUMN "value" integer NULL;']
 
     def test_database_forwards_uses_field_database_type(self) -> None:
-        field = make_field(null=True)
-        model = FakeModel(field)
-        apps = FakeApps(model)
-        to_state = FakeState(apps)
-        schema_editor = FakeSchemaEditor("postgresql")
-
-        operation = AddFieldConcurrently(
-            model_name="TestModel",
-            name="value",
-            field=field,
-        )
-
-        with patch.object(
-            field,
-            "db_type",
-            return_value="custom_type",
-        ) as db_type:
-            operation.database_forwards(
-                "test_app",
-                schema_editor,
-                MagicMock(),
-                to_state,
-            )
-
-        db_type.assert_called_once_with(schema_editor.connection)
-        schema_editor.connection.cursor_mock.execute.assert_called_once_with(
-            "ALTER TABLE test_model ADD COLUMN value custom_type"
-        )
+        operation, editor, before, after = postgres_operation()
+        field = after.apps.get_model("test_app", "TestModel")._meta.get_field("value")
+        with editor, patch.object(field, "db_type", return_value="custom_type") as db_type:
+            operation.database_forwards("test_app", editor, before, after)
+        db_type.assert_called_with(connection=editor.connection)
+        assert editor.collected_sql == [
+            'ALTER TABLE "test_model" ADD COLUMN "value" custom_type NULL;'
+        ]
 
     def test_database_forwards_falls_back_for_non_postgresql(
         self,
@@ -231,36 +166,12 @@ class TestAddFieldConcurrently:
         )
 
     def test_database_forwards_logs_postgresql_success(self) -> None:
-        field = make_field(null=True)
-        model = FakeModel(field)
-        apps = FakeApps(model)
-        to_state = FakeState(apps)
-        schema_editor = FakeSchemaEditor("postgresql")
-
-        operation = AddFieldConcurrently(
-            model_name="TestModel",
-            name="value",
-            field=field,
-        )
-
-        with (
-            patch.object(
-                field,
-                "db_type",
-                return_value="integer",
-            ) as db_type,
-            patch("nova.db.zero_downtime.logger") as logger,
-        ):
-            operation.database_forwards(
-                "test_app",
-                schema_editor,
-                MagicMock(),
-                to_state,
-            )
-
-        db_type.assert_called_once_with(schema_editor.connection)
+        operation, editor, before, after = postgres_operation()
+        with editor, patch("nova.db.zero_downtime.logger") as logger:
+            operation.database_forwards("test_app", editor, before, after)
+        assert editor.collected_sql == ['ALTER TABLE "test_model" ADD COLUMN "value" integer NULL;']
         logger.info.assert_called_once_with(
-            "Added column %s concurrently without exclusive lock",
+            "Processed AddField for %s using Django's schema editor",
             "value",
         )
 
@@ -314,7 +225,7 @@ class TestCreateIndexConcurrently:
         )
 
         assert operation.sql == (
-            "CREATE INDEX CONCURRENTLY IF NOT EXISTS test_model_value_idx ON test_model (value)"
+            'CREATE INDEX CONCURRENTLY IF NOT EXISTS "test_model_value_idx" ON "test_model" ("value")'
         )
 
     def test_generates_sql_for_multiple_columns(self) -> None:
@@ -326,7 +237,7 @@ class TestCreateIndexConcurrently:
 
         assert operation.sql == (
             "CREATE INDEX CONCURRENTLY IF NOT EXISTS "
-            "test_model_a_b_idx ON test_model (field_a, field_b)"
+            '"test_model_a_b_idx" ON "test_model" ("field_a", "field_b")'
         )
 
     def test_generates_reverse_sql(self) -> None:
@@ -336,7 +247,7 @@ class TestCreateIndexConcurrently:
             columns=["value"],
         )
 
-        assert operation.reverse_sql == ("DROP INDEX IF EXISTS test_model_value_idx")
+        assert operation.reverse_sql == 'DROP INDEX IF EXISTS "test_model_value_idx"'
 
     def test_preserves_run_sql_kwargs(self) -> None:
         operation = CreateIndexConcurrently(
@@ -359,3 +270,99 @@ class TestCreateIndexConcurrently:
         )
 
         assert operation.state_operations == state_operations
+
+
+def test_concurrent_index_quotes_identifiers_in_both_directions() -> None:
+    operation = CreateIndexConcurrently(
+        "analytics.Report Rows", 'Daily "Totals"', ["select", "Mixed Case"]
+    )
+    assert operation.sql == (
+        'CREATE INDEX CONCURRENTLY IF NOT EXISTS "Daily ""Totals""" '
+        'ON "analytics"."Report Rows" ("select", "Mixed Case")'
+    )
+    assert operation.reverse_sql == 'DROP INDEX IF EXISTS "analytics"."Daily ""Totals"""'
+
+
+def test_concurrent_index_deconstruct_recreates_operation() -> None:
+    operation = CreateIndexConcurrently("report", "report_idx", ["title"], hints={"owner": "test"})
+    _, args, kwargs = operation.deconstruct()
+    restored = CreateIndexConcurrently(*args, **kwargs)
+    assert restored.sql == operation.sql
+    assert restored.reverse_sql == operation.reverse_sql
+    assert restored.hints == operation.hints
+
+
+@pytest.mark.django_db(transaction=True)
+def test_schema_editor_preserves_default_not_null_and_reversal() -> None:
+    app = "ddl_example"
+    table = "Nova DDL Example"
+    column = "select"
+    before = ProjectState()
+    migrations.CreateModel(
+        name="Record",
+        fields=[("id", models.AutoField(primary_key=True))],
+        options={"db_table": table},
+    ).state_forwards(app, before)
+    model = before.apps.get_model(app, "Record")
+    operation = AddFieldConcurrently(
+        model_name="record",
+        name="score",
+        field=models.IntegerField(default=7, db_column=column),
+    )
+    after = before.clone()
+    operation.state_forwards(app, after)
+
+    def columns():
+        with connection.cursor() as cursor:
+            infos = connection.introspection.get_table_description(cursor, table)
+        return {info.name: info for info in infos}
+
+    with connection.schema_editor() as editor:
+        editor.create_model(model)
+    try:
+        model.objects.create()
+        with connection.schema_editor() as editor:
+            operation.database_forwards(app, editor, before, after)
+        assert after.apps.get_model(app, "Record").objects.get().score == 7
+        assert not columns()[column].null_ok
+
+        if connection.vendor == "postgresql":
+            index_name = "Nova DDL Index"
+            index = CreateIndexConcurrently(table, index_name, [column])
+            with connection.schema_editor(atomic=False) as editor:
+                index.database_forwards(app, editor, after, after)
+            with connection.cursor() as cursor:
+                indexes = connection.introspection.get_constraints(cursor, table)
+            assert indexes[index_name]["columns"] == [column]
+            with connection.schema_editor(atomic=False) as editor:
+                index.database_backwards(app, editor, after, after)
+            with connection.cursor() as cursor:
+                assert index_name not in connection.introspection.get_constraints(cursor, table)
+
+        with connection.schema_editor() as editor:
+            operation.database_backwards(app, editor, after, before)
+        assert column not in columns()
+        assert model.objects.count() == 1
+    finally:
+        with connection.schema_editor() as editor:
+            editor.delete_model(model)
+
+
+def test_postgres_db_default_satisfies_add_field_guard() -> None:
+    field = models.IntegerField(db_default=7)
+    operation = AddFieldConcurrently(model_name="record", name="score", field=field)
+    assert operation.field.db_default == 7
+
+
+def test_concurrent_index_preserves_already_quoted_names() -> None:
+    operation = CreateIndexConcurrently('"my schema"."Order"', '"Daily Index"', ['"select"'])
+    assert operation.sql == (
+        'CREATE INDEX CONCURRENTLY IF NOT EXISTS "Daily Index" ON "my schema"."Order" ("select")'
+    )
+    assert operation.reverse_sql == 'DROP INDEX IF EXISTS "my schema"."Daily Index"'
+
+
+@pytest.mark.parametrize("columns", [[], [""], ["bad\x00name"]])
+def test_concurrent_index_rejects_invalid_columns(columns) -> None:
+    with pytest.raises(ValueError):
+        CreateIndexConcurrently("record", "record_idx", columns)

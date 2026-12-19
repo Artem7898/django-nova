@@ -6,13 +6,18 @@ from __future__ import annotations
 
 import time
 from collections import OrderedDict
-from collections.abc import Mapping
+from collections.abc import KeysView, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 from threading import RLock
-from typing import Any
+from typing import Any, Protocol
+from weakref import WeakValueDictionary
 
 from .protocol import TTL, CacheBackend
+
+
+class _MemoryIndex(Protocol):
+    def evict(self, key: str) -> None: ...
 
 
 @dataclass(slots=True)
@@ -41,6 +46,18 @@ class MemoryCacheBackend(CacheBackend):
         self._lock = RLock()
         self._maxsize = maxsize
         self._default_ttl = ttl
+        self._indexes: WeakValueDictionary[int, _MemoryIndex] = WeakValueDictionary()
+
+    def track_evictions(self, index: _MemoryIndex) -> tuple[RLock, KeysView[str]]:
+        """Synchronize reverse indexes with this store under the same lock."""
+        with self._lock:
+            self._indexes[id(index)] = index
+            return self._lock, self._data.keys()
+
+    def _discard(self, key: str) -> None:
+        if self._data.pop(key, None) is not None:
+            for index in self._indexes.values():
+                index.evict(key)
 
     @staticmethod
     def _now() -> float:
@@ -64,7 +81,7 @@ class MemoryCacheBackend(CacheBackend):
         expired_keys = [key for key, entry in self._data.items() if self._is_expired(entry, now)]
 
         for key in expired_keys:
-            del self._data[key]
+            self._discard(key)
 
     def get(self, key: str, default: Any | None = None) -> Any | None:
         with self._lock:
@@ -76,7 +93,7 @@ class MemoryCacheBackend(CacheBackend):
             now = self._now()
 
             if self._is_expired(entry, now):
-                del self._data[key]
+                self._discard(key)
                 return default
 
             self._data.move_to_end(key)
@@ -87,7 +104,7 @@ class MemoryCacheBackend(CacheBackend):
 
         with self._lock:
             if seconds is not None and seconds <= 0:
-                self._data.pop(key, None)
+                self._discard(key)
                 return
 
             self._purge_expired()
@@ -102,7 +119,7 @@ class MemoryCacheBackend(CacheBackend):
             self._data.move_to_end(key)
 
             while len(self._data) > self._maxsize:
-                self._data.popitem(last=False)
+                self._discard(next(iter(self._data)))
 
     def delete(self, key: str) -> bool:
         with self._lock:
@@ -112,15 +129,16 @@ class MemoryCacheBackend(CacheBackend):
                 return False
 
             if self._is_expired(entry, self._now()):
-                del self._data[key]
+                self._discard(key)
                 return False
 
-            del self._data[key]
+            self._discard(key)
             return True
 
     def clear(self) -> None:
         with self._lock:
-            self._data.clear()
+            for key in tuple(self._data):
+                self._discard(key)
 
     def get_many(self, keys: list[str]) -> Mapping[str, Any]:
         return {key: self.get(key) for key in keys}

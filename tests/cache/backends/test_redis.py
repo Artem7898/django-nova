@@ -108,14 +108,14 @@ def test_clear_scans_past_empty_pages() -> None:
     client = MagicMock()
     client.scan.side_effect = [
         (7, []),
-        (9, [b"nova:a"]),
-        (0, [b"nova:b"]),
+        (9, [b"nova:cache:a"]),
+        (0, [b"nova:cache:b"]),
     ]
     RedisCacheBackend(client=client).clear()
     assert [call.kwargs["cursor"] for call in client.scan.call_args_list] == [0, 7, 9]
     assert [call.args for call in client.delete.call_args_list] == [
-        (b"nova:a",),
-        (b"nova:b",),
+        (b"nova:cache:a",),
+        (b"nova:cache:b",),
     ]
     client.flushdb.assert_not_called()
     client.flushall.assert_not_called()
@@ -144,7 +144,7 @@ def test_positive_ttl_is_applied(
         backend.set("a", 1, ttl=ttl)
     limit = int((ttl.total_seconds() if isinstance(ttl, timedelta) else ttl) * 1000)
     for key in ["a", "b"] if bulk else ["a"]:
-        assert 0 < client.pttl(f"nova:{key}") <= limit
+        assert 0 < client.pttl(f"nova:cache:{key}") <= limit
         assert backend.get(key) in (1, 2)
 
 
@@ -160,7 +160,7 @@ def test_overwrite_without_ttl_removes_expiration(
     else:
         backend.set("key", 2)
     assert backend.get("key") == 2
-    assert client.pttl("nova:key") == -1
+    assert client.pttl("nova:cache:key") == -1
 
 
 OPERATIONS = ("get", "set", "delete", "clear", "get_many", "set_many", "delete_many")
@@ -212,3 +212,14 @@ def test_diagnostic_failure_returns_fallbacks() -> None:
     backend = RedisCacheBackend(client=client)
     assert backend.size() == -1
     assert backend.stats() == {"backend": "redis", "status": "error"}
+
+
+def test_default_clear_preserves_nova_coordination_keys(client):
+    external = ["nova:lock:job", "nova:rl:request", "nova:replica_lag"]
+    for key in external:
+        client.set(key, b"preserve")
+    backend = RedisCacheBackend(client=client)
+    backend.set("cached", 1)
+    backend.clear()
+    assert backend.get("cached") is None
+    assert client.mget(external) == [b"preserve"] * len(external)

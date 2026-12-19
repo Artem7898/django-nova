@@ -3,7 +3,7 @@ repos:
     hooks:
       - id: check-status
         name: Check Honest Status
-        entry: python scripts/generate_status.py --check
+        entry: uv run --locked python scripts/generate_status.py --check
         language: system
         pass_filenames: false
         always_run: true
@@ -11,7 +11,7 @@ repos:
 
       - id: check-readme-badge
         name: Check README Coverage Badge
-        entry: python scripts/update_badge.py --check
+        entry: uv run --locked python scripts/update_badge.py --check
         language: system
         pass_filenames: false
         always_run: true
@@ -19,7 +19,7 @@ repos:
 
       - id: pyright-project
         name: Pyright (via uv)
-        entry: uv run pyright
+        entry: uv run --locked pyright
         language: system
         pass_filenames: false
         always_run: true

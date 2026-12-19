@@ -81,7 +81,9 @@ not automatically copy the caller's context. If needed, use a fresh
 `contextvars.copy_context()` for each submission and run the callable in that
 context; do not enter the same `Context` concurrently from multiple threads.
 
-A queued Nova task is executed by an existing worker. Submission through
+The default Nova workers start with empty Python contexts, even when startup
+runs inside a request. Each attempt gets a separate task context so bindings
+from one handler cannot leak to retries or later work. Submission through
 `@nova_task` or `engine.submit()` does not itself capture the submitter's Nova
 bindings. Include required metadata in the payload and open a scope in the task
 body. Network requests and other processes likewise need explicit propagation.

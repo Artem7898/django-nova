@@ -1,165 +1,96 @@
-"""
-Stable baseline benchmark script.
-Disables GC to show real algorithmic performance without Python's pauses.
-Run: uv run python scripts/bench.py
-"""
+"""Run paired Django/Nova construction timings in fresh, sequential workers."""
 
-import gc
+from __future__ import annotations
+
+import argparse
+import json
 import os
+import statistics
+import subprocess
 import sys
 import timeit
-
-current_dir = os.path.dirname(os.path.abspath(__file__))
-project_root = os.path.join(current_dir, "..")
-
-sys.path.insert(0, os.path.join(project_root, "src"))
-
-import django  # noqa: E402
-from django.conf import settings  # noqa: E402
-
-if not settings.configured:
-    settings.configure(
-        SECRET_KEY="bench-secret-key",
-        INSTALLED_APPS=[
-            "django.contrib.contenttypes",
-            "nova",
-        ],
-        DATABASES={"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}},
-        USE_I18N=False,  # Отключаем i18n overhead
-        USE_TZ=False,  # Отключаем timezone overhead
-    )
-    django.setup()
-
-from django.db import models  # noqa: E402
-from pydantic import BaseModel, field_validator  # noqa: E402
-
-from nova.typing.models import NovaConfig, NovaModel  # noqa: E402
-
-# ============================================================================
-# Pure Pydantic (baseline)
-# ============================================================================
+from collections.abc import Callable
+from pathlib import Path
 
 
-class PurePydanticSchema(BaseModel):
-    name: str
-    h_index: int = 0
-
-    @field_validator("h_index")
-    @classmethod
-    def validate_h_index(cls, v: int) -> int:
-        if v < 0:
-            raise ValueError("h-index cannot be negative")
-        return v
+def measure(operation: Callable[[], object], iterations: int) -> float:
+    """Return microseconds per call. timeit restores the caller's GC state."""
+    return timeit.timeit(operation, number=iterations) * 1_000_000 / iterations
 
 
-# ============================================================================
-# Pure Django (ORM baseline)
-# ============================================================================
+def run_worker(index: int, repeats: int, iterations: int) -> dict[str, object]:
+    # Initialize Django only in the worker. Share inputs with the pyperf script.
+    from scripts.pyperf_bench import bench_django, bench_nova, bench_pydantic
+
+    django_model = bench_django()
+    nova_model = bench_nova()
+    dto = bench_pydantic()
+    for result in (django_model, nova_model, dto):
+        if (result.name, result.h_index) != ("Artem", 42):
+            raise ValueError("Benchmark inputs differ")
+    if nova_model.to_pydantic() != dto:
+        raise ValueError("Conversion and DTO output differ")
+
+    constructors = {"django": bench_django, "nova": bench_nova}
+    pairs = []
+    for repeat in range(repeats):
+        order = ("django", "nova") if (index + repeat) % 2 == 0 else ("nova", "django")
+        pairs.append({name: measure(constructors[name], iterations) for name in order})
+
+    return {
+        "pid": os.getpid(),
+        "construction_us": pairs,
+        "independent_us": {
+            "pydantic_validation": measure(bench_pydantic, iterations),
+            "to_pydantic": measure(nova_model.to_pydantic, iterations),
+        },
+    }
 
 
-class PureDjangoModel(models.Model):
-    name = models.CharField(max_length=300)
-    h_index = models.IntegerField(default=0)
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--processes", type=int, default=3)
+    parser.add_argument("--repeats", type=int, default=4)
+    parser.add_argument("--iterations", type=int, default=10_000)
+    parser.add_argument("--worker", type=int, help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    if min(args.processes, args.repeats, args.iterations) < 1:
+        parser.error("processes, repeats and iterations must be positive")
 
-    class Meta:
-        app_label = "nova"
-        managed = False
+    if args.worker is not None:
+        print(json.dumps(run_worker(args.worker, args.repeats, args.iterations)))
+        return
 
+    workers = []
+    for index in range(args.processes):
+        output = subprocess.check_output(
+            [
+                sys.executable,
+                "-m",
+                "scripts.bench",
+                "--worker",
+                str(index),
+                "--repeats",
+                str(args.repeats),
+                "--iterations",
+                str(args.iterations),
+            ],
+            cwd=Path(__file__).resolve().parents[1],
+            text=True,
+        )
+        workers.append(json.loads(output))
 
-# ============================================================================
-# Nova (Django + Nova layers)
-# ============================================================================
-
-
-class BenchNovaModel(NovaModel):
-    name = models.CharField(max_length=300)
-    h_index = models.IntegerField(default=0)
-
-    class Meta:
-        app_label = "nova"
-        managed = False
-
-    _nova_config = NovaConfig(pydantic_schema=PurePydanticSchema, cache_enabled=True)
-
-
-# ============================================================================
-# Benchmark
-# ============================================================================
-
-
-gc.disable()
-
-ITERATIONS = 100_000
-
-print(f"Running {ITERATIONS:,} iterations (GC Disabled)...\n")
-
-# 1. Pure Pydantic
-pydantic_time = timeit.timeit(
-    "PurePydanticSchema(name='Artem', h_index=42)",
-    globals=globals(),
-    number=ITERATIONS,
-)
-
-# 2. Pure Django
-django_time = timeit.timeit(
-    "PureDjangoModel(name='Artem', h_index=42)",
-    globals=globals(),
-    number=ITERATIONS,
-)
-
-# 3. Nova (Django + Nova)
-nova_time = timeit.timeit(
-    "BenchNovaModel(name='Artem', h_index=42)",
-    globals=globals(),
-    number=ITERATIONS,
-)
-
-# 4. Nova → Pydantic conversion (отдельно)
-nova_obj = BenchNovaModel(name="Artem", h_index=42)
-to_pydantic_time = timeit.timeit(
-    "nova_obj.to_pydantic()",
-    globals=globals(),
-    number=ITERATIONS,
-)
-
-# ============================================================================
-# Results
-# ============================================================================
+    report = {
+        "iterations": args.iterations,
+        "workers": workers,
+        "median_nova_minus_django_us": statistics.median(
+            pair["nova"] - pair["django"]
+            for worker in workers
+            for pair in worker["construction_us"]
+        ),
+    }
+    print(json.dumps(report, indent=2))
 
 
-pydantic_per_iter = (pydantic_time / ITERATIONS) * 1_000_000
-django_per_iter = (django_time / ITERATIONS) * 1_000_000
-nova_per_iter = (nova_time / ITERATIONS) * 1_000_000
-to_pydantic_per_iter = (to_pydantic_time / ITERATIONS) * 1_000_000
-
-print("=" * 60)
-print("BASELINE COMPARISON")
-print("=" * 60)
-print(f"Pure Pydantic:       {pydantic_per_iter:7.3f} µs/iter")
-print(
-    f"Pure Django Model:   {django_per_iter:7.3f} µs/iter  (+{django_per_iter - pydantic_per_iter:6.3f} µs vs Pydantic)"
-)
-print(
-    f"Nova Model:          {nova_per_iter:7.3f} µs/iter  (+{nova_per_iter - django_per_iter:6.3f} µs vs Django)"
-)
-print()
-print("=" * 60)
-print("OVERHEAD ANALYSIS")
-print("=" * 60)
-print(
-    f"Django overhead:     +{django_per_iter - pydantic_per_iter:6.3f} µs  ({(django_per_iter / pydantic_per_iter):.2f}x vs Pydantic)"
-)
-print(
-    f"Nova overhead:       +{nova_per_iter - django_per_iter:6.3f} µs  ({(nova_per_iter / django_per_iter):.2f}x vs Django)"
-)
-print(
-    f"Total overhead:      +{nova_per_iter - pydantic_per_iter:6.3f} µs  ({(nova_per_iter / pydantic_per_iter):.2f}x vs Pydantic)"
-)
-print()
-print("=" * 60)
-print("CONVERSION COST")
-print("=" * 60)
-print(f"Nova → Pydantic:     {to_pydantic_per_iter:7.3f} µs/iter  (per to_pydantic() call)")
-print("=" * 60)
-
-gc.enable()
+if __name__ == "__main__":
+    main()

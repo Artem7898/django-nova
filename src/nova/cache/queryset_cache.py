@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 import pickle
+from collections.abc import KeysView
 from dataclasses import dataclass, field
 from hashlib import sha256
 from io import BytesIO
@@ -18,6 +19,7 @@ from django.db import models as django_models
 from django.db.models.query import QuerySet
 
 from ..core.tracing import nova_span
+from .backends.memory import MemoryCacheBackend
 from .backends.protocol import CacheBackend
 from .dependencies import UncacheableQueryError, query_dependencies
 from .generation import (
@@ -50,7 +52,7 @@ def _query_digest(parts: tuple[Any, ...]) -> str:
 
 
 def _database_prefix(db: str) -> str:
-    return f"nova:qs:v4:{sha256(db.encode('utf-8')).hexdigest()}:"
+    return f"nova:qs:v5:{sha256(db.encode('utf-8')).hexdigest()}:"
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,7 +89,6 @@ class _QuerySetCacheState:
     """
 
     backend: CacheBackend
-    ttl: int
     lock: RLock = field(default_factory=_rlock_factory)
     model_keys: dict[str, set[str]] = field(default_factory=_model_keys_factory)
     key_models: dict[str, set[str]] = field(default_factory=_key_models_factory)
@@ -95,6 +96,25 @@ class _QuerySetCacheState:
     invalidated_keys: set[str] = field(default_factory=_invalidated_keys_factory)
     clear_failed: bool = False
     pending_generations: set[str] = field(default_factory=_invalidated_keys_factory)
+    memory_keys: KeysView[str] | None = field(default=None, init=False)
+
+    def __post_init__(self) -> None:
+        if isinstance(self.backend, MemoryCacheBackend):
+            self.lock, self.memory_keys = self.backend.track_evictions(self)
+
+    def evict(self, key: str) -> None:
+        # Keep failed deletions retryable until the backend confirms removal.
+        if key not in self.invalidated_keys:
+            self.unregister(key)
+
+    def unregister(self, key: str) -> None:
+        for name in self.key_models.pop(key, set()):
+            bucket = self.model_keys.get(name)
+            if bucket is not None:
+                bucket.discard(key)
+                if not bucket:
+                    del self.model_keys[name]
+        self.invalidated_keys.discard(key)
 
 
 class QuerySetCache[T: django_models.Model]:
@@ -133,15 +153,13 @@ class QuerySetCache[T: django_models.Model]:
         ttl: int = 300,
         _state: _QuerySetCacheState | None = None,
     ) -> None:
+        self._ttl = ttl
         if _state is not None:
             self._state = _state
         elif backend is None:
             self._state = _get_default_state()
         else:
-            self._state = _QuerySetCacheState(
-                backend=backend,
-                ttl=ttl,
-            )
+            self._state = _QuerySetCacheState(backend=backend)
 
     #
     # Internal helpers
@@ -292,7 +310,7 @@ class QuerySetCache[T: django_models.Model]:
                 )
                 return False
         try:
-            backend.set(snapshot.key, detached, ttl=self._state.ttl)
+            backend.set(snapshot.key, detached, ttl=self._ttl)
         except Exception:
             if not snapshot.generations:
                 raise
@@ -392,22 +410,12 @@ class QuerySetCache[T: django_models.Model]:
         state = self._state
 
         with state.lock:
+            if state.memory_keys is not None and key not in state.memory_keys:
+                return
             for name in names:
                 state.model_keys.setdefault(name, set()).add(key)
 
             state.key_models.setdefault(key, set()).update(names)
-
-    def _unregister_key(self, key: str) -> None:
-        """Forget an entry only after its removal has been acknowledged."""
-        state = self._state
-        with state.lock:
-            for name in state.key_models.pop(key, set()):
-                bucket = state.model_keys.get(name)
-                if bucket is not None:
-                    bucket.discard(key)
-                    if not bucket:
-                        del state.model_keys[name]
-            state.invalidated_keys.discard(key)
 
     #
     # Public API
@@ -585,7 +593,7 @@ class QuerySetCache[T: django_models.Model]:
                         )
                     else:
                         # False also confirms that the key is already absent.
-                        self._unregister_key(key)
+                        state.unregister(key)
 
             if deleted:
                 logger.debug(
@@ -666,12 +674,7 @@ def _get_default_state() -> _QuerySetCacheState:
     global _default_state
 
     if _default_state is None:
-        from .backends.memory import MemoryCacheBackend
-
-        _default_state = _QuerySetCacheState(
-            backend=MemoryCacheBackend(),
-            ttl=300,
-        )
+        _default_state = _QuerySetCacheState(backend=MemoryCacheBackend())
 
     return _default_state
 
