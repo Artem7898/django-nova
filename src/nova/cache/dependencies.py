@@ -11,7 +11,7 @@ from typing import Any, cast
 
 from django.core.exceptions import FieldDoesNotExist
 from django.db import router
-from django.db.models import Manager, Model
+from django.db.models import JSONField, Manager, Model, Value
 from django.db.models.expressions import RawSQL, Subquery
 from django.db.models.query import QuerySet
 from django.db.models.sql.query import Query
@@ -118,6 +118,17 @@ def query_dependencies(queryset: object) -> QueryDependencies | None:
         raise UncacheableQueryError("This query plan requires uncached execution")
     if meta.proxy:
         raise UncacheableQueryError("Proxy-model signal dependencies are not inferred")
+    # SQL and bound parameters do not identify Python-side converters.
+    # Only ordinary JSON literals have a known, fixed conversion here.
+    for expression in query.annotation_select.values():
+        output: Any = expression.output_field
+        if (
+            type(expression) is not Value
+            or type(output) is not JSONField
+            or output.decoder is not None
+            or output.encoder is not None
+        ):
+            raise UncacheableQueryError("Annotation converters require uncached execution")
     seen: set[int] = set()
     expressions: list[Any] = [query.where, *query.annotations.values(), *query.select]
     expressions.extend(query.order_by)

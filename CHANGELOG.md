@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   respecting explicit aliases and earlier routers. [D2]
 - Propagate db_manager() database selection and hints to async querysets for reads and writes.
   [D3]
+- Bypass ambiguous annotated QuerySets and use v5 result keys to prevent type collisions. [K1]
 
 ## [0.6.6] - 2026-12-08
 

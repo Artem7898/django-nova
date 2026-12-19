@@ -50,7 +50,7 @@ def _query_digest(parts: tuple[Any, ...]) -> str:
 
 
 def _database_prefix(db: str) -> str:
-    return f"nova:qs:v4:{sha256(db.encode('utf-8')).hexdigest()}:"
+    return f"nova:qs:v5:{sha256(db.encode('utf-8')).hexdigest()}:"
 
 
 @dataclass(frozen=True, slots=True)

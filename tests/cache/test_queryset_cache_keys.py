@@ -167,3 +167,30 @@ def test_statically_empty_queryset_can_be_cached_without_sql(
     with django_assert_num_queries(0):
         assert cache.get_or_set(query) == []
         assert cache.get(query) == []
+
+
+@pytest.mark.parametrize("integer_first", [True, False])
+def test_equal_sql_cannot_reuse_another_annotation_converter(transactional_db, integer_first):
+    from django.db import models
+
+    from tests.models import CachedItem
+
+    CachedItem.objects.create(name="first", value=1)
+    cache = QuerySetCache(backend=MemoryCacheBackend())
+
+    def annotated(output):
+        return CachedItem.objects.annotate(
+            number=models.ExpressionWrapper(models.Value(1.9), output_field=output)
+        ).values_list("number", flat=True)
+
+    integer = annotated(models.IntegerField())
+    floating = annotated(models.FloatField())
+    assert integer.query.sql_with_params() == floating.query.sql_with_params()
+    first, second = (integer, floating) if integer_first else (floating, integer)
+    for query in (first, second):
+        expected = list(query.all())
+        actual = cache.get_or_set(query)
+        assert actual == expected
+        assert type(actual[0]) is type(expected[0])
+    assert cache.get(first) is None
+    assert cache.get(second) is None

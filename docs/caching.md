@@ -47,6 +47,11 @@ those scopes. Query plans whose dependencies cannot be determined use uncached
 execution; custom `Prefetch`, raw SQL, subqueries, and routing can cross that
 boundary. Review `nova.cache.dependencies` when introducing a new query shape.
 
+Selected annotations bypass the cache because identical SQL can produce different
+Python values through Django's output field converters. The only exception is a
+plain `Value` with an uncustomized `JSONField`. Result keys use namespace
+`nova:qs:v5` so old entries cannot be reused.
+
 Bulk writes and raw SQL may bypass the relevant signals. Arrange explicit
 invalidation after commit for every affected model/database scope, including a
 through table when changing its rows directly. Cache TTL is not a replacement
