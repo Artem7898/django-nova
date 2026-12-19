@@ -105,3 +105,33 @@ def test_file_field_is_serialized_as_string() -> None:
         "attachment": "report.txt",
     }
     FileProjectionSchema.model_validate(data)
+
+
+@isolate_apps()
+def test_scalar_foreign_keys_round_trip_without_resolving_relations() -> None:
+    from nova import NovaConfig, NovaModel
+
+    class Reference(BaseModel):
+        owner: int | None
+        country: str
+
+    class Owner(NovaModel):
+        code = models.CharField(max_length=32, unique=True)
+
+        class Meta:
+            app_label = "serialization_contract_tests"
+
+    class Record(NovaModel):
+        owner = models.ForeignKey(Owner, null=True, on_delete=models.SET_NULL)
+        country = models.ForeignKey(Owner, to_field="code", on_delete=models.CASCADE)
+        _nova_config = NovaConfig(pydantic_schema=Reference)
+
+        class Meta:
+            app_label = "serialization_contract_tests"
+
+    for owner_id in (42, None):
+        original = Record(owner_id=owner_id, country_id="sample")
+        restored = Record.from_pydantic(original.to_pydantic())
+        assert restored.owner_id == owner_id
+        assert restored.country_id == "sample"
+        assert restored.to_pydantic() == original.to_pydantic()

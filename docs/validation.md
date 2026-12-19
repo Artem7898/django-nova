@@ -71,4 +71,9 @@ That may execute SQL if the relation was not loaded. Do not assume that nested
 serialization is safe in an async context without preparing its data. Nested
 M2M and reverse-relation payloads are not implied by the scalar API.
 
+`from_pydantic()` accepts scalar foreign keys under their Django field name,
+including nullable references and `to_field` values. Nova assigns the storage
+attribute (for example, `owner_id`) without fetching the related row. Nested
+writes need an explicit application mapping.
+
 See the [validation API](api/validation.md) for signatures.

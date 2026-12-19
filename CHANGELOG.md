@@ -38,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Propagate database and async access failures through the Pydantic bridge. [V3]
 - Keep generated UUID defaults for persistence, preserve excluded inputs during PATCH and
   respect string validation aliases. [V4]
+- Round-trip scalar foreign keys, including nullable and to_field references, without fetching
+  related objects. [V5]
 
 ## [0.6.6] - 2026-12-08
 
