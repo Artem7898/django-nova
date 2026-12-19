@@ -242,6 +242,9 @@ articles = list(queryset)
 ```
 
 The selected joins, prefetches, and deferred fields depend on the model/schema.
+If both `author` and `editor` use the same nested profile schema, the planner
+joins both `author__profile` and `editor__profile`. Cycle detection is local
+to each path.
 Measure query counts for your actual workload; `.auto()` is not a universal
 performance guarantee.
 

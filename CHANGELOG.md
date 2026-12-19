@@ -41,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Round-trip scalar foreign keys, including nullable and to_field references, without fetching
   related objects. [V5]
 - Accept JSON primitives in generated schemas and honor the JSON field's nullability. [F2]
+- Plan nested joins independently when sibling foreign keys reuse a schema, preventing lazy
+  SQL during serialization. [Q1]
 
 ## [0.6.6] - 2026-12-08
 
