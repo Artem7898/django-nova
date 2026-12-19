@@ -1483,7 +1483,9 @@ to the worker. Worker changes do not flow back. Plain thread-pool submission doe
 not automatically copy the caller's context. If needed, use a fresh
 <code>contextvars.copy_context()</code> for each submission and run the callable in that
 context; do not enter the same <code>Context</code> concurrently from multiple threads.</p>
-<p>A queued Nova task is executed by an existing worker. Submission through
+<p>The default Nova workers start with empty Python contexts, even when startup
+runs inside a request. Each attempt gets a separate task context so bindings
+from one handler cannot leak to retries or later work. Submission through
 <code>@nova_task</code> or <code>engine.submit()</code> does not itself capture the submitter's Nova
 bindings. Include required metadata in the payload and open a scope in the task
 body. Network requests and other processes likewise need explicit propagation.</p>

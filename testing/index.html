@@ -829,6 +829,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#release-checks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Release checks
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#benchmarks-and-scripts" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -916,6 +927,17 @@
     <span class="md-ellipsis">
       
         Preparatory collection and automatic GC
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#runtime-security-baseline" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Runtime security baseline
       
     </span>
   </a>
@@ -1444,6 +1466,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#release-checks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Release checks
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#benchmarks-and-scripts" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1537,6 +1570,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#runtime-security-baseline" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Runtime security baseline
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1573,6 +1617,14 @@ configured remote services may skip. <code>-rs</code> prints their reasons; the 
 a running container alone does not select an integration fixture.</p>
 <p>Pyright respects the repository's exclusions and exceptions. A clean run is not
 a claim that every module is checked with unrestricted strict typing.</p>
+<p>CI runs SQLite on Python 3.12 and 3.13 and checks formatting with Ruff.
+A separate Python 3.12 job runs the isolated example with the lowest resolvable
+direct runtime dependencies. That job checks compatibility only. Use the locked
+environment for normal development and the latest security patches for deployment.
+The PostgreSQL job requires at least one test and no skips. To repeat its skip
+check locally, add <code>--junitxml=test-results.xml</code> to the service test command
+and run <code>uv run --locked python scripts/check_service_tests.py test-results.xml</code>
+after pytest succeeds.</p>
 <h2 id="full-service-run-and-coverage">Full service run and coverage</h2>
 <p>The development checkout uses PostgreSQL on <code>55432</code>, Redis on <code>56379</code>, and
 Memcached on <code>51211</code>. The following command needs both compose files and the
@@ -1604,6 +1656,13 @@ does not reveal the number or reason of skipped tests.</p>
   -f compose.test.yaml -f compose.memcached.test.yaml down
 </code></pre>
 <h2 id="refresh-status-from-the-same-snapshot">Refresh status from the same snapshot</h2>
+<p>The PostgreSQL job archives <code>coverage.xml</code> under the tested commit SHA with
+Redis and Memcached enabled. The SQLite documentation build leaves the
+checked-in report and badge unchanged. To check a snapshot, use the service
+artifact for the same revision and run both commands before regenerating files.</p>
+<pre><code class="language-bash">uv run --locked python scripts/generate_status.py --check &amp;&amp;
+uv run --locked python scripts/update_badge.py --check
+</code></pre>
 <p>After the coverage command succeeds, use that XML to update both generated files:</p>
 <pre><code class="language-bash">uv run --locked python scripts/generate_status.py --write \
 &amp;&amp; uv run --locked python scripts/generate_status.py --check \
@@ -1630,12 +1689,34 @@ warnings. For a local preview:</p>
 </code></pre>
 <p>See <a href="https://www.mkdocs.org/user-guide/configuration/">MkDocs configuration</a> and
 <a href="https://docs.astral.sh/uv/guides/scripts/">uv script dependencies</a> for these options.</p>
-<p>The documentation workflow builds on pull requests and publishes after a push
-to <code>main</code>. On GitHub, open <strong>Actions → Docs &amp; Status → the run → build</strong> and
-expand <strong>Build MkDocs</strong> and <strong>Deploy to GitHub Pages</strong>. A skipped deploy on a pull
-request is expected. Confirm the published URL under <strong>Settings → Pages</strong> after
-merging; a successful site build alone does not prove a successful publication.</p>
+<p>The documentation workflow builds and uploads the site with read-only repository
+access. Only a push to <code>main</code> runs the separate <strong>deploy</strong> job with write access.
+It downloads the same run's <code>docs-site</code> artifact and publishes it without rebuilding.
+In <strong>Actions → Docs &amp; Status</strong>, inspect <strong>build</strong> for MkDocs errors and <strong>deploy</strong>
+for publication errors. A skipped deployment on a pull request is expected.
+Confirm the published URL under <strong>Settings → Pages</strong> after merging.</p>
+<h2 id="release-checks">Release checks</h2>
+<p>Publishing a GitHub release reruns the test workflow on the release commit.
+Only after those jobs pass does the build job create distributions with the
+locked build tools. For a local check, start with an empty <code>dist/</code> directory
+and the locked development environment. Substitute your release tag below.</p>
+<pre><code class="language-bash">uv run --locked python -m build --no-isolation
+uv run --locked python scripts/check_release.py v0.6.6
+uv run --locked twine check --strict dist/*
+</code></pre>
+<p>The tag, project version, filenames and embedded metadata must agree. The
+publication job receives only the checked artifact and requests the OIDC token
+for PyPI. Keep the action commit IDs and uv version in all workflows up to date
+when refreshing the development toolchain.</p>
 <h2 id="benchmarks-and-scripts">Benchmarks and scripts</h2>
+<p>The SQLite tables in <code>benchmarks/results/REPORT-local-sqlite.md</code> are historical.
+The raw data identifies source hashes but has no Git revision. For a new
+comparison, run <code>uv run --locked pytest -q -s benchmarks/queryset_cache_cost.py</code>
+at each clean, pinned revision with the same database, cache servers, versions
+and benchmark settings. Set both service variables from the full run and
+choose a new <code>NOVA_BENCH_OUTPUT</code> JSON file per run. Retain the raw samples and
+check the recorded Git SHA, source hashes, <code>configuration</code> and <code>complete</code> flag
+before comparing the same rows, operations and backends.</p>
 <p>The default test path is <code>tests</code>; workload benchmarks run explicitly:</p>
 <pre><code class="language-bash">NOVA_TEST_REDIS_URL=redis://127.0.0.1:56379/0 \
 NOVA_TEST_MEMCACHED_SERVER=127.0.0.1:51211 \
@@ -1851,6 +1932,15 @@ empty/nonempty summaries. The existing <code>loads()</code> latency experiment i
 or one <code>gc.collect(2)</code>. See <a href="../gc-preparation/">Preparatory collection</a> for
 adjacent pairs within each profile, the 32-process matrix, full GC accounting
 and zero-based event positions. Preparation stays outside read latency.</p>
+<h2 id="runtime-security-baseline">Runtime security baseline</h2>
+<p>The development lock uses Django 5.2.20 and sqlparse 0.6.1 to pick up security
+fixes. The application installing the wheel resolves its own dependencies.
+Keep those dependencies patched independently of this repository's lock.</p>
+<p>The local status, badge and type-check hooks use <code>uv run --locked</code>. Keep a
+fresh coverage report for the status checks. Root-level profiler output,
+the local pytest log, the directory listing and <code>bench-models-v3.json</code> are
+local diagnostics. Store reproducible benchmark evidence with its methodology
+under <code>benchmarks/results/</code>.</p>
 
 
 

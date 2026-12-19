@@ -343,6 +343,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#environment-settings-helper" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Environment settings helper
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1327,6 +1338,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#environment-settings-helper" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Environment settings helper
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1374,6 +1396,10 @@
 <p>These ranges come from the package manifest and do not mean that every version
 combination has been tested. SQLite supports a local demo and many tests;
 PostgreSQL, Redis, and Memcached are used by their respective integration suites.</p>
+<p>For deployments, use the latest security patch of Django 5.2 LTS. Django
+5.0 and 5.1 remain in the installation range for compatibility only. See the
+<a href="https://github.com/Artem7898/django-nova/blob/main/SECURITY.md">security policy</a>
+for supported versions and vulnerability reporting.</p>
 <h2 id="install-in-an-application">Install in an application</h2>
 <pre><code class="language-bash">uv add django-nova
 </code></pre>
@@ -1410,6 +1436,18 @@ clone contains only changes already pushed to the repository. <code>--locked</co
 a manifest/lockfile mismatch rather than updating the lockfile implicitly.</p>
 <p>See the <a href="../quickstart/">demo</a> and <a href="../testing/">testing guide</a> for expected output
 and integration setup.</p>
+<h2 id="environment-settings-helper">Environment settings helper</h2>
+<p><code>nova.core.config.NovaSettings</code> reads environment variables such as
+<code>SECRET_KEY</code>, <code>DATABASE_URL</code>, <code>NOVA_CACHE_BACKEND</code>, <code>NOVA_CACHE_TTL</code> and
+<code>NOVA_REDIS_URL</code>. Set real application values before calling
+<code>to_django_settings()</code> and apply the mapping to your Django settings module
+before importing <code>nova.conf</code>. Treat the mapping as confidential.</p>
+<p>Use a single-host PostgreSQL URL (<code>postgres://</code> or <code>postgresql://</code>) and
+percent-encode special characters in credentials. The helper populates
+Django's database keys and forwards connection options such as <code>sslmode</code>.
+It also exports the flat <code>NOVA_*</code> keys used by the runtime configuration.
+The nested <code>NOVA</code> mapping and the original database <code>URL</code> remain available for
+compatibility. Per-model validation and task worker startup are separate.</p>
 
 
 

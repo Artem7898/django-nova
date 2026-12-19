@@ -678,6 +678,24 @@
         
       
       
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tracing
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
       <a href="./" class="md-nav__link md-nav__link--active">
         
   
@@ -694,6 +712,47 @@
   
 
       </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#redis-lifecycle-logging" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Redis lifecycle logging
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#error-data" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Error data
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
       
     </li>
   
@@ -1218,6 +1277,36 @@
     
   
   
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#redis-lifecycle-logging" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Redis lifecycle logging
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#error-data" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Error data
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
 </nav>
                   </div>
                 </div>
@@ -1266,6 +1355,18 @@ Python context; propagating data across processes or a network requires an
 explicit transport. See <a href="../context/">Context semantics</a> for nested restoration,
 async task isolation, cancellation, and the logging bridge's boundaries.</p>
 <p>See the <a href="../api/core/">Core API</a> for the full signatures.</p>
+<h2 id="redis-lifecycle-logging">Redis lifecycle logging</h2>
+<p>Nova logs client initialization and shutdown failures without the connection URL
+or exception text. Asynchronous shutdown still raises the original exception so
+callers can retry. Treat that exception as sensitive in application logs.</p>
+<h2 id="error-data">Error data</h2>
+<p>For ordinary exceptions Nova reports the class name in the span status and a
+sanitized exception event without the original message or traceback. The caller
+still receives the original exception. Task failure logs include the ID and
+attempt count. Pydantic conversion failures expose field names and error codes
+instead of rejected values. Treat chained exceptions, Django validator messages,
+application-supplied attributes and task results as sensitive. Do not forward
+them to untrusted clients or exporters.</p>
 
 
 

@@ -1360,7 +1360,9 @@ implementation. The stages run in this order:</p>
 </ol>
 <p>An earlier failure stops later stages. Nova reports validation failures as
 <code>NovaValidationError</code>; database errors remain a separate persistence concern.
-Pre-save checks cannot replace database constraints under concurrent writes.</p>
+Database read failures and Django's <code>SynchronousOnlyOperation</code> during schema
+conversion propagate unchanged. Pre-save checks cannot replace database
+constraints under concurrent writes.</p>
 <h2 id="strictness-and-conversion">Strictness and conversion</h2>
 <p><code>NovaConfig(strict_validation=False)</code> disables only the Pydantic save stage.
 Django field validation, conversion, <code>clean()</code>, uniqueness, and constraints
@@ -1369,7 +1371,13 @@ still run. It is unrelated to Pydantic's own strict type-coercion configuration.
 Pydantic coercion alone does not rewrite Django fields; the subsequent Django
 field stage normalizes values before <code>clean()</code>. The <a href="../quickstart/">demo</a>
 exercises a Decimal value supplied as a string.</p>
-<p><code>save(update_fields=...)</code> retains full-model validation. <code>QuerySet.update()</code>,
+<p><code>save(update_fields=...)</code> retains full-model validation. For a nonempty
+partial update, Nova also reads the stored row inside a transaction on the
+write database, using <code>SELECT FOR UPDATE</code> where supported. Nova validates the proposed combination of stored and updated values.
+A clean hook that changes this projected row requires a full save. Validators
+and clean hooks should be free of side effects because they can run twice.
+Use database constraints to guard invariants across writers and save hooks.</p>
+<p><code>QuerySet.update()</code>,
 <code>bulk_create()</code>, and <code>bulk_update()</code> bypass model <code>save()</code> and its validation.
 Directly calling <code>clean()</code> also omits the preceding field-conversion stage.</p>
 <h2 id="generated-and-explicit-schemas">Generated and explicit schemas</h2>
@@ -1378,6 +1386,10 @@ Unknown fields use <code>Any</code>, which preserves values without a specialize
 type check. Nullable fields, generated timestamps, primary keys, defaults, and
 Decimal digit constraints are handled separately. Callable defaults are retained
 as factories rather than evaluated while compiling a schema.</p>
+<p>A generated <code>JSONField</code> schema accepts objects, arrays, strings, numbers and
+booleans. Top-level <code>None</code> requires <code>null=True</code> on a regular JSON field. JSON
+values nested in arrays or objects can still contain null. Django's field
+validation and configured encoder determine whether a value can be saved.</p>
 <p><code>auto_now</code> and <code>auto_now_add</code> fields are optional before persistence; Django sets
 their values during save. An explicit <code>pydantic_schema</code> controls its own required
 fields and defaults. Nova does not rewrite that schema from Django metadata.</p>
@@ -1400,6 +1412,10 @@ schema. <code>to_pydantic()</code> validates that dictionary against the selecte
 That may execute SQL if the relation was not loaded. Do not assume that nested
 serialization is safe in an async context without preparing its data. Nested
 M2M and reverse-relation payloads are not implied by the scalar API.</p>
+<p><code>from_pydantic()</code> accepts scalar foreign keys under their Django field name,
+including nullable references and <code>to_field</code> values. Nova assigns the storage
+attribute (for example, <code>owner_id</code>) without fetching the related row. Nested
+writes need an explicit application mapping.</p>
 <p>See the <a href="../api/validation/">validation API</a> for signatures.</p>
 
 

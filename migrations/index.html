@@ -706,6 +706,24 @@
         
       
       
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrations
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
       <a href="./" class="md-nav__link md-nav__link--active">
         
   
@@ -722,6 +740,58 @@
   
 
       </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#database-routing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Database routing
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#chunked-data-migrations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Chunked data migrations
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#replica-reads" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Replica reads
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
       
     </li>
   
@@ -1218,6 +1288,47 @@
     
   
   
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#database-routing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Database routing
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#chunked-data-migrations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Chunked data migrations
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#replica-reads" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Replica reads
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
 </nav>
                   </div>
                 </div>
@@ -1240,23 +1351,81 @@
 <p>Use ordinary Django migrations for model changes. <code>TypedField</code> has dedicated
 tests for reconstruction, schema changes, reversal, and ORM round trips on SQLite
 and PostgreSQL. The <a href="../quickstart/">demo</a> includes a small real migration.</p>
+<p>New tables and field alterations use the wrapped scalar field's Django type
+for database checks, including the nonnegative constraint on
+<code>TypedField(models.PositiveIntegerField())</code>. Upgrading Nova alone cannot repair
+an existing table. Inspect its constraints and negative values, resolve any
+invalid rows and add the missing check in an explicit application migration.
+Review the SQL on each backend before deployment.</p>
 <p>Names in <code>nova.db.zero_downtime</code> do not guarantee a lock-free deployment.
 Migration behavior depends on PostgreSQL, the operation, transaction boundaries,
 and concurrent traffic.</p>
-<p><code>CreateIndexConcurrently</code> emits PostgreSQL <code>CREATE INDEX CONCURRENTLY</code>. PostgreSQL
+<p><code>CreateIndexConcurrently</code> emits PostgreSQL <code>CREATE INDEX CONCURRENTLY</code>.
+Use an optional schema prefix for the table (<code>schema.table</code>) and supply the index
+name and each column as individual identifiers. Nova quotes them and preserves
+case. Use a reviewed Django migration for expressions or sort directions. PostgreSQL
 does not allow that command inside a transaction block, so its migration must be
 non-atomic. Its current reverse SQL is an ordinary <code>DROP INDEX</code>; reverse behavior
 must be reviewed independently. Consult the
 <a href="https://www.postgresql.org/docs/16/sql-createindex.html">PostgreSQL CREATE INDEX reference</a>.</p>
-<p><code>AddFieldConcurrently</code> is experimental. Its PostgreSQL path issues an <code>ALTER TABLE
-ADD COLUMN</code> statement directly. That statement takes a table lock, and the helper
-does not reproduce the complete field-definition behavior of Django's schema
-editor. Prefer standard Django migrations when you need those guarantees. See the
+<p><code>AddFieldConcurrently</code> is experimental. It delegates to Django's <code>AddField</code>
+and schema editor on every backend. Use a nullable field or supply <code>default</code>
+or <code>db_default</code>. Django applies its normal rules for filling existing rows,
+nullability, constraints, and reversal. PostgreSQL still takes a table lock.
+Review existing columns created with earlier versions against their migration
+state and use a corrective migration if needed. See the
 <a href="https://www.postgresql.org/docs/16/sql-altertable.html">PostgreSQL ALTER TABLE reference</a>.</p>
 <p>Test forward and reverse operations on a disposable PostgreSQL database before
 using a migration on application data. A successful SQLite test does not verify
 PostgreSQL locking behavior.</p>
 <p>See the <a href="../api/db/">database API</a>.</p>
+<h2 id="database-routing">Database routing</h2>
+<p><code>nova.db.router.NovaDatabaseRouter</code> accepts Django's relation and migration
+hints, including historical models. It leaves both decisions to subsequent
+routers and Django's default rules.</p>
+<p>Writes to instances loaded from <code>NOVA_REPLICA_DB_ALIAS</code> are routed to
+<code>NOVA_PRIMARY_DB_ALIAS</code> (default <code>"default"</code>). A custom primary also handles
+new instances and unbound writes. Place more specific routers first when
+using multiple database groups. Instances bound to unrelated aliases retain
+Django's routing behavior. Explicit <code>using=</code> takes precedence.</p>
+<p><code>AsyncNovaManager.db_manager(alias, hints=...)</code> carries the selected alias
+and router hints into the queryset for both reads and writes, including
+<code>aget()</code> and <code>acreate()</code>.</p>
+<h2 id="chunked-data-migrations">Chunked data migrations</h2>
+<p>Use a module-level callback so Django's migration writer can serialize it.
+Pass both names from the historical model. Existing calls without names still
+target <code>app.Model</code>. The batch size must be positive and the primary key must be
+stable and sortable. Use the schema editor's alias for writes in the callback.</p>
+<pre><code class="language-python">from django.db import migrations
+from nova.db import chunked_migration
+
+
+def mark_ready(apps, schema_editor, *, pks):
+    record = apps.get_model(&quot;jobs&quot;, &quot;Record&quot;)
+    rows = record.objects.using(schema_editor.connection.alias)
+    rows.filter(pk__in=pks).update(ready=True)
+
+
+class Migration(migrations.Migration):
+    atomic = False
+    dependencies = [(&quot;jobs&quot;, &quot;0001_initial&quot;)]
+    operations = [
+        chunked_migration(mark_ready, 500, app_label=&quot;jobs&quot;, model_name=&quot;Record&quot;)
+    ]
+</code></pre>
+<p>Each callback runs in an atomic block on the selected database. A non-atomic
+migration allows completed batches to commit independently. Make the callback
+safe to repeat after an interruption. Reversal is a no-op.</p>
+<h2 id="replica-reads">Replica reads</h2>
+<p>Use <code>with queryset.using_replica():</code> around evaluation of reads that can tolerate
+replication lag. Nested scopes restore the previous choice. A write through
+the router cancels outstanding replica requests in the current context.
+Requests are local to the execution context. New tasks inherit a copy of the
+creating context, so enter the scope only where replica reads are intended.</p>
+<p>The lag monitor must refresh <code>nova:replica_lag</code> in Redis using
+<code>report_replica_lag(milliseconds)</code>. After the configured check interval, an
+expired, missing, invalid or excessive lag measurement sends reads to the
+primary, including reads with a replica-bound instance hint.</p>
 
 
 

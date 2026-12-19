@@ -555,6 +555,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#remote-cache-trust" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Remote cache trust
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#clearing-a-shared-cache" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Clearing a shared cache
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#failures-and-object-ownership" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1328,6 +1350,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#remote-cache-trust" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Remote cache trust
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#clearing-a-shared-cache" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Clearing a shared cache
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#failures-and-object-ownership" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1378,6 +1422,11 @@ release.</p>
 <p>Set <code>cache_enabled=True</code> in the model's <code>NovaConfig</code>. Nova's app configuration
 connects invalidation for enabled models at Django startup. The default
 <code>QuerySetCache</code> and <code>get_default_cache()</code> share the default process-local state.</p>
+<p>The instance filling a cache miss sets the lifetime of that entry with its
+<code>ttl</code> argument (default 300 seconds), even when sharing the default backend.
+This explicit TTL overrides the memory backend's own default. A hit by another
+instance keeps the original deadline. Use separate backends if readers need
+different freshness guarantees.</p>
 <p>For a custom backend, create a cache at application startup and connect
 invalidation to that same cache in every reader and writer process:</p>
 <pre><code class="language-python">from nova.cache.invalidation import connect_invalidation
@@ -1395,6 +1444,8 @@ Django queryset evaluation without the cache API keeps Django's behavior.</p>
 <h2 id="invalidation-and-concurrent-writes">Invalidation and concurrent writes</h2>
 <p>Signal-driven invalidation runs after a successful commit on the signal's
 database alias. Rollback discards it. In autocommit mode it runs immediately.
+In multi-table inheritance, saving a child also invalidates the cache for its
+concrete parent tables, even for a partial update.
 Cache reads inside <code>atomic()</code> or with autocommit disabled use the database.</p>
 <p>Backends implementing the shared generation contract store a token for each
 model/database scope. Result keys include the generations captured before SQL.
@@ -1406,11 +1457,45 @@ through tables. Save/delete signals and supported M2M manager changes invalidate
 those scopes. Query plans whose dependencies cannot be determined use uncached
 execution; custom <code>Prefetch</code>, raw SQL, subqueries, and routing can cross that
 boundary. Review <code>nova.cache.dependencies</code> when introducing a new query shape.</p>
+<p>Selected annotations bypass the cache because identical SQL can produce different
+Python values through Django's output field converters. The only exception is a
+plain <code>Value</code> with an uncustomized <code>JSONField</code>. Result keys use namespace
+<code>nova:qs:v5</code> so old entries cannot be reused.</p>
 <p>Bulk writes and raw SQL may bypass the relevant signals. Arrange explicit
 invalidation after commit for every affected model/database scope, including a
 through table when changing its rows directly. Cache TTL is not a replacement
 for that notification.</p>
+<h2 id="remote-cache-trust">Remote cache trust</h2>
+<p>Redis, async Redis and Memcached default to Python pickle for compatibility with
+ORM results. <strong>All writers must be as trusted as application code.</strong> Unpickling
+can execute code before envelope checks or error handling. Isolate environments
+and restrict write access at the service or network boundary. A key prefix
+alone provides no access control.</p>
+<p>For data-only entries, pass <code>serializer=JSONSerializer()</code> from
+<code>nova.cache.backends.serializers</code> to the backend and use a new, isolated
+namespace. This format accepts only JSON values with string object keys and
+finite numbers. It rejects model instances and tuples and never reads pickle.
+For example, cache a list of dictionaries with JSON-compatible values.
+Validate the decoded data against your application schema before using it.
+JSON prevents Python object reconstruction, but a writer can still alter
+results, forge metadata or exhaust resources. Do not treat cache data as
+authorization or rely on it for integrity checks.</p>
+<h2 id="clearing-a-shared-cache">Clearing a shared cache</h2>
+<p>Redis and async Redis now use the default prefix <code>nova:cache</code> for cache data and
+generation keys. Upgrade readers and writers together. Existing entries under
+the old prefix will miss. Choose an exclusive prefix if you override it. The
+old prefix <code>nova</code> also matches locks, rate limits and replica metrics.</p>
+<p>For shared Memcached instances pass a distinct, nonempty
+<code>namespace="my-app:production"</code> to every <code>MemcachedCacheBackend</code> in the group.
+A clear rotates a shared token for data and generation keys. Old entries
+remain unreachable until expiry or eviction, so set finite TTLs for results.
+This mode adds a metadata read and requires an acknowledged generation writer.
+<strong>Without a namespace, Memcached clear still calls server-wide <code>flush_all()</code>
+for compatibility. Use that mode only on a dedicated instance.</strong></p>
 <h2 id="failures-and-object-ownership">Failures and object ownership</h2>
+<p>The built-in memory backend removes reverse-index entries when cache values
+expire or are evicted. Expiry is lazy. Failed deletes stay indexed for retry.
+Other backends may evict entries independently of the local dependency index.</p>
 <p>Generation metadata must be available before shared results can be trusted.
 Metadata loss and failed operations are handled conservatively, but cache
 invalidation cannot guarantee immediate notification to remote processes during
