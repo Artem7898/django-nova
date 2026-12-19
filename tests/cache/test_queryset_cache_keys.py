@@ -194,3 +194,30 @@ def test_equal_sql_cannot_reuse_another_annotation_converter(transactional_db, i
         assert type(actual[0]) is type(expected[0])
     assert cache.get(first) is None
     assert cache.get(second) is None
+
+
+@pytest.mark.parametrize("maxsize", [0, 1, 5])
+def test_reverse_index_tracks_memory_eviction_and_expiration(monkeypatch, maxsize):
+    now = [100.0]
+    backend = MemoryCacheBackend(maxsize=maxsize)
+    monkeypatch.setattr(backend, "_now", lambda: now[0])
+    cache = QuerySetCache(backend=backend, ttl=5)
+    peer = QuerySetCache(backend=backend)
+    for number in range(100):
+        query = QueryStub(params=(number,))
+        assert cache.get_or_set(query) == [1]
+        assert peer.get(query) == ([1] if maxsize else None)
+    assert backend.size() == maxsize
+    for state in (cache._state, peer._state):
+        assert len(state.key_models) == maxsize
+        assert all(keys == set(state.key_models) for keys in state.model_keys.values())
+    if maxsize:
+        assert cache.get(query) == [1]
+        assert set(cache._state.model_keys) == {"record", "tests.record"}
+
+    now[0] += 5
+    assert cache.get(query) is None
+    assert backend.size() == 0
+    for state in (cache._state, peer._state):
+        assert state.key_models == {}
+        assert state.model_keys == {}

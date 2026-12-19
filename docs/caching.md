@@ -94,6 +94,10 @@ for compatibility. Use that mode only on a dedicated instance.**
 
 ## Failures and object ownership
 
+The built-in memory backend removes reverse-index entries when cache values
+expire or are evicted. Expiry is lazy. Failed deletes stay indexed for retry.
+Other backends may evict entries independently of the local dependency index.
+
 Generation metadata must be available before shared results can be trusted.
 Metadata loss and failed operations are handled conservatively, but cache
 invalidation cannot guarantee immediate notification to remote processes during
