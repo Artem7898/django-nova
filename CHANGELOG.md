@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   full-instance validation. [V1]
 - Retain database checks for wrapped scalar fields during create, alter and reverse
   migrations. Existing tables need a separate constraint review. [V2]
+- Accept relation and migration calls from Django’s ConnectionRouter, including historical
+  model hints. [D1]
 
 ## [0.6.6] - 2026-12-08
 

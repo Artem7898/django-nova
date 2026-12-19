@@ -32,3 +32,9 @@ using a migration on application data. A successful SQLite test does not verify
 PostgreSQL locking behavior.
 
 See the [database API](api/db.md).
+
+## Database routing
+
+`nova.db.router.NovaDatabaseRouter` accepts Django's relation and migration
+hints, including historical models. It leaves both decisions to subsequent
+routers and Django's default rules.

@@ -123,8 +123,14 @@ class NovaDatabaseRouter:
         replica_state.clear_replica_state()
         return None
 
-    def allow_relation(self, obj: Any, model1: Any, model2: Any) -> bool | None:
+    def allow_relation(
+        self, obj1: Any = None, obj2: Any = None, model2: Any = None, **hints: Any
+    ) -> bool | None:
+        """Defer to Django. Keep accepting the legacy third positional argument."""
         return None
 
-    def allow_migrate(self, db: str, app_label: str, model_name: str | None = None) -> bool | None:
+    def allow_migrate(
+        self, db: str, app_label: str, model_name: str | None = None, **hints: Any
+    ) -> bool | None:
+        """Defer to Django, including when a historical model is supplied."""
         return None

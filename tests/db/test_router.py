@@ -5,6 +5,7 @@ from __future__ import annotations
 from unittest.mock import MagicMock, patch
 
 from django.db import models
+from django.db.utils import ConnectionRouter
 
 from nova.conf import nova_settings
 from nova.db.router import (
@@ -245,3 +246,16 @@ def test_db_for_read_does_not_check_lag_without_replica_request() -> None:
         assert router.db_for_read(FakeModel) is None
 
     mock_lag_tracker.is_healthy.assert_not_called()
+
+
+def test_connection_router_delegates_relations_with_hints() -> None:
+    router = ConnectionRouter([NovaDatabaseRouter()])
+    first, second = FakeModel(), FakeModel()
+    assert router.allow_relation(first, second, origin="tests") is True
+    second._state.db = "other"
+    assert router.allow_relation(first, second) is False
+
+
+def test_connection_router_delegates_migration_model_hint() -> None:
+    router = ConnectionRouter([NovaDatabaseRouter()])
+    assert router.allow_migrate_model("default", FakeModel) is True
