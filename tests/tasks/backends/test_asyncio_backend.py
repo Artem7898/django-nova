@@ -579,12 +579,22 @@ def test_asyncio_backend_stop_waits_for_queued_work() -> None:
     asyncio.run(scenario())
 
 
-def test_asyncio_backend_retry_does_not_reapply_initial_delay() -> None:
+def test_asyncio_backend_retry_does_not_reapply_initial_delay(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Initial delay applies once; retries use retry_delay independently."""
     backend = AsyncioBackend(max_concurrent=1)
 
     attempts = 0
+    waits: list[float] = []
     timestamps: list[float] = []
+    sleep = asyncio.sleep
+
+    async def record_wait(seconds: float) -> None:
+        await sleep(seconds)
+        waits.append(seconds)
+
+    monkeypatch.setattr(asyncio, "sleep", record_wait)
 
     initial_delay = 0.08
     retry_delay = 0.02
@@ -602,7 +612,6 @@ def test_asyncio_backend_retry_does_not_reapply_initial_delay() -> None:
 
     async def scenario() -> None:
         submitted_at = time.monotonic()
-
         task_id = backend.submit(
             cast(TaskFunc, task),
             delay=initial_delay,
@@ -613,7 +622,7 @@ def test_asyncio_backend_retry_does_not_reapply_initial_delay() -> None:
         await backend.start()
 
         try:
-            await backend._queue.join()
+            await asyncio.wait_for(backend._queue.join(), timeout=2)
 
             result = backend.get_status(task_id)
 
@@ -622,19 +631,10 @@ def test_asyncio_backend_retry_does_not_reapply_initial_delay() -> None:
             assert result.result == "recovered"
             assert result.attempts == 2
             assert attempts == 2
+            assert waits == [initial_delay, retry_delay]
             assert len(timestamps) == 2
-
-            first_start = timestamps[0]
-            second_start = timestamps[1]
-
-            # Initial delay applies to the first execution.
-            assert first_start - submitted_at >= initial_delay * 0.8
-
-            # Retry uses retry_delay instead of initial_delay.
-            retry_elapsed = second_start - first_start
-
-            assert retry_elapsed >= retry_delay * 0.8
-            assert retry_elapsed < initial_delay * 1.8
+            assert timestamps[0] - submitted_at >= initial_delay * 0.8
+            assert timestamps[1] - timestamps[0] >= retry_delay * 0.8
         finally:
             await backend.stop()
 

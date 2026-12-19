@@ -75,6 +75,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and conversion results and checks outside the timer. [P1]
 - Identify the archived SQLite cache measurements by their original source hash and document
   how to compare pinned revisions. [P2]
+- Check exact asyncio delay requests and wait for task completion with explicit timeouts in
+  integration tests. [P3]
 
 ## [0.6.6] - 2026-12-08
 
