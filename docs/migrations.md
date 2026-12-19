@@ -4,6 +4,13 @@ Use ordinary Django migrations for model changes. `TypedField` has dedicated
 tests for reconstruction, schema changes, reversal, and ORM round trips on SQLite
 and PostgreSQL. The [demo](quickstart.md) includes a small real migration.
 
+New tables and field alterations use the wrapped scalar field's Django type
+for database checks, including the nonnegative constraint on
+`TypedField(models.PositiveIntegerField())`. Upgrading Nova alone cannot repair
+an existing table. Inspect its constraints and negative values, resolve any
+invalid rows and add the missing check in an explicit application migration.
+Review the SQL on each backend before deployment.
+
 Names in `nova.db.zero_downtime` do not guarantee a lock-free deployment.
 Migration behavior depends on PostgreSQL, the operation, transaction boundaries,
 and concurrent traffic.

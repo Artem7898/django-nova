@@ -198,3 +198,27 @@ def test_remove_database_default_and_reverse(migration_db):
         cursor.execute(f"INSERT INTO {table} DEFAULT VALUES RETURNING id")
         restored_pk = cursor.fetchone()[0]
     assert migration_db.model().objects.get(pk=restored_pk).value == 7
+
+
+def test_positive_check_survives_create_alter_and_reverse(migration_db):
+    record = migration_db.create(TypedField(models.PositiveIntegerField(), db_column="count value"))
+    pk = record.objects.create(value=0).pk
+    with pytest.raises(IntegrityError), transaction.atomic():
+        record.objects.filter(pk=pk).update(value=-1)
+
+    record = migration_db.apply(
+        migrations.AlterField(
+            "record",
+            "value",
+            TypedField(models.IntegerField(), db_column="count value"),
+        )
+    )
+    assert record.objects.filter(pk=pk).update(value=-1) == 1
+    assert record.objects.get(pk=pk).value == -1
+    record.objects.filter(pk=pk).update(value=1)
+
+    migration_db.reverse()
+    record = migration_db.model()
+    with pytest.raises(IntegrityError), transaction.atomic():
+        record.objects.filter(pk=pk).update(value=-1)
+    assert record.objects.get(pk=pk).value == 1

@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Validate partial saves against the current row in a write-side transaction while retaining
   full-instance validation. [V1]
+- Retain database checks for wrapped scalar fields during create, alter and reverse
+  migrations. Existing tables need a separate constraint review. [V2]
 
 ## [0.6.6] - 2026-12-08
 

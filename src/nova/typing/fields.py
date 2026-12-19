@@ -87,6 +87,11 @@ class TypedField[T](models.Field):
     def clean(self, value: Any, model_instance: models.Model | None) -> Any:
         return self._inner_field.clean(value, model_instance)
 
+    def get_internal_type(self) -> str:
+        # Django looks up column checks by internal type during both creation
+        # and alteration. Its SQL parameters must still use our bound column.
+        return self._inner_field.get_internal_type()
+
     def db_type(self, connection: Any) -> str | None:
         return self._inner_field.db_type(connection)
 
