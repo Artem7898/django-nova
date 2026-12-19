@@ -68,7 +68,7 @@ def find_deep_relations(
                 inner_type = _unwrap_core_type(args[0])
                 # issubclass is required here because inner_type is type[Any]
                 if inner_type and issubclass(inner_type, BaseModel):
-                    prefetches.append(field_name)
+                    prefetches.append(full_field_path)
             continue
 
         resolved_type = _unwrap_core_type(annotation)

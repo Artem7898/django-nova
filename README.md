@@ -247,6 +247,9 @@ joins both `author__profile` and `editor__profile`. Cycle detection is local
 to each path. When a queryset already uses `.only()`, `.auto()` keeps the
 requested columns and adds connectors needed by explicit or planned joins.
 It also removes conflicting FK deferrals while preserving unrelated ones.
+Collection hints retain their parent path. For example, a list of items on
+a joined hub triggers `prefetch_related("hub__items")`. This prepares Django
+related managers for access without adding collections to the scalar serializer.
 Measure query counts for your actual workload; `.auto()` is not a universal
 performance guarantee.
 

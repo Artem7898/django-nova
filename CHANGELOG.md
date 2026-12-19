@@ -45,6 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   SQL during serialization. [Q1]
 - Respect explicit only() columns and retain required foreign keys for existing and planned
   joins in both auto() and aauto(). [Q2]
+- Preserve joined parent paths when prefetching nested reverse and many-to-many collections.
+  [Q4]
 
 ## [0.6.6] - 2026-12-08
 
