@@ -78,3 +78,16 @@ class Migration(migrations.Migration):
 Each callback runs in an atomic block on the selected database. A non-atomic
 migration allows completed batches to commit independently. Make the callback
 safe to repeat after an interruption. Reversal is a no-op.
+
+## Replica reads
+
+Use `with queryset.using_replica():` around evaluation of reads that can tolerate
+replication lag. Nested scopes restore the previous choice. A write through
+the router cancels outstanding replica requests in the current context.
+Requests are local to the execution context. New tasks inherit a copy of the
+creating context, so enter the scope only where replica reads are intended.
+
+The lag monitor must refresh `nova:replica_lag` in Redis using
+`report_replica_lag(milliseconds)`. After the configured check interval, an
+expired, missing, invalid or excessive lag measurement sends reads to the
+primary, including reads with a replica-bound instance hint.

@@ -1,6 +1,6 @@
 """
 Read Replica Database Router for Nova.
-Architecture: Thread-local state + In-Memory Lag Tracker with Redis backend.
+Architecture: Context-local state + In-Memory Lag Tracker with Redis backend.
 Provides transparent failover to Master if replica lags beyond threshold.
 """
 
@@ -8,27 +8,39 @@ from __future__ import annotations
 
 import threading
 import time
+from collections.abc import Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
 from django.db import DEFAULT_DB_ALIAS
 
 from nova.conf import nova_settings
 
-# Thread-local storage to keep track of replica state per request/thread
-_thread_locals = threading.local()
+_use_replica: ContextVar[bool] = ContextVar("nova_use_replica", default=False)
 
 
 class ReplicaState:
-    """Manages the thread-local flag for replica routing."""
+    """Manage replica selection independently per execution context."""
 
     def set_read_from_replica(self) -> None:
-        _thread_locals.use_replica = True
+        _use_replica.set(True)
 
     def clear_replica_state(self) -> None:
-        _thread_locals.use_replica = False
+        _use_replica.set(False)
 
     def should_use_replica(self) -> bool:
-        return getattr(_thread_locals, "use_replica", False)
+        return _use_replica.get()
+
+    @contextmanager
+    def read_scope(self) -> Generator[None, None, None]:
+        token = _use_replica.set(True)
+        try:
+            yield
+        finally:
+            # A write cancels every active replica request in this context.
+            if self.should_use_replica():
+                _use_replica.reset(token)
 
 
 # Global state manager instance
@@ -44,8 +56,8 @@ class _ReplicaLagTracker:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._lag_ms: float = 0.0
-        self._last_check_ts: float = 0.0
+        self._lag_ms: float = float("inf")
+        self._last_check_ts: float = float("-inf")
 
     def get_lag(self) -> float:
         """Returns cached lag, updates from Redis if interval has passed."""
@@ -57,8 +69,8 @@ class _ReplicaLagTracker:
             with self._lock:
                 # Double-checked locking: ensure only one thread updates the value
                 if (now - self._last_check_ts) >= interval_sec:
-                    self._last_check_ts = now
                     self._fetch_lag_from_redis()
+                    self._last_check_ts = now
 
         return self._lag_ms
 
@@ -70,7 +82,7 @@ class _ReplicaLagTracker:
             client = get_redis_client()
             # We expect an external monitor (for example, pg_stat_replication) to write a number here
             lag_val = client.get("nova:replica_lag")
-            self._lag_ms = float(lag_val) if lag_val is not None else 0.0
+            self._lag_ms = float(lag_val) if lag_val is not None else float("inf")
         except Exception:
             # FAIL-SAFE: If Redis is unreachable, we assume replica is unhealthy
             # to prevent serving stale data. Route all traffic to Master.
@@ -78,7 +90,7 @@ class _ReplicaLagTracker:
 
     def is_healthy(self) -> bool:
         """Check if current lag is within acceptable bounds."""
-        return self.get_lag() <= nova_settings.replica_max_lag_ms
+        return 0 <= self.get_lag() <= nova_settings.replica_max_lag_ms
 
 
 # Global tracker instance
@@ -124,14 +136,20 @@ class NovaDatabaseRouter:
         Routes to replica IF requested via .using_replica() AND lag is acceptable.
         Transparently falls back to Master if replica is lagging.
         """
-        if replica_state.should_use_replica() and _lag_tracker.is_healthy():
+        instance = hints.get("instance")
+        alias = instance._state.db if instance is not None else None
+        if (
+            alias in (None, nova_settings.primary_db_alias, nova_settings.replica_db_alias)
+            and replica_state.should_use_replica()
+            and _lag_tracker.is_healthy()
+        ):
             return nova_settings.replica_db_alias
-        return None
+        return self._primary_for_instance(instance)
 
     def db_for_write(self, model: Any, **hints: Any) -> str | None:
         """
         Routes writes to Master.
-        Clears thread-local replica state to prevent stale reads in the same request.
+        Clears context-local replica state to prevent stale reads in the same request.
         """
         replica_state.clear_replica_state()
         return self._primary_for_instance(hints.get("instance"))

@@ -41,11 +41,8 @@ class TypedQuerySet[ModelT: "NovaModel"](DjangoQuerySet):  # type: ignore[type-a
         """Context manager to route read operations to a database replica."""
         from nova.db.router import replica_state
 
-        replica_state.set_read_from_replica()
-        try:
+        with replica_state.read_scope():
             yield self
-        finally:
-            replica_state.clear_replica_state()
 
     def get_plan(self) -> QueryPlan:
         """Generate a QueryPlan based on the model's Pydantic schema."""

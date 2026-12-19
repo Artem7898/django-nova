@@ -47,6 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   joins in both auto() and aauto(). [Q2]
 - Preserve joined parent paths when prefetching nested reverse and many-to-many collections.
   [Q4]
+- Isolate replica selection by context, honor nested scopes and writes, and fall back to the
+  primary when replication lag is unknown. [D4]
 
 ## [0.6.6] - 2026-12-08
 

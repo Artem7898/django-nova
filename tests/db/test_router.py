@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from unittest.mock import MagicMock, patch
 
 from django.db import models
@@ -125,7 +126,7 @@ def test_lag_tracker_fetches_numeric_lag_from_redis() -> None:
     fake_client.get.assert_called_once_with("nova:replica_lag")
 
 
-def test_lag_tracker_treats_missing_redis_value_as_zero() -> None:
+def test_lag_tracker_marks_missing_redis_value_unhealthy() -> None:
     tracker = _ReplicaLagTracker()
     fake_client = MagicMock()
     fake_client.get.return_value = None
@@ -134,7 +135,8 @@ def test_lag_tracker_treats_missing_redis_value_as_zero() -> None:
         patch("nova.redis.client.get_redis_client", return_value=fake_client),
         patch.object(nova_settings, "replica_lag_check_interval_ms", 0),
     ):
-        assert tracker.get_lag() == 0.0
+        assert tracker.get_lag() == float("inf")
+        assert tracker.is_healthy() is False
 
 
 def test_lag_tracker_fails_safe_to_infinity_when_redis_fails() -> None:
@@ -284,3 +286,49 @@ def test_replica_write_preserves_explicit_using_and_earlier_routers() -> None:
         instance.save(using="manual")
         assert save.call_args.kwargs["using"] == "manual"
     first.db_for_write.assert_called_once()
+
+
+def test_missing_lag_routes_replica_instance_to_primary() -> None:
+    instance = FakeModel()
+    instance._state.db = nova_settings.replica_db_alias
+    router = ConnectionRouter([NovaDatabaseRouter()])
+    with (
+        FakeQuerySet(FakeModel).using_replica(),
+        patch("nova.db.router._lag_tracker") as tracker,
+    ):
+        tracker.is_healthy.return_value = False
+        assert router.db_for_read(FakeModel, instance=instance) == "default"
+
+
+def test_replica_scopes_restore_outer_request_unless_a_write_intervened() -> None:
+    queryset = FakeQuerySet(FakeModel)
+    router = ConnectionRouter([NovaDatabaseRouter()])
+    with queryset.using_replica():
+        with queryset.using_replica():
+            assert replica_state.should_use_replica()
+        assert replica_state.should_use_replica()
+        with queryset.using_replica():
+            assert router.db_for_write(FakeModel) == "default"
+        assert not replica_state.should_use_replica()
+        assert router.db_for_read(FakeModel) == "default"
+    assert not replica_state.should_use_replica()
+
+
+async def test_concurrent_tasks_have_independent_replica_requests() -> None:
+    entered = asyncio.Event()
+    released = asyncio.Event()
+
+    async def read_from_replica() -> None:
+        with FakeQuerySet(FakeModel).using_replica():
+            entered.set()
+            await released.wait()
+            assert replica_state.should_use_replica()
+
+    task = asyncio.create_task(read_from_replica())
+    try:
+        await asyncio.wait_for(entered.wait(), timeout=2)
+        assert not replica_state.should_use_replica()
+        NovaDatabaseRouter().db_for_write(FakeModel)
+    finally:
+        released.set()
+        await task
