@@ -15,16 +15,21 @@ Names in `nova.db.zero_downtime` do not guarantee a lock-free deployment.
 Migration behavior depends on PostgreSQL, the operation, transaction boundaries,
 and concurrent traffic.
 
-`CreateIndexConcurrently` emits PostgreSQL `CREATE INDEX CONCURRENTLY`. PostgreSQL
+`CreateIndexConcurrently` emits PostgreSQL `CREATE INDEX CONCURRENTLY`.
+Use an optional schema prefix for the table (`schema.table`) and supply the index
+name and each column as individual identifiers. Nova quotes them and preserves
+case. Use a reviewed Django migration for expressions or sort directions. PostgreSQL
 does not allow that command inside a transaction block, so its migration must be
 non-atomic. Its current reverse SQL is an ordinary `DROP INDEX`; reverse behavior
 must be reviewed independently. Consult the
 [PostgreSQL CREATE INDEX reference](https://www.postgresql.org/docs/16/sql-createindex.html).
 
-`AddFieldConcurrently` is experimental. Its PostgreSQL path issues an `ALTER TABLE
-ADD COLUMN` statement directly. That statement takes a table lock, and the helper
-does not reproduce the complete field-definition behavior of Django's schema
-editor. Prefer standard Django migrations when you need those guarantees. See the
+`AddFieldConcurrently` is experimental. It delegates to Django's `AddField`
+and schema editor on every backend. Use a nullable field or supply `default`
+or `db_default`. Django applies its normal rules for filling existing rows,
+nullability, constraints, and reversal. PostgreSQL still takes a table lock.
+Review existing columns created with earlier versions against their migration
+state and use a corrective migration if needed. See the
 [PostgreSQL ALTER TABLE reference](https://www.postgresql.org/docs/16/sql-altertable.html).
 
 Test forward and reverse operations on a disposable PostgreSQL database before

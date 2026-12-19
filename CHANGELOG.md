@@ -59,6 +59,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   asyncio backend. [T4]
 - Report field names and codes on schema conversion errors, sanitize exception events and omit
   handler tracebacks from task logs. [S2]
+- Use Django’s schema editor for AddFieldConcurrently, preserve field options, and quote
+  PostgreSQL index identifiers in both migration directions. [M1]
 
 ## [0.6.6] - 2026-12-08
 
