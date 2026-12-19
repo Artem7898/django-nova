@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   model hints. [D1]
 - Route writes for replica-bound instances to NOVA_PRIMARY_DB_ALIAS (default "default") while
   respecting explicit aliases and earlier routers. [D2]
+- Propagate db_manager() database selection and hints to async querysets for reads and writes.
+  [D3]
 
 ## [0.6.6] - 2026-12-08
 

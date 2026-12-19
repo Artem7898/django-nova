@@ -44,3 +44,7 @@ Writes to instances loaded from `NOVA_REPLICA_DB_ALIAS` are routed to
 new instances and unbound writes. Place more specific routers first when
 using multiple database groups. Instances bound to unrelated aliases retain
 Django's routing behavior. Explicit `using=` takes precedence.
+
+`AsyncNovaManager.db_manager(alias, hints=...)` carries the selected alias
+and router hints into the queryset for both reads and writes, including
+`aget()` and `acreate()`.
