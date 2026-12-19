@@ -242,6 +242,7 @@ class TestMemcachedCacheBackend:
 
     def test_pack_without_ttl_contains_no_expiration(self) -> None:
         backend = MemcachedCacheBackend(
+            serializer=PickleSerializer(),
             client=FakeMemcachedClient(),
         )
 
@@ -253,6 +254,7 @@ class TestMemcachedCacheBackend:
 
     def test_pack_with_ttl_contains_versioned_unix_expiration(self) -> None:
         backend = MemcachedCacheBackend(
+            serializer=PickleSerializer(),
             client=FakeMemcachedClient(),
         )
 
@@ -322,6 +324,7 @@ class TestMemcachedCacheBackend:
 
     def test_unpack_invalid_serialized_payload_returns_missing(self) -> None:
         backend = MemcachedCacheBackend(
+            serializer=PickleSerializer(),
             client=FakeMemcachedClient(),
         )
 
@@ -526,6 +529,7 @@ class TestMemcachedCacheBackend:
 
     def test_complex_values_round_trip_through_pickle(self) -> None:
         backend = MemcachedCacheBackend(
+            serializer=PickleSerializer(),
             client=FakeMemcachedClient(),
             namespace=None,
         )

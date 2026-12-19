@@ -65,23 +65,84 @@ invalidation after commit for every affected model/database scope, including a
 through table when changing its rows directly. Cache TTL is not a replacement
 for that notification.
 
-## Remote cache trust
+## Remote cache migration
 
-Redis, async Redis and Memcached default to Python pickle for compatibility with
-ORM results. **All writers must be as trusted as application code.** Unpickling
-can execute code before envelope checks or error handling. Isolate environments
-and restrict write access at the service or network boundary. A key prefix
-alone provides no access control.
+Redis, async Redis and Memcached now use `SafeSerializer` by default. It writes
+versioned JSON (`nova:safe:v1:`) with explicit tags for tuples, bytes, finite
+decimals, UUIDs, dates, times, datetimes and time intervals. It also accepts
+finite JSON numbers, strings, booleans, nulls, lists and string-keyed dictionaries.
+Times retain the UTC offset and fold. A named time zone does not round-trip.
+Unsupported Python objects raise `TypeError` on direct writes. Old or malformed
+bytes are cache misses. The decoder never falls back to pickle.
 
-For data-only entries, pass `serializer=JSONSerializer()` from
-`nova.cache.backends.serializers` to the backend and use a new, isolated
-namespace. This format accepts only JSON values with string object keys and
-finite numbers. It rejects model instances and tuples and never reads pickle.
-For example, cache a list of dictionaries with JSON-compatible values.
-Validate the decoded data against your application schema before using it.
-JSON prevents Python object reconstruction, but a writer can still alter
-results, forge metadata or exhaust resources. Do not treat cache data as
-authorization or rely on it for integrity checks.
+1. Give the new deployment a fresh Redis `key_prefix` or Memcached `namespace`.
+   Move all readers and writers together, including workers that only invalidate
+   entries. Mixed versions with different generation keys can serve stale data.
+2. Rebuild cached results from the database. Expect extra reads during warm-up.
+   Let old keys expire or delete only the old application's keys. Do not decode
+   old values to populate the new store.
+3. Use the same data format in each process. Keep `JSONSerializer()` if you
+   deliberately use the earlier strict JSON format. Use `PickleSerializer()`
+   only as an explicit, temporary opt-in for an isolated legacy deployment
+   where every writer is trusted to execute Python code.
+
+```python
+from nova.cache.backends.memcached import MemcachedCacheBackend
+from nova.cache.backends.redis import RedisCacheBackend
+from nova.cache.queryset_cache import QuerySetCache
+
+redis_cache = QuerySetCache(backend=RedisCacheBackend(key_prefix="shop:prod:cache:v2"))
+memcached_cache = QuerySetCache(
+    backend=MemcachedCacheBackend(namespace="shop:prod:v2")
+)
+```
+
+The default remote QuerySet cache uses separate result keys and stores only
+field values and the loaded relations described by the query. The reader uses
+its own model, projection, database and relation metadata. Access the results
+through `QuerySetCache`. A raw backend read returns data without hydrated models.
+Wrappers should forward the backend's `requires_data_rows` property. Queries with
+`FilteredRelation`, managers bound to a parent instance, and prefetches combined
+with `only()` or `defer()` use the database to preserve Django's relation state.
+Unsupported field values also bypass caching. Local memory snapshots are unchanged.
+
+Restrict cache access. A writer can still forge data, alter metadata or exhaust
+resources. Never use cached data as proof of identity or authorization.
+
+## Переход на новый формат удалённого кэша
+
+Redis, асинхронный Redis и Memcached по умолчанию используют `SafeSerializer`.
+Формат `nova:safe:v1:` хранит JSON с метками для кортежей, байтов, конечных
+`Decimal`, UUID, дат, времени и интервалов. Поддерживаются также обычные
+значения JSON с конечными числами и строковыми ключами словарей. Для времени
+сохраняются смещение UTC и `fold`. Имя часового пояса не сохраняется.
+При прямой записи неподдерживаемого объекта возникает `TypeError`. Устаревшие
+и некорректные записи считаются промахом. Чтение через pickle автоматически
+не включается.
+
+1. Выделите новый `key_prefix` для Redis или `namespace` для Memcached, как
+   в примере выше. Обновите одновременно читателей, писателей и процессы
+   инвалидации. Разные поколения ключей могут привести к устаревшим ответам.
+2. Заполните кэш заново из БД. При прогреве нагрузка на БД возрастёт. Дождитесь
+   истечения TTL старых записей или удалите только ключи прежнего приложения.
+   Не загружайте для переноса старые объекты pickle.
+3. Используйте один формат во всех процессах. Для прежнего строгого JSON
+   оставьте явный `serializer=JSONSerializer()`. Временно вернуть
+   `serializer=PickleSerializer()` допустимо только в изолированном хранилище,
+   где каждому писателю можно доверить выполнение кода Python.
+
+ORM-кэш использует отдельные ключи. Он сохраняет значения полей и загруженные
+связи из запроса. Модель, проекция, БД и схема связей определяются локально.
+Читайте объекты через `QuerySetCache`. При прямом обращении к бэкенду вы получите
+данные без восстановления моделей. В обёртках передавайте свойство бэкенда
+`requires_data_rows`. Для запросов с `FilteredRelation`, менеджеров
+с привязанным родительским объектом и сочетания `prefetch_related()` с `only()`
+или `defer()` Nova обращается к БД, чтобы сохранить состояние связей Django.
+Неподдерживаемые значения полей также не кэшируются. Локальные копии в памяти
+работают по-прежнему.
+
+Ограничьте права доступа. Писатель может подменить значения, изменить метаданные
+или исчерпать ресурсы. Не используйте кэш для подтверждения личности или прав.
 
 ## Clearing a shared cache
 

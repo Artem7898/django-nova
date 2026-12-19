@@ -18,7 +18,7 @@ DATA = {"items": [1, 2.5, "text", True, None]}
 def test_json_backend_ignores_pickled_values(backend_type):
     client = fakeredis.FakeRedis() if backend_type is RedisCacheBackend else FakeMemcachedClient()
     options = {"namespace": None} if backend_type is MemcachedCacheBackend else {}
-    legacy = backend_type(client=client, **options)
+    legacy = backend_type(client=client, serializer=serializers.PickleSerializer(), **options)
     legacy.set("legacy", DATA)
     safe = backend_type(client=client, serializer=serializers.JSONSerializer(), **options)
     with patch("pickle.loads", side_effect=AssertionError("pickle decoder used")) as decoder:
@@ -30,7 +30,9 @@ def test_json_backend_ignores_pickled_values(backend_type):
 
 async def test_async_json_backend_ignores_pickled_values():
     async with fakeredis.FakeAsyncRedis() as client:
-        await AsyncRedisCacheBackend(client=client).set("legacy", DATA)
+        await AsyncRedisCacheBackend(client=client, serializer=serializers.PickleSerializer()).set(
+            "legacy", DATA
+        )
         safe = AsyncRedisCacheBackend(client=client, serializer=serializers.JSONSerializer())
         with patch("pickle.loads", side_effect=AssertionError("pickle decoder used")) as decoder:
             await safe.set_many({"new": DATA})

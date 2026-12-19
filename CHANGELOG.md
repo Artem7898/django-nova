@@ -32,8 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Treat task span writes as best-effort so an instrumentation failure cannot retry a
   successful handler or hide its task ID. [T3]
 - Omit Redis URLs and exception payloads from client initialization and shutdown logs. [S1]
-- Support JSON-only Redis and Memcached payloads without pickle fallback and document the
-  trust boundary for ORM caches. [S3]
+- Use versioned, data-only JSON for Redis and Memcached. Rebuild flat ORM rows using
+  the local query schema. Pickle requires explicit opt-in on a trusted store. [S3]
+  Redis и Memcached перешли на версионированный JSON. ORM восстанавливает данные
+  по локальной схеме. Старые записи нужно [заполнить заново](docs/caching.md).
 - Update the development lock to Django 5.2.20 and sqlparse 0.6.1 for security fixes. [S4]
 - Accept explicit historical model names and a positive batch size in chunked_migration(),
   serialize the callback, and use the schema editor database for reads and transactions. [D6]

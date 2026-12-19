@@ -24,7 +24,13 @@ from ..generation import (
     validate_generation,
 )
 from .protocol import TTL, CacheBackend
-from .serializers import CacheSerializer, JSONSerializer, PickleSerializer
+from .serializers import (
+    CacheSerializer,
+    InvalidCachePayloadError,
+    JSONSerializer,
+    PickleSerializer,
+    SafeSerializer,
+)
 
 
 class _MemcachedClient(Protocol):
@@ -131,7 +137,7 @@ class MemcachedCacheBackend(CacheBackend):
             )
 
         self._client: _MemcachedClient = client
-        self._serializer = serializer if serializer is not None else PickleSerializer()
+        self._serializer = serializer if serializer is not None else SafeSerializer()
         self._generation_writer = generation_writer
         if namespace == "":
             raise ValueError("Memcached namespace must be nonempty")
@@ -147,14 +153,25 @@ class MemcachedCacheBackend(CacheBackend):
         return f"nova:mc:{self._read_token(self._namespace_key)}:"
 
     @property
+    def requires_data_rows(self) -> bool:
+        """Store model fields using the data-only QuerySet format."""
+        return type(self._serializer) is SafeSerializer
+
+    @property
     def returns_detached_values(self) -> bool:
-        """Native pickle reads own their result; custom implementations opt in."""
-        return type(self) is MemcachedCacheBackend and type(self._serializer) is PickleSerializer
+        """Native deserializers own their result; custom implementations opt in."""
+        return type(self) is MemcachedCacheBackend and type(self._serializer) in (
+            SafeSerializer,
+            PickleSerializer,
+        )
 
     @property
     def stores_detached_values(self) -> bool:
         """Native set serializes its envelope before invoking the client."""
-        return type(self) is MemcachedCacheBackend and type(self._serializer) is PickleSerializer
+        return type(self) is MemcachedCacheBackend and type(self._serializer) in (
+            SafeSerializer,
+            PickleSerializer,
+        )
 
     def get_generation(self, scope: str) -> str:
         """Initialize metadata with acknowledged ADD, never a blind SET."""
@@ -273,7 +290,10 @@ class MemcachedCacheBackend(CacheBackend):
         if raw is None:
             return _MISSING
 
-        loaded: object = self._serializer.loads(raw)
+        try:
+            loaded: object = self._serializer.loads(raw)
+        except InvalidCachePayloadError:
+            return _MISSING
 
         if isinstance(self._serializer, JSONSerializer):
             if not isinstance(loaded, list):
@@ -290,6 +310,8 @@ class MemcachedCacheBackend(CacheBackend):
         # Legacy entries without TTL are safe to reuse. Legacy deadlines
         # used a machine-local monotonic clock and cannot be translated.
         if len(envelope) == 2:
+            if isinstance(self._serializer, SafeSerializer):
+                return _MISSING
             return envelope[1] if envelope[0] is None else _MISSING
 
         if len(envelope) != 3 or envelope[0] != _ENVELOPE_VERSION:
@@ -302,7 +324,9 @@ class MemcachedCacheBackend(CacheBackend):
             if isinstance(expires_at, bool) or not isinstance(expires_at, int | float):
                 return _MISSING
 
-            if not math.isfinite(expires_at) or time.time() >= expires_at:
+            if (
+                isinstance(expires_at, float) and not math.isfinite(expires_at)
+            ) or time.time() >= expires_at:
                 return _MISSING
 
         return value

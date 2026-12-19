@@ -85,14 +85,19 @@ def test_persistent_overwrite_removes_payload_and_server_deadlines(bulk):
 def test_legacy_persistent_payload_still_readable(value):
     client = FakeMemcachedClient()
     client.data["legacy"] = PickleSerializer().dumps((None, value))
-    assert MemcachedCacheBackend(namespace=None, client=client).get("legacy", "MISS") == value
+    assert (
+        MemcachedCacheBackend(namespace=None, client=client, serializer=PickleSerializer()).get(
+            "legacy", "MISS"
+        )
+        == value
+    )
 
 
 @pytest.mark.parametrize("deadline", [0.0, 1e20])
 def test_legacy_monotonic_payload_is_a_miss_without_deleting_key(deadline):
     client = FakeMemcachedClient()
     client.data["legacy"] = PickleSerializer().dumps((deadline, "old"))
-    backend = MemcachedCacheBackend(namespace=None, client=client)
+    backend = MemcachedCacheBackend(namespace=None, client=client, serializer=PickleSerializer())
     sentinel = object()
     assert backend.get("legacy", sentinel) is sentinel
     # No read-time delete that could race with another client's replacement.
@@ -114,5 +119,5 @@ def test_legacy_monotonic_payload_is_a_miss_without_deleting_key(deadline):
 def test_invalid_versioned_deadline_is_a_miss(envelope):
     client = FakeMemcachedClient()
     client.data["key"] = PickleSerializer().dumps(envelope)
-    backend = MemcachedCacheBackend(namespace=None, client=client)
+    backend = MemcachedCacheBackend(namespace=None, client=client, serializer=PickleSerializer())
     assert backend.get("key", "MISS") == "MISS"

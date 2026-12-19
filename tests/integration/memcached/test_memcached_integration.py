@@ -179,7 +179,10 @@ def test_persistent_overwrite_removes_both_deadlines(memcached_pair, key, bulk):
 
 @pytest.mark.parametrize("value", [None, "legacy", {"items": [1, 2]}])
 def test_legacy_persistent_payload_is_readable(memcached_pair, key, value):
-    writer, reader = memcached_pair
+    writer, peer = memcached_pair
+    reader = MemcachedCacheBackend(
+        client=peer._client, namespace=None, serializer=PickleSerializer()
+    )
     name = key("legacy")
     payload = PickleSerializer().dumps((None, value))
     assert writer._client.set(name, payload, expire=60)
@@ -188,7 +191,10 @@ def test_legacy_persistent_payload_is_readable(memcached_pair, key, value):
 
 @pytest.mark.parametrize("deadline", [1.0, 9_000_000_000.0])
 def test_legacy_timed_payload_is_a_miss_without_read_side_delete(memcached_pair, key, deadline):
-    writer, reader = memcached_pair
+    writer, peer = memcached_pair
+    reader = MemcachedCacheBackend(
+        client=peer._client, namespace=None, serializer=PickleSerializer()
+    )
     name = key("legacy-timed")
     payload = PickleSerializer().dumps((deadline, "legacy"))
     assert writer._client.set(name, payload, expire=60)

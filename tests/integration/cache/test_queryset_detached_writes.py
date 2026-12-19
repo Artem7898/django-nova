@@ -8,7 +8,9 @@ from django.test.utils import CaptureQueriesContext
 
 from nova.cache import invalidation
 from nova.cache import queryset_cache as cache_module
+from nova.cache.remote_rows import RemoteRows
 from tests.cache.test_related_invalidation import relations as relations
+from tests.integration.cache._remote_rows import decode_model_rows
 from tests.integration.cache.test_queryset_detached_reads import (
     SCENARIOS,
     fingerprint,
@@ -35,6 +37,15 @@ def test_native_fill_captures_orm_graph_without_intermediate_snapshot(
     )
     dumps, loads = Mock(wraps=serializer.dumps), Mock(wraps=serializer.loads)
     publish = Mock(wraps=raw.set)
+    encode = RemoteRows.encode
+    encoded = []
+
+    def record_encoding(schema, source):
+        payload = encode(schema, source)
+        encoded.append((source, payload))
+        return payload
+
+    monkeypatch.setattr(RemoteRows, "encode", record_encoding)
     monkeypatch.setattr(cache_module, "snapshot_rows", snapshot)
     monkeypatch.setattr(serializer, "dumps", dumps)
     monkeypatch.setattr(serializer, "loads", loads)
@@ -43,7 +54,15 @@ def test_native_fill_captures_orm_graph_without_intermediate_snapshot(
         rows = cache.get_or_set(query)
         assert fingerprint(rows, scenario) == expected
     assert len(sql) == (2 if scenario == "prefetch_related" else 1)
-    assert publish.call_args.args[1] is rows
+    publish.assert_called_once()
+    if scenario in {"json-dict", "json-tuple", "json-flat"}:
+        assert encoded == []
+        assert publish.call_args.args[1] is rows
+    else:
+        ((source, payload),) = encoded
+        assert source is rows
+        assert payload is not rows
+        assert publish.call_args.args[1] is payload
     dumps.assert_called_once()
     loads.assert_not_called()
     snapshot.assert_not_called()
@@ -221,7 +240,9 @@ def test_commit_after_generation_check_keeps_late_fill_in_old_generation(
     assert reader.get_or_set(query)[0].title == "article"
     assert committed
     assert not writer._state.model_keys
-    assert raw.get(old_key)[0].title == "article", "Keep the late stale entry as a control"
+    assert decode_model_rows(query, raw.get(old_key))[0].title == "article", (
+        "Keep the late stale entry as a control"
+    )
     assert reader._generate_key(query)[0] != old_key
     assert reader.get(query) is None
     assert reader.get_or_set(query)[0].title == "committed"

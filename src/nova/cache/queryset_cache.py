@@ -30,6 +30,7 @@ from .generation import (
     validate_generation,
 )
 from .read_contract import DetachedReadBackend
+from .remote_rows import RemoteRows, remote_rows
 from .result_snapshot import snapshot_rows
 from .write_contract import DetachedWriteBackend
 
@@ -61,6 +62,7 @@ class _KeySnapshot:
     short_name: str
     names: frozenset[str]
     generations: tuple[tuple[str, str], ...]
+    rows: RemoteRows | None = None
 
 
 def _rlock_factory() -> RLock:
@@ -276,6 +278,8 @@ class QuerySetCache[T: django_models.Model]:
         if cached is None:
             return None
         try:
+            if snapshot.rows is not None:
+                return snapshot.rows.decode(cached)
             if not isinstance(cached, list):
                 raise TypeError("A cached QuerySet result must be a list")
             backend = self._state.backend
@@ -310,7 +314,8 @@ class QuerySetCache[T: django_models.Model]:
                 )
                 return False
         try:
-            backend.set(snapshot.key, detached, ttl=self._ttl)
+            payload = snapshot.rows.encode(detached) if snapshot.rows is not None else detached
+            backend.set(snapshot.key, payload, ttl=self._ttl)
         except Exception:
             if not snapshot.generations:
                 raise
@@ -342,12 +347,13 @@ class QuerySetCache[T: django_models.Model]:
         get_compiler: Any = getattr(query, "get_compiler", None)
         sql_with_params: Any = getattr(query, "sql_with_params", None)
 
+        compiler: Any = None
         sql: str
         params: Any
 
         try:
             if callable(get_compiler):
-                compiler: Any = get_compiler(using=db)
+                compiler = get_compiler(using=db)
                 sql, params = cast("tuple[str, Any]", compiler.as_sql())
             elif callable(sql_with_params):
                 sql, params = cast("tuple[str, Any]", sql_with_params())
@@ -375,11 +381,16 @@ class QuerySetCache[T: django_models.Model]:
                 scopes.add(generation_scope(dependency_short, "*"))
                 scopes.add(generation_scope(dependency_short, db))
             names = frozenset(dependency_names)
+        rows = None
+        if getattr(self._state.backend, "requires_data_rows", False) is True:
+            rows = remote_rows(queryset, compiler)
+            # Keep the new wire format separate during a rolling deployment.
+            result_shape += ("data-v1",)
         generations = self._read_generations(tuple(sorted(scopes)))
         digest = _query_digest((full_name, sql, params, result_shape, prefetches, generations))
         key = f"{_database_prefix(db)}{digest}"
 
-        return _KeySnapshot(key, short_name, names, generations)
+        return _KeySnapshot(key, short_name, names, generations, rows)
 
     def _generate_key(self, queryset: QuerySet[T]) -> tuple[str, str, frozenset[str]]:
         """Return the current key; generation-aware backends may perform I/O."""

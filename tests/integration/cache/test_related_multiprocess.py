@@ -16,6 +16,7 @@ from nova.cache.queryset_cache import QuerySetCache
 from tests.cache.test_related_invalidation import relations as relations
 from tests.integration.cache._queryset_process_worker import remote_backend
 from tests.integration.cache._related_process_worker import project, related_query, worker_main
+from tests.integration.cache._remote_rows import decode_model_rows
 
 pytestmark = pytest.mark.integration
 
@@ -233,7 +234,7 @@ def test_late_related_fill_keeps_its_old_generation(process_case, kind, operatio
         warm = read(reader_channel, reader_process, spec)
         assert warm["values"] == expected and warm["hit"] and warm["sql_count"] == 0
         reader_channel.send("stop")
-    old = backend.get(spec["key"])
+    old = decode_model_rows(related_query(spec), backend.get(spec["key"]))
     if phase == "before-set":
         assert old is not None, "The delayed stale SET must really reach the cache server"
         assert project(old, kind) == before
