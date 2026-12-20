@@ -92,6 +92,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Validate generated schema defaults, including durations and integer strings. [N24]
   Автосхемы проверяют значения по умолчанию, включая длительности и целые числа в строках.
 
+- Allow an unbound TypedField to have no name in its deconstruction type. [N25]
+  Аннотация deconstruct учитывает отсутствие имени у непривязанного TypedField.
+
 ## [0.7.0] - 2026-12-20
 
 ### Overview

@@ -8,7 +8,7 @@ integration and are not covered by this scalar wrapper contract.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Protocol, cast
+from typing import TYPE_CHECKING, Any, LiteralString, Protocol, cast, overload
 
 from django.db import models
 from django.db.models.expressions import Col
@@ -18,6 +18,11 @@ if TYPE_CHECKING:
 else:
     # Django's Field supports type arguments only in the stubs.
     _Field = models.Field
+
+
+class _FieldWithLiteralName(Protocol):
+    @property
+    def name(self) -> LiteralString: ...
 
 
 class _CloneableField(Protocol):
@@ -45,7 +50,15 @@ class TypedField[T](_Field):
         _, _, _, common_kwargs = _Field.deconstruct(inner_field)
         super().__init__(**common_kwargs)
 
-    def deconstruct(self) -> tuple[str, str, list[Any], dict[str, Any]]:
+    # django-stubs assumes a bound field. Retain its narrower return for
+    # statically known names and allow None for ordinary fields and clones.
+    @overload
+    def deconstruct(self: _FieldWithLiteralName) -> tuple[str, str, list[Any], dict[str, Any]]: ...
+
+    @overload
+    def deconstruct(self) -> tuple[str | None, str, list[Any], dict[str, Any]]: ...
+
+    def deconstruct(self) -> tuple[str | None, str, list[Any], dict[str, Any]]:
         name, path, _, kwargs = super().deconstruct()
         # Include explicit values even where they equal Django defaults:
         # null=False must override an inner field originally using null=True.

@@ -197,6 +197,16 @@ class LegacyInterval(BaseModel):
    которые нужно передавать без преобразования. Для примера выше добавьте
    в модель `_nova_config = NovaConfig(pydantic_schema=LegacyInterval)`.
 
+### TypedField migration metadata
+
+The first item returned by `TypedField.deconstruct()` is the Django field
+name (`str | None`). An unnamed field or its unbound clone returns `None`.
+After Django assigns a name, that item is a string.
+
+Первый элемент результата `TypedField.deconstruct()` содержит имя поля
+Django (`str | None`). У поля без имени и его непривязанной копии это
+`None`. Когда Django назначает имя, поле возвращает строку.
+
 ## Serialization boundary
 
 `to_dict()` selects attributes using the configured schema, or a generated scalar
