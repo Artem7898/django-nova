@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable, Coroutine
 from typing import Any
 
 import pytest
 
 from nova.tasks import decorators
+from nova.tasks.engine import NovaTaskEngine
 
 TaskFunc = Callable[..., Coroutine[Any, Any, Any]]
 
@@ -240,3 +242,73 @@ async def test_nova_task_propagates_engine_submission_error(
 
     with pytest.raises(RuntimeError, match="submission failed"):
         await decorated()
+
+
+async def test_declared_schedule_names_reach_handler_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine = NovaTaskEngine(max_concurrent=1)
+    monkeypatch.setattr(decorators, "get_engine", lambda: engine)
+    calls: list[tuple[str, int, float, float]] = []
+
+    @decorators.nova_task(name="orders.deliver")
+    async def deliver(
+        order: str, max_retries: int = 0, retry_delay: float = 0, delay: float = 0
+    ) -> None:
+        calls.append((order, max_retries, retry_delay, delay))
+        raise TimeoutError("confirmation lost")
+
+    named = await deliver("named", max_retries=2, retry_delay=0.001, delay=0.002)
+    positional = await deliver("positional", 2, 0.001, 0.002)
+    assert calls == []
+    await engine.start()
+    await asyncio.wait_for(engine.stop(), timeout=2)
+
+    assert calls == [("named", 2, 0.001, 0.002), ("positional", 2, 0.001, 0.002)]
+    for job in named, positional:
+        status = engine.get_status(job)
+        assert status is not None and (status.status, status.attempts) == ("FAILED", 1)
+
+
+async def test_only_explicit_keyword_parameters_override_scheduling(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine = NovaTaskEngine(max_concurrent=1)
+    monkeypatch.setattr(decorators, "get_engine", lambda: engine)
+    calls: list[tuple[str, dict[str, object]]] = []
+
+    @decorators.nova_task()
+    async def deliver(*, delay: str, **extras: object) -> str:
+        calls.append((delay, extras))
+        if len(calls) == 1:
+            raise ValueError
+        return "done"
+
+    job = await deliver(delay="overnight", max_retries=1, retry_delay=0, priority="high")
+    await engine.start()
+    await asyncio.wait_for(engine.stop(), timeout=2)
+
+    assert calls == [("overnight", {"priority": "high"})] * 2
+    status = engine.get_status(job)
+    assert status is not None and (status.result, status.attempts) == ("done", 2)
+
+
+async def test_positional_only_parameter_still_allows_named_retry_option(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine = NovaTaskEngine(max_concurrent=1)
+    monkeypatch.setattr(decorators, "get_engine", lambda: engine)
+    calls: list[int] = []
+
+    @decorators.nova_task()
+    async def send(max_retries: int, /) -> None:
+        calls.append(max_retries)
+        raise ValueError
+
+    job = await send(5, max_retries=1, retry_delay=0)
+    await engine.start()
+    await asyncio.wait_for(engine.stop(), timeout=2)
+
+    assert calls == [5, 5]
+    status = engine.get_status(job)
+    assert status is not None and (status.status, status.attempts) == ("FAILED", 2)

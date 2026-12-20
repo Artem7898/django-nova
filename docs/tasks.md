@@ -38,6 +38,22 @@ function's business result. The decorator uses `get_engine()`, so starting an
 unrelated `NovaTaskEngine()` instance does not start the decorator's engine.
 `engine.get_status(task_id)` exposes the current result/status when available.
 
+On a `@nova_task()` call, `delay`, `max_retries` and `retry_delay` are scheduling
+options unless the handler explicitly accepts that name as a keyword. For
+example, with `async def deliver(*, delay: str)`, the call
+`await deliver(delay="overnight", max_retries=1)` passes `"overnight"` to the
+handler and allows one retry. A positional-only parameter or `**kwargs` alone
+leaves the option available for scheduling. Direct `engine.submit()` calls
+always treat all three names as scheduling options.
+
+При вызове `@nova_task()` параметры `delay`, `max_retries` и `retry_delay`
+управляют планированием, если обработчик явно не принимает одноимённый аргумент
+по имени. Например, для `async def deliver(*, delay: str)` вызов
+`await deliver(delay="overnight", max_retries=1)` передаст обработчику
+`"overnight"` и разрешит один повтор. Параметр только для позиционной передачи
+или один лишь `**kwargs` сохраняет действие настройки. При прямом вызове
+`engine.submit()` все три имени всегда управляют планированием.
+
 The default backend accepts work before startup. While `stop()` drains accepted
 work, `submit()` and `start()` raise `RuntimeError`. Concurrent calls to `stop()`
 share the drain. Once it finishes, you can start the same backend again, even in
