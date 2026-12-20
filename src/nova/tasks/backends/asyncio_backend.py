@@ -44,6 +44,40 @@ def _positive_count(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
 
+def _retry_count(value: object) -> int:
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise TypeError("max_retries must be an integer")
+    count = int(value)
+    if count < 0:
+        raise ValueError("max_retries must be non-negative")
+    return count
+
+
+def _delay_seconds(name: str, value: object) -> float:
+    if not isinstance(value, int | float) or isinstance(value, bool):
+        raise TypeError(f"{name} must be an int or float")
+    try:
+        seconds = float(value)
+    except OverflowError:
+        raise ValueError(f"{name} must be finite") from None
+    if not isfinite(seconds) or seconds < 0:
+        raise ValueError(f"{name} must be finite and non-negative")
+    return seconds
+
+
+async def _wait_for_delay(seconds: float, result: TaskResult, span: Span | None = None) -> bool:
+    """A failed wait ends this job without counting an extra attempt."""
+    try:
+        await asyncio.sleep(seconds)
+    except Exception as exc:
+        result.status = "FAILED"
+        result.error = _task_error_category(exc)
+        _set_attribute(span, "task.status", result.status)
+        _set_attribute(span, "task.attempts", result.attempts)
+        return False
+    return True
+
+
 @dataclass
 class _TaskPayload:
     """Internal structure to pass task metadata through the queue."""
@@ -136,8 +170,12 @@ class AsyncioBackend:
             del self._results[task_id]
 
     async def _execute(self, payload: _TaskPayload, result: TaskResult) -> None:
-        if payload.attempts == 0 and payload.delay > 0:
-            await asyncio.sleep(payload.delay)
+        if (
+            payload.attempts == 0
+            and payload.delay > 0
+            and not await _wait_for_delay(payload.delay, result)
+        ):
+            return
 
         result.status = "RUNNING"
         result.error = None
@@ -168,8 +206,8 @@ class AsyncioBackend:
                             payload.max_retries,
                         )
 
-                    await asyncio.sleep(payload.retry_delay)
-                    self._queue.put_nowait(payload)
+                    if await _wait_for_delay(payload.retry_delay, result, span):
+                        self._queue.put_nowait(payload)
                 else:
                     result.status = "FAILED"
                     result.attempts = payload.attempts + 1
@@ -248,6 +286,9 @@ class AsyncioBackend:
         **kwargs: Any,
     ) -> str:
         self._check_not_stopping()
+        max_retries = _retry_count(max_retries)
+        delay = _delay_seconds("delay", delay)
+        retry_delay = _delay_seconds("retry_delay", retry_delay)
         self._prune_results()
         # Count accepted jobs, including those between attempts. A bounded
         # queue alone can fill before a retry is ready to rejoin it.

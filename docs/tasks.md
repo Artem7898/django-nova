@@ -59,6 +59,21 @@ work, `submit()` and `start()` raise `RuntimeError`. Concurrent calls to `stop()
 share the drain. Once it finishes, you can start the same backend again, even in
 a new event loop. Completed results survive a backend restart until eviction or expiry.
 
+The asyncio backend checks scheduling options before reserving a slot or
+publishing a job. Set `max_retries` to a non-negative integer. Both `delay` and
+`retry_delay` accept finite, non-negative seconds as an `int` or `float`.
+Booleans and other unsupported types raise `TypeError`. Out-of-range values
+raise `ValueError`. If an initial or retry wait raises an ordinary exception,
+the job ends as `FAILED`. The wait adds no attempt and the worker stays available.
+
+Бэкенд asyncio проверяет параметры планирования до резервирования места
+и постановки задания в очередь. Укажите для `max_retries` целое неотрицательное
+число, а для `delay` и `retry_delay` — конечное неотрицательное число секунд
+типа `int` или `float`. Логические значения и другие неподдерживаемые типы
+вызывают `TypeError`, выход за допустимый диапазон — `ValueError`. Если при
+ожидании запуска или повтора возникнет обычное исключение, задание завершится
+со статусом `FAILED`. Ожидание не добавляет попытку, воркер остаётся доступен.
+
 A handler that raises `asyncio.CancelledError` or cancels its own task ends with
 status `CANCELLED` and a completion timestamp. Cancellation does not trigger a
 retry or stop the worker. Cancellation during the initial delay counts as zero
