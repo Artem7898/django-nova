@@ -209,4 +209,21 @@ including nullable references and `to_field` values. Nova assigns the storage
 attribute (for example, `owner_id`) without fetching the related row. Nested
 writes need an explicit application mapping.
 
+For foreign keys, `from_pydantic()` reads explicitly supplied, declared
+fields by their canonical names. An omitted reference keeps the Django
+default. An explicit `None` clears a nullable reference. Output settings such
+as `Field(exclude=True)`, serialization aliases and field serializers do not
+hide or rewrite a supplied key during this conversion. Control which keys
+can be written through the input schema. If a DTO used an output alias
+to turn `owner_id` into `owner`, declare the Django name as the schema field
+and accept the old input with `owner: int = Field(validation_alias="owner_id")`.
+
+Для внешних ключей `from_pydantic()` берёт явно переданные значения объявленных
+полей по их исходным именам. При пропуске связи действует значение Django
+по умолчанию. Явный `None` очищает связь, если поле допускает NULL.
+`Field(exclude=True)`, псевдонимы и преобразования при выводе не изменяют
+переданный ключ. Задавайте доступные для записи связи во входной схеме.
+Если DTO переименовывал `owner_id` в `owner` при выводе, используйте имя поля
+Django и принимайте старый ключ через `owner: int = Field(validation_alias="owner_id")`.
+
 See the [validation API](api/validation.md) for signatures.

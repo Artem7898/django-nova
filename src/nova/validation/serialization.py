@@ -109,20 +109,26 @@ def schema_to_model(
     model_cls: type[models.Model],
 ) -> models.Model:
     """Create a Django model from a validated Pydantic schema."""
-    data = schema.model_dump(exclude_unset=True)
+    fields = model_cls._meta.concrete_fields
+    references = {field.name for field in fields if isinstance(field, models.ForeignKey)}
+    # Keep existing serialization for other fields (including JSON). Reference
+    # output can be hidden, aliased or masked and cannot determine a write.
+    data = schema.model_dump(exclude_unset=True, exclude=references)
+    supplied = schema.model_fields_set.intersection(type(schema).model_fields)
 
     kwargs: dict[str, Any] = {}
-    for field in model_cls._meta.concrete_fields:
-        if field.name not in data:
-            continue
-        value = data[field.name]
-        if isinstance(field, models.ForeignKey) and not isinstance(value, models.Model):
+    for field in fields:
+        if isinstance(field, models.ForeignKey):
+            if field.name not in supplied:
+                continue
+            value = getattr(schema, field.name)
             if isinstance(value, (dict, list, BaseModel)):
                 raise ValueError(f"Nested writes for {field.name} require an explicit mapping.")
             # A scalar belongs to the storage attribute, including to_field keys.
-            kwargs[field.attname] = value
-        else:
-            kwargs[field.name] = value
+            key = field.name if isinstance(value, models.Model) else field.attname
+            kwargs[key] = value
+        elif field.name in data:
+            kwargs[field.name] = data[field.name]
 
     return model_cls(**kwargs)
 

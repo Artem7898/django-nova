@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Return safe Pydantic error codes in DRF responses, including partial updates. [N05]
   Ответы DRF содержат безопасные коды ошибок Pydantic, в том числе при частичном обновлении.
 
+- Preserve supplied foreign keys across output aliases, exclusions and serializers. [N06]
+  Преобразование DTO сохраняет переданные внешние ключи независимо от правил вывода.
+
 ## [0.7.0] - 2026-12-20
 
 ### Overview
