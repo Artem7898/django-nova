@@ -165,6 +165,22 @@ pytestmark = pytest.mark.django_db
 
 
 @pytest.fixture
+def replace_default(monkeypatch):
+    """Remove cached temporary factories before monkeypatch restores the original."""
+    fields = []
+
+    def replace(field, value):
+        fields.append(field)
+        monkeypatch.setattr(field, "default", value)
+        monkeypatch.delitem(field.__dict__, "_get_default", raising=False)
+
+    yield replace
+    # If the field was cold, delitem() had no earlier value to restore.
+    for field in fields:
+        field.__dict__.pop("_get_default", None)
+
+
+@pytest.fixture
 def serializer_cls():
     return to_drf_serializer(DrfInvoice)
 
@@ -251,7 +267,7 @@ def test_create_applies_django_defaults_before_pydantic_validation(serializer_cl
     assert result.status == "draft"
 
 
-def test_callable_default_is_evaluated_once_and_reused_on_save(monkeypatch, serializer_cls):
+def test_callable_default_is_evaluated_once_and_reused_on_save(replace_default, serializer_cls):
     calls = []
 
     def next_value():
@@ -259,8 +275,7 @@ def test_callable_default_is_evaluated_once_and_reused_on_save(monkeypatch, seri
         return calls[-1]
 
     field = DrfInvoice._meta.get_field("lower")
-    monkeypatch.setattr(field, "default", next_value)
-    monkeypatch.delitem(field.__dict__, "_get_default", raising=False)
+    replace_default(field, next_value)
     serializer = serializer_cls(data={"title": "Factory", "amount": "5.00"})
     assert calls == []
     assert serializer.is_valid(), serializer.errors
@@ -271,10 +286,9 @@ def test_callable_default_is_evaluated_once_and_reused_on_save(monkeypatch, seri
     assert result.lower == 1
 
 
-def test_invalid_django_default_is_rejected_before_save(monkeypatch, serializer_cls):
+def test_invalid_django_default_is_rejected_before_save(replace_default, serializer_cls):
     field = DrfInvoice._meta.get_field("currency")
-    monkeypatch.setattr(field, "default", "GBP")
-    monkeypatch.delitem(field.__dict__, "_get_default", raising=False)
+    replace_default(field, "GBP")
     serializer = serializer_cls(data={"title": "Bad default", "amount": "5"})
     assert not serializer.is_valid()
     assert "currency" in serializer.errors
@@ -283,14 +297,13 @@ def test_invalid_django_default_is_rejected_before_save(monkeypatch, serializer_
 
 @pytest.mark.parametrize("partial", [False, True])
 def test_updates_do_not_evaluate_or_reset_omitted_defaults(
-    monkeypatch, serializer_cls, invoice, payload, partial
+    replace_default, serializer_cls, invoice, payload, partial
 ):
     def unexpected_default():
         raise AssertionError("An update must not evaluate a creation default")
 
     field = DrfInvoice._meta.get_field("lower")
-    monkeypatch.setattr(field, "default", unexpected_default)
-    monkeypatch.delitem(field.__dict__, "_get_default", raising=False)
+    replace_default(field, unexpected_default)
     data = {"upper": 20} if partial else {**payload, "upper": 20}
     data.pop("lower", None)
     serializer = serializer_cls(invoice, data=data, partial=partial)

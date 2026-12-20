@@ -435,3 +435,13 @@ fresh coverage report for the status checks. Root-level profiler output,
 the local pytest log, the directory listing and `bench-models-v3.json` are
 local diagnostics. Store reproducible benchmark evidence with its methodology
 under `benchmarks/results/`.
+
+## Test order and field defaults
+
+When replacing Django model defaults in tests, restore the cached default
+factory as well as the field value. Run the factory and standard-default
+cases in both orders to catch state shared between tests.
+
+При подмене значений по умолчанию в тестах Django восстанавливайте и само
+поле, и закэшированную фабрику. Запускайте тесты с фабрикой и со стандартным
+значением в обоих порядках, чтобы обнаружить зависимость от предыдущего теста.
