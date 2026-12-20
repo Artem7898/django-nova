@@ -278,6 +278,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../../upgrade-0.7.2/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Preparing for 0.7.2
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../upgrade-0.7.1/" class="md-nav__link">
         
   
@@ -432,10 +459,10 @@
         
           
         
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_7" >
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_8" >
         
           
-          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
             
   
   
@@ -453,8 +480,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_7">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1007,10 +1034,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_10" checked>
         
           
-          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_10" id="__nav_10_label" tabindex="0">
             
   
   
@@ -1028,8 +1055,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_9">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_10_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_10">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1234,10 +1261,43 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#database-selection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Database selection
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#optional-collections" class="md-nav__link">
     <span class="md-ellipsis">
       
         Optional collections
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#relations-inside-collections" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Relations inside collections
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#reverse-collections" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reverse collections
       
     </span>
   </a>
@@ -1427,6 +1487,17 @@
     <span class="md-ellipsis">
       
         find_deep_relations
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#nova.query.relations.prefetch_field" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        prefetch_field
       
     </span>
   </a>
@@ -1609,10 +1680,43 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#database-selection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Database selection
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#optional-collections" class="md-nav__link">
     <span class="md-ellipsis">
       
         Optional collections
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#relations-inside-collections" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Relations inside collections
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#reverse-collections" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reverse collections
       
     </span>
   </a>
@@ -1808,6 +1912,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#nova.query.relations.prefetch_field" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        prefetch_field
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1835,15 +1950,21 @@
 
 <h1 id="query-api">Query API</h1>
 <h2 id="wide-relation-trees">Wide relation trees</h2>
-<p>SQLite allows up to 64 tables in a join. Automatic plans use at most 63
-relationship joins, counting shared prefixes once. Both <code>.auto()</code> and <code>.aauto()</code>
-load the remaining branches with <code>prefetch_related()</code>. Wide schemas can therefore
-require several queries. Allow for any additional joins from your own queryset.</p>
-<p>SQLite допускает до 64 таблиц в одном соединении. Автоматический план
-использует до 63 соединений по связям, считая общие части путей один раз.
-Методы <code>.auto()</code> и <code>.aauto()</code> загружают остальные ветви через <code>prefetch_related()</code>.
-Для широких схем может потребоваться несколько запросов. Учитывайте также
-дополнительные соединения, заданные в самом QuerySet.</p>
+<p>SQLite allows 64 tables per join and normally up to 2,000 result columns.
+When a plan could exceed those limits, Nova checks the SQL projection on a
+copy of the query. This counts parent tables from multi-table inheritance,
+joins required by <code>order_by()</code> or <code>Meta.ordering</code>, and projections from
+<code>only()</code> and <code>defer()</code>. On PostgreSQL the column budget is 1,664.
+Both <code>.auto()</code> and <code>.aauto()</code> move excess branches to <code>prefetch_related()</code>.
+Explicit joins remain in place. Keep your own query within the database limits.</p>
+<p>SQLite допускает 64 таблицы в одном соединении и обычно до 2 000 столбцов
+результата. Если план может превысить эти ограничения, Nova проверяет выборку
+на копии запроса. При этом учитываются родительские таблицы при многотабличном
+наследовании, соединения для сортировки через <code>order_by()</code> или <code>Meta.ordering</code>
+и выбор полей через <code>only()</code> и <code>defer()</code>. Для PostgreSQL предел
+составляет 1 664 столбца. Методы <code>.auto()</code> и <code>.aauto()</code> загружают остальные
+ветви через <code>prefetch_related()</code>. Явно заданные соединения сохраняются.
+Убедитесь, что ваш исходный запрос укладывается в ограничения базы данных.</p>
 <h2 id="projecting-related-fields">Projecting related fields</h2>
 <p>In <code>only()</code> and <code>defer()</code>, automatic plans recognize both <code>author__name</code> and
 <code>author_id__name</code>. At each level the planner keeps the foreign keys needed
@@ -1861,10 +1982,32 @@ Nova читает один столбец, в том числе при дост�
 <h2 id="existing-joins">Existing joins</h2>
 <p>Calling <code>.auto()</code> or <code>.aauto()</code> after <code>.select_related()</code> without arguments
 keeps Django's implicit joins, including relations omitted from the schema.
-Nova prefetches additional schema paths such as nullable foreign keys.</p>
+Nova adds nullable schema foreign keys to the same query where possible.
+Related <code>only()</code> and <code>defer()</code> projections still apply. A query using only
+joins supports <code>.iterator()</code> without arguments. If the plan also uses
+prefetches (for example, collections), Django requires an explicit batch
+size such as <code>.iterator(chunk_size=100)</code>.</p>
 <p>Если до <code>.auto()</code> или <code>.aauto()</code> вызвать <code>.select_related()</code> без аргументов,
-Django загрузит и обязательные связи, отсутствующие в схеме. Nova отдельно
-загрузит дополнительные пути схемы, например необязательные внешние ключи.</p>
+Django загрузит и обязательные связи, отсутствующие в схеме. По возможности
+Nova добавит в тот же запрос необязательные внешние ключи из схемы.
+Ограничения <code>only()</code> и <code>defer()</code> для связанных полей сохраняются. Если
+используются только соединения, можно вызвать <code>.iterator()</code> без аргументов.
+При дополнительной предзагрузке, например коллекций, Django требует указать
+размер порции данных, например <code>.iterator(chunk_size=100)</code>.</p>
+<h2 id="database-selection">Database selection</h2>
+<p>Choose the database before planning, for example
+<code>Book.objects.using("replica").select_related().auto()</code>. With a database router,
+Nova binds each generated prefetch to that alias, including nested relations.
+The same applies to <code>.aauto()</code>. Matching string lookups in <code>prefetch_related()</code>
+follow this alias. An explicit Django <code>Prefetch</code> keeps its own queryset and
+database selection, including for automatically loaded descendants.</p>
+<p>Выберите базу данных до построения плана, например
+<code>Book.objects.using("replica").select_related().auto()</code>. При наличии маршрутизатора
+Nova направляет автоматически созданные запросы предзагрузки в указанную базу,
+включая запросы для вложенных связей. Это правило действует и для <code>.aauto()</code>.
+Для совпадающих строковых путей в <code>prefetch_related()</code> используется та же
+база. Явно заданный <code>Prefetch</code> сохраняет свой QuerySet и выбор базы данных,
+в том числе для автоматически загружаемых вложенных связей.</p>
 <h2 id="optional-collections">Optional collections</h2>
 <p>Both <code>list[Item] | None</code> and <code>Optional[list[Item]]</code> request the same prefetch
 as <code>list[Item]</code>. Read the loaded collection through its Django related manager.
@@ -1872,6 +2015,31 @@ Prefetching does not add collections to the scalar serializer.</p>
 <p>Для <code>list[Item] | None</code>, <code>Optional[list[Item]]</code> и <code>list[Item]</code> планировщик
 одинаково загружает коллекцию заранее. Она доступна через менеджер связи
 Django. Скалярная сериализация не включает такие коллекции.</p>
+<h2 id="relations-inside-collections">Relations inside collections</h2>
+<p>When a schema includes <code>entries: list[EntrySchema]</code> and each entry has a
+nested <code>guest</code>, Nova prefetches <code>entries__guest</code>. Reading the guest of every
+entry through <code>row.entries.all()</code> then needs no further queries. The same
+rule applies to nested collections. If a reverse collection item references
+its parent, Nova keeps the parent's fields available for that second schema.
+Recursion stops at a repeated ancestor schema. Nova skips nested properties and
+JSON contents and keeps the parent key needed for a foreign key's <code>to_field</code>.</p>
+<p>Если схема содержит <code>entries: list[EntrySchema]</code> и каждый элемент описывает
+вложенную связь <code>guest</code>, Nova заранее загружает <code>entries__guest</code>. При обходе
+<code>row.entries.all()</code> обращение к гостю каждого элемента не требует дополнительных
+запросов. Это правило действует и для вложенных коллекций. Если элемент
+обратной связи ссылается на родителя, Nova сохраняет поля родителя для
+вложенной схемы. Повтор схемы предка останавливает рекурсию. Nova пропускает
+вложенные свойства Python и содержимое JSON, а также сохраняет родительский
+ключ для внешней связи с <code>to_field</code>.</p>
+<h2 id="reverse-collections">Reverse collections</h2>
+<p>Use the attribute on a Django instance as the DTO field name. For a
+<code>Member.group</code> foreign key this defaults to <code>member_set</code>. With
+<code>related_name="memberships"</code> and <code>related_query_name="membership"</code>, declare
+<code>memberships: list[MemberSchema] | None</code>. The singular <code>membership</code> is for filters.</p>
+<p>Имя поля DTO должно совпадать с атрибутом экземпляра Django. Для внешнего
+ключа <code>Member.group</code> по умолчанию это <code>member_set</code>. Если заданы
+<code>related_name="memberships"</code> и <code>related_query_name="membership"</code>, укажите
+<code>memberships: list[MemberSchema] | None</code>. Имя <code>membership</code> используется в фильтрах.</p>
 
 
 <div class="doc doc-object doc-module">
@@ -1937,9 +2105,7 @@ Django. Скалярная сериализация не включает так
 
               <details class="mkdocstrings-source">
                 <summary>Source code in <code>src/nova/query/planner.py</code></summary>
-                <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">30</span>
-<span class="normal">31</span>
-<span class="normal">32</span>
+                <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">32</span>
 <span class="normal">33</span>
 <span class="normal">34</span>
 <span class="normal">35</span>
@@ -1963,7 +2129,9 @@ Django. Скалярная сериализация не включает так
 <span class="normal">53</span>
 <span class="normal">54</span>
 <span class="normal">55</span>
-<span class="normal">56</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="normal">56</span>
+<span class="normal">57</span>
+<span class="normal">58</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">QueryPlan</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Immutable query optimization plan.&quot;&quot;&quot;</span>
 
@@ -2143,11 +2311,11 @@ Django. Скалярная сериализация не включает так
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/nova/query/planner.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">52</span>
-<span class="normal">53</span>
-<span class="normal">54</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">54</span>
 <span class="normal">55</span>
-<span class="normal">56</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="fm">__str__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="normal">56</span>
+<span class="normal">57</span>
+<span class="normal">58</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="fm">__str__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Return a human-readable representation of the plan.&quot;&quot;&quot;</span>
     <span class="n">parts</span> <span class="o">=</span> <span class="p">[</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">key</span><span class="si">}</span><span class="s2">=</span><span class="si">{</span><span class="nb">list</span><span class="p">(</span><span class="n">value</span><span class="p">)</span><span class="si">}</span><span class="s2">&quot;</span> <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">explain</span><span class="p">()</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">if</span> <span class="n">value</span><span class="p">]</span>
 
@@ -2176,14 +2344,14 @@ Django. Скалярная сериализация не включает так
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/nova/query/planner.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">43</span>
-<span class="normal">44</span>
-<span class="normal">45</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">45</span>
 <span class="normal">46</span>
 <span class="normal">47</span>
 <span class="normal">48</span>
 <span class="normal">49</span>
-<span class="normal">50</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">explain</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]]:</span>
+<span class="normal">50</span>
+<span class="normal">51</span>
+<span class="normal">52</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">explain</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]]:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Return a stable representation of the query plan.&quot;&quot;&quot;</span>
     <span class="k">return</span> <span class="p">{</span>
         <span class="s2">&quot;select_related&quot;</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">select_related</span><span class="p">),</span>
@@ -2215,9 +2383,9 @@ Django. Скалярная сериализация не включает так
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/nova/query/planner.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">39</span>
-<span class="normal">40</span>
-<span class="normal">41</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">is_empty</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">41</span>
+<span class="normal">42</span>
+<span class="normal">43</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">is_empty</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Return True when the plan contains no optimizations.&quot;&quot;&quot;</span>
     <span class="k">return</span> <span class="ow">not</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">select_related</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">prefetch_related</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">defer</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">only</span><span class="p">)</span>
 </code></pre></div></td></tr></table></div>
@@ -2258,36 +2426,36 @@ Django. Скалярная сериализация не включает так
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/nova/query/planner.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">176</span>
-<span class="normal">177</span>
-<span class="normal">178</span>
-<span class="normal">179</span>
-<span class="normal">180</span>
-<span class="normal">181</span>
-<span class="normal">182</span>
-<span class="normal">183</span>
-<span class="normal">184</span>
-<span class="normal">185</span>
-<span class="normal">186</span>
-<span class="normal">187</span>
-<span class="normal">188</span>
-<span class="normal">189</span>
-<span class="normal">190</span>
-<span class="normal">191</span>
-<span class="normal">192</span>
-<span class="normal">193</span>
-<span class="normal">194</span>
-<span class="normal">195</span>
-<span class="normal">196</span>
-<span class="normal">197</span>
-<span class="normal">198</span>
-<span class="normal">199</span>
-<span class="normal">200</span>
-<span class="normal">201</span>
-<span class="normal">202</span>
-<span class="normal">203</span>
-<span class="normal">204</span>
-<span class="normal">205</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">analyze_schema_for_relations</span><span class="p">(</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">241</span>
+<span class="normal">242</span>
+<span class="normal">243</span>
+<span class="normal">244</span>
+<span class="normal">245</span>
+<span class="normal">246</span>
+<span class="normal">247</span>
+<span class="normal">248</span>
+<span class="normal">249</span>
+<span class="normal">250</span>
+<span class="normal">251</span>
+<span class="normal">252</span>
+<span class="normal">253</span>
+<span class="normal">254</span>
+<span class="normal">255</span>
+<span class="normal">256</span>
+<span class="normal">257</span>
+<span class="normal">258</span>
+<span class="normal">259</span>
+<span class="normal">260</span>
+<span class="normal">261</span>
+<span class="normal">262</span>
+<span class="normal">263</span>
+<span class="normal">264</span>
+<span class="normal">265</span>
+<span class="normal">266</span>
+<span class="normal">267</span>
+<span class="normal">268</span>
+<span class="normal">269</span>
+<span class="normal">270</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">analyze_schema_for_relations</span><span class="p">(</span>
     <span class="n">schema</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">BaseModel</span><span class="p">],</span>
     <span class="n">exclude</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
     <span class="o">*</span><span class="p">,</span>
@@ -2343,16 +2511,16 @@ Django. Скалярная сериализация не включает так
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/nova/query/planner.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">302</span>
-<span class="normal">303</span>
-<span class="normal">304</span>
-<span class="normal">305</span>
-<span class="normal">306</span>
-<span class="normal">307</span>
-<span class="normal">308</span>
-<span class="normal">309</span>
-<span class="normal">310</span>
-<span class="normal">311</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">apply_optimizations</span><span class="p">[</span><span class="n">QS</span><span class="p">:</span> <span class="n">QuerySet</span><span class="p">[</span><span class="n">Any</span><span class="p">]](</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">453</span>
+<span class="normal">454</span>
+<span class="normal">455</span>
+<span class="normal">456</span>
+<span class="normal">457</span>
+<span class="normal">458</span>
+<span class="normal">459</span>
+<span class="normal">460</span>
+<span class="normal">461</span>
+<span class="normal">462</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">apply_optimizations</span><span class="p">[</span><span class="n">QS</span><span class="p">:</span> <span class="n">QuerySet</span><span class="p">[</span><span class="n">Any</span><span class="p">]](</span>
     <span class="n">queryset</span><span class="p">:</span> <span class="n">QS</span><span class="p">,</span>
     <span class="n">model_class</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">NovaModel</span><span class="p">],</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">QS</span><span class="p">:</span>
@@ -2386,59 +2554,82 @@ Django. Скалярная сериализация не включает так
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/nova/query/planner.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">259</span>
-<span class="normal">260</span>
-<span class="normal">261</span>
-<span class="normal">262</span>
-<span class="normal">263</span>
-<span class="normal">264</span>
-<span class="normal">265</span>
-<span class="normal">266</span>
-<span class="normal">267</span>
-<span class="normal">268</span>
-<span class="normal">269</span>
-<span class="normal">270</span>
-<span class="normal">271</span>
-<span class="normal">272</span>
-<span class="normal">273</span>
-<span class="normal">274</span>
-<span class="normal">275</span>
-<span class="normal">276</span>
-<span class="normal">277</span>
-<span class="normal">278</span>
-<span class="normal">279</span>
-<span class="normal">280</span>
-<span class="normal">281</span>
-<span class="normal">282</span>
-<span class="normal">283</span>
-<span class="normal">284</span>
-<span class="normal">285</span>
-<span class="normal">286</span>
-<span class="normal">287</span>
-<span class="normal">288</span>
-<span class="normal">289</span>
-<span class="normal">290</span>
-<span class="normal">291</span>
-<span class="normal">292</span>
-<span class="normal">293</span>
-<span class="normal">294</span>
-<span class="normal">295</span>
-<span class="normal">296</span>
-<span class="normal">297</span>
-<span class="normal">298</span>
-<span class="normal">299</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">apply_plan</span><span class="p">[</span><span class="n">QS</span><span class="p">:</span> <span class="n">QuerySet</span><span class="p">[</span><span class="n">Any</span><span class="p">]](</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">401</span>
+<span class="normal">402</span>
+<span class="normal">403</span>
+<span class="normal">404</span>
+<span class="normal">405</span>
+<span class="normal">406</span>
+<span class="normal">407</span>
+<span class="normal">408</span>
+<span class="normal">409</span>
+<span class="normal">410</span>
+<span class="normal">411</span>
+<span class="normal">412</span>
+<span class="normal">413</span>
+<span class="normal">414</span>
+<span class="normal">415</span>
+<span class="normal">416</span>
+<span class="normal">417</span>
+<span class="normal">418</span>
+<span class="normal">419</span>
+<span class="normal">420</span>
+<span class="normal">421</span>
+<span class="normal">422</span>
+<span class="normal">423</span>
+<span class="normal">424</span>
+<span class="normal">425</span>
+<span class="normal">426</span>
+<span class="normal">427</span>
+<span class="normal">428</span>
+<span class="normal">429</span>
+<span class="normal">430</span>
+<span class="normal">431</span>
+<span class="normal">432</span>
+<span class="normal">433</span>
+<span class="normal">434</span>
+<span class="normal">435</span>
+<span class="normal">436</span>
+<span class="normal">437</span>
+<span class="normal">438</span>
+<span class="normal">439</span>
+<span class="normal">440</span>
+<span class="normal">441</span>
+<span class="normal">442</span>
+<span class="normal">443</span>
+<span class="normal">444</span>
+<span class="normal">445</span>
+<span class="normal">446</span>
+<span class="normal">447</span>
+<span class="normal">448</span>
+<span class="normal">449</span>
+<span class="normal">450</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">apply_plan</span><span class="p">[</span><span class="n">QS</span><span class="p">:</span> <span class="n">QuerySet</span><span class="p">[</span><span class="n">Any</span><span class="p">]](</span>
     <span class="n">queryset</span><span class="p">:</span> <span class="n">QS</span><span class="p">,</span>
     <span class="n">plan</span><span class="p">:</span> <span class="n">QueryPlan</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">QS</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Apply a QueryPlan while preserving the original QuerySet type.&quot;&quot;&quot;</span>
     <span class="n">qs</span> <span class="o">=</span> <span class="n">queryset</span>
-    <span class="n">unrestricted</span> <span class="o">=</span> <span class="n">qs</span><span class="o">.</span><span class="n">query</span><span class="o">.</span><span class="n">select_related</span> <span class="ow">is</span> <span class="kc">True</span>
+    <span class="n">automatic</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">plan</span><span class="o">.</span><span class="n">select_related</span>
+    <span class="n">prefetches</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">plan</span><span class="o">.</span><span class="n">prefetch_related</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">automatic</span> <span class="ow">and</span> <span class="n">qs</span><span class="o">.</span><span class="n">query</span><span class="o">.</span><span class="n">select_related</span> <span class="ow">is</span> <span class="kc">True</span><span class="p">:</span>
+        <span class="c1"># Named paths replace unrestricted joins. Spell out both sets so a</span>
+        <span class="c1"># nullable FK keeps its projection and doesn&#39;t force a second query.</span>
+        <span class="n">implicit</span> <span class="o">=</span> <span class="n">_implicit_paths</span><span class="p">(</span><span class="n">qs</span><span class="o">.</span><span class="n">model</span><span class="p">,</span> <span class="n">qs</span><span class="o">.</span><span class="n">query</span><span class="o">.</span><span class="n">max_depth</span><span class="p">)</span>
+        <span class="n">qs</span> <span class="o">=</span> <span class="n">qs</span><span class="o">.</span><span class="n">select_related</span><span class="p">(</span><span class="kc">None</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">implicit</span><span class="p">:</span>
+            <span class="n">qs</span> <span class="o">=</span> <span class="n">qs</span><span class="o">.</span><span class="n">select_related</span><span class="p">(</span><span class="o">*</span><span class="n">implicit</span><span class="p">)</span>
+    <span class="n">supplied</span> <span class="o">=</span> <span class="p">[</span><span class="n">item</span><span class="o">.</span><span class="n">prefetch_to</span> <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">_existing_prefetches</span><span class="p">(</span><span class="n">qs</span><span class="p">)</span> <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">item</span><span class="p">,</span> <span class="nb">str</span><span class="p">)]</span>
+    <span class="k">if</span> <span class="n">automatic</span> <span class="ow">and</span> <span class="n">supplied</span><span class="p">:</span>
+        <span class="n">automatic</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="k">for</span> <span class="n">path</span> <span class="ow">in</span> <span class="n">plan</span><span class="o">.</span><span class="n">select_related</span><span class="p">:</span>
+            <span class="k">if</span> <span class="nb">any</span><span class="p">(</span><span class="n">path</span> <span class="o">==</span> <span class="n">name</span> <span class="ow">or</span> <span class="n">path</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="n">name</span> <span class="o">+</span> <span class="s2">&quot;__&quot;</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">supplied</span><span class="p">):</span>
+                <span class="n">prefetches</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">path</span><span class="p">)</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">automatic</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">path</span><span class="p">)</span>
 
-    <span class="k">if</span> <span class="n">plan</span><span class="o">.</span><span class="n">select_related</span><span class="p">:</span>
-        <span class="n">qs</span> <span class="o">=</span> <span class="n">qs</span><span class="o">.</span><span class="n">select_related</span><span class="p">(</span><span class="o">*</span><span class="n">plan</span><span class="o">.</span><span class="n">select_related</span><span class="p">)</span>
-
-    <span class="k">if</span> <span class="n">plan</span><span class="o">.</span><span class="n">prefetch_related</span><span class="p">:</span>
-        <span class="n">qs</span> <span class="o">=</span> <span class="n">qs</span><span class="o">.</span><span class="n">prefetch_related</span><span class="p">(</span><span class="o">*</span><span class="n">plan</span><span class="o">.</span><span class="n">prefetch_related</span><span class="p">)</span>
+    <span class="n">original</span> <span class="o">=</span> <span class="n">qs</span><span class="o">.</span><span class="n">query</span><span class="o">.</span><span class="n">select_related</span>
+    <span class="k">if</span> <span class="n">automatic</span><span class="p">:</span>
+        <span class="n">qs</span> <span class="o">=</span> <span class="n">qs</span><span class="o">.</span><span class="n">select_related</span><span class="p">(</span><span class="o">*</span><span class="n">automatic</span><span class="p">)</span>
 
     <span class="k">if</span> <span class="n">plan</span><span class="o">.</span><span class="n">defer</span><span class="p">:</span>
         <span class="n">qs</span> <span class="o">=</span> <span class="n">qs</span><span class="o">.</span><span class="n">defer</span><span class="p">(</span><span class="o">*</span><span class="n">plan</span><span class="o">.</span><span class="n">defer</span><span class="p">)</span>
@@ -2448,25 +2639,20 @@ Django. Скалярная сериализация не включает так
 
     <span class="n">joins</span> <span class="o">=</span> <span class="n">qs</span><span class="o">.</span><span class="n">query</span><span class="o">.</span><span class="n">select_related</span>
     <span class="n">fields</span><span class="p">,</span> <span class="n">deferred</span> <span class="o">=</span> <span class="n">qs</span><span class="o">.</span><span class="n">query</span><span class="o">.</span><span class="n">deferred_loading</span>
+    <span class="k">if</span> <span class="n">fields</span> <span class="ow">and</span> <span class="n">automatic</span> <span class="o">!=</span> <span class="n">plan</span><span class="o">.</span><span class="n">select_related</span><span class="p">:</span>
+        <span class="c1"># A user Prefetch still needs its FK connector on the original row.</span>
+        <span class="n">joins</span> <span class="o">=</span> <span class="n">qs</span><span class="o">.</span><span class="n">select_related</span><span class="p">(</span><span class="o">*</span><span class="n">plan</span><span class="o">.</span><span class="n">select_related</span><span class="p">)</span><span class="o">.</span><span class="n">query</span><span class="o">.</span><span class="n">select_related</span>
     <span class="k">if</span> <span class="n">fields</span> <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">joins</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
         <span class="n">columns</span> <span class="o">=</span> <span class="p">{</span><span class="n">_projection_path</span><span class="p">(</span><span class="n">qs</span><span class="o">.</span><span class="n">model</span><span class="p">,</span> <span class="n">column</span><span class="p">)</span> <span class="k">for</span> <span class="n">column</span> <span class="ow">in</span> <span class="n">fields</span><span class="p">}</span>
         <span class="n">_keep_join_columns</span><span class="p">(</span><span class="n">qs</span><span class="o">.</span><span class="n">model</span><span class="p">,</span> <span class="n">joins</span><span class="p">,</span> <span class="n">columns</span><span class="p">,</span> <span class="n">deferred</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">columns</span> <span class="o">!=</span> <span class="n">fields</span><span class="p">:</span>
             <span class="n">qs</span> <span class="o">=</span> <span class="n">qs</span><span class="o">.</span><span class="n">defer</span><span class="p">(</span><span class="kc">None</span><span class="p">)</span><span class="o">.</span><span class="n">defer</span><span class="p">(</span><span class="o">*</span><span class="n">columns</span><span class="p">)</span> <span class="k">if</span> <span class="n">deferred</span> <span class="k">else</span> <span class="n">qs</span><span class="o">.</span><span class="n">only</span><span class="p">(</span><span class="o">*</span><span class="n">columns</span><span class="p">)</span>
 
-    <span class="k">if</span> <span class="n">unrestricted</span> <span class="ow">and</span> <span class="n">plan</span><span class="o">.</span><span class="n">select_related</span><span class="p">:</span>
-        <span class="c1"># Named joins replace Django&#39;s unrestricted mode. Restore it after</span>
-        <span class="c1"># reconciling projection columns and fetch only paths it won&#39;t cover.</span>
-        <span class="n">qs</span> <span class="o">=</span> <span class="n">qs</span><span class="o">.</span><span class="n">select_related</span><span class="p">()</span>
-        <span class="n">remaining</span> <span class="o">=</span> <span class="p">[</span>
-            <span class="n">path</span>
-            <span class="k">for</span> <span class="n">path</span> <span class="ow">in</span> <span class="n">plan</span><span class="o">.</span><span class="n">select_related</span>
-            <span class="k">if</span> <span class="ow">not</span> <span class="n">_implicit_join</span><span class="p">(</span><span class="n">qs</span><span class="o">.</span><span class="n">model</span><span class="p">,</span> <span class="n">path</span><span class="p">,</span> <span class="n">qs</span><span class="o">.</span><span class="n">query</span><span class="o">.</span><span class="n">max_depth</span><span class="p">)</span>
-        <span class="p">]</span>
-        <span class="k">if</span> <span class="n">remaining</span><span class="p">:</span>
-            <span class="n">qs</span> <span class="o">=</span> <span class="n">qs</span><span class="o">.</span><span class="n">prefetch_related</span><span class="p">(</span><span class="o">*</span><span class="n">remaining</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">automatic</span><span class="p">:</span>
+        <span class="n">qs</span><span class="p">,</span> <span class="n">overflow</span> <span class="o">=</span> <span class="n">_fit_projection</span><span class="p">(</span><span class="n">qs</span><span class="p">,</span> <span class="n">automatic</span><span class="p">,</span> <span class="n">original</span><span class="p">)</span>
+        <span class="n">prefetches</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">overflow</span><span class="p">)</span>
 
-    <span class="k">return</span> <span class="n">qs</span>
+    <span class="k">return</span> <span class="n">_prefetch</span><span class="p">(</span><span class="n">qs</span><span class="p">,</span> <span class="n">prefetches</span><span class="p">)</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -2491,37 +2677,40 @@ Django. Скалярная сериализация не включает так
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/nova/query/planner.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">208</span>
-<span class="normal">209</span>
-<span class="normal">210</span>
-<span class="normal">211</span>
-<span class="normal">212</span>
-<span class="normal">213</span>
-<span class="normal">214</span>
-<span class="normal">215</span>
-<span class="normal">216</span>
-<span class="normal">217</span>
-<span class="normal">218</span>
-<span class="normal">219</span>
-<span class="normal">220</span>
-<span class="normal">221</span>
-<span class="normal">222</span>
-<span class="normal">223</span>
-<span class="normal">224</span>
-<span class="normal">225</span>
-<span class="normal">226</span>
-<span class="normal">227</span>
-<span class="normal">228</span>
-<span class="normal">229</span>
-<span class="normal">230</span>
-<span class="normal">231</span>
-<span class="normal">232</span>
-<span class="normal">233</span>
-<span class="normal">234</span>
-<span class="normal">235</span>
-<span class="normal">236</span>
-<span class="normal">237</span>
-<span class="normal">238</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">build_query_plan</span><span class="p">(</span><span class="n">model_class</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">NovaModel</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">QueryPlan</span><span class="p">:</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">291</span>
+<span class="normal">292</span>
+<span class="normal">293</span>
+<span class="normal">294</span>
+<span class="normal">295</span>
+<span class="normal">296</span>
+<span class="normal">297</span>
+<span class="normal">298</span>
+<span class="normal">299</span>
+<span class="normal">300</span>
+<span class="normal">301</span>
+<span class="normal">302</span>
+<span class="normal">303</span>
+<span class="normal">304</span>
+<span class="normal">305</span>
+<span class="normal">306</span>
+<span class="normal">307</span>
+<span class="normal">308</span>
+<span class="normal">309</span>
+<span class="normal">310</span>
+<span class="normal">311</span>
+<span class="normal">312</span>
+<span class="normal">313</span>
+<span class="normal">314</span>
+<span class="normal">315</span>
+<span class="normal">316</span>
+<span class="normal">317</span>
+<span class="normal">318</span>
+<span class="normal">319</span>
+<span class="normal">320</span>
+<span class="normal">321</span>
+<span class="normal">322</span>
+<span class="normal">323</span>
+<span class="normal">324</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">build_query_plan</span><span class="p">(</span><span class="n">model_class</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">NovaModel</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">QueryPlan</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Generate a QueryPlan from the Nova model&#39;s Pydantic contract.&quot;&quot;&quot;</span>
     <span class="n">config</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">model_class</span><span class="p">,</span> <span class="s2">&quot;_nova_config&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
 
@@ -2545,6 +2734,9 @@ Django. Скалярная сериализация не включает так
         <span class="n">model_class</span><span class="o">=</span><span class="n">model_class</span><span class="p">,</span>
         <span class="n">schema</span><span class="o">=</span><span class="n">schema</span><span class="p">,</span>
     <span class="p">)</span>
+
+    <span class="k">if</span> <span class="n">deferred</span> <span class="ow">and</span> <span class="n">hints</span><span class="p">[</span><span class="s2">&quot;prefetch&quot;</span><span class="p">]:</span>
+        <span class="n">deferred</span> <span class="o">=</span> <span class="n">_keep_prefetch_columns</span><span class="p">(</span><span class="n">model_class</span><span class="p">,</span> <span class="n">hints</span><span class="p">[</span><span class="s2">&quot;prefetch&quot;</span><span class="p">],</span> <span class="n">deferred</span><span class="p">)</span>
 
     <span class="n">selected</span><span class="p">,</span> <span class="n">overflow</span> <span class="o">=</span> <span class="n">_split_wide_joins</span><span class="p">(</span><span class="n">hints</span><span class="p">[</span><span class="s2">&quot;select&quot;</span><span class="p">])</span>
     <span class="k">return</span> <span class="n">QueryPlan</span><span class="p">(</span>
@@ -2626,19 +2818,7 @@ Recursively traverses Pydantic schemas to find nested database relationships.</p
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/nova/query/relations.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 50</span>
-<span class="normal"> 51</span>
-<span class="normal"> 52</span>
-<span class="normal"> 53</span>
-<span class="normal"> 54</span>
-<span class="normal"> 55</span>
-<span class="normal"> 56</span>
-<span class="normal"> 57</span>
-<span class="normal"> 58</span>
-<span class="normal"> 59</span>
-<span class="normal"> 60</span>
-<span class="normal"> 61</span>
-<span class="normal"> 62</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 62</span>
 <span class="normal"> 63</span>
 <span class="normal"> 64</span>
 <span class="normal"> 65</span>
@@ -2691,7 +2871,21 @@ Recursively traverses Pydantic schemas to find nested database relationships.</p
 <span class="normal">112</span>
 <span class="normal">113</span>
 <span class="normal">114</span>
-<span class="normal">115</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">find_deep_relations</span><span class="p">(</span>
+<span class="normal">115</span>
+<span class="normal">116</span>
+<span class="normal">117</span>
+<span class="normal">118</span>
+<span class="normal">119</span>
+<span class="normal">120</span>
+<span class="normal">121</span>
+<span class="normal">122</span>
+<span class="normal">123</span>
+<span class="normal">124</span>
+<span class="normal">125</span>
+<span class="normal">126</span>
+<span class="normal">127</span>
+<span class="normal">128</span>
+<span class="normal">129</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">find_deep_relations</span><span class="p">(</span>
     <span class="n">schema</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">BaseModel</span><span class="p">],</span>
     <span class="n">path_prefix</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;&quot;</span><span class="p">,</span>
     <span class="n">visited</span><span class="p">:</span> <span class="nb">set</span><span class="p">[</span><span class="nb">type</span><span class="p">[</span><span class="n">BaseModel</span><span class="p">]]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -2721,42 +2915,87 @@ Recursively traverses Pydantic schemas to find nested database relationships.</p
 
         <span class="c1"># A DTO or list of DTOs can describe data stored in one JSON column.</span>
         <span class="c1"># Stop at scalar fields before inferring joins or walking their contents.</span>
-        <span class="n">relation</span> <span class="o">=</span> <span class="n">get_model_field</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">field_name</span><span class="p">)</span> <span class="k">if</span> <span class="n">model</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="kc">None</span>
+        <span class="n">relation</span> <span class="o">=</span> <span class="n">prefetch_field</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">field_name</span><span class="p">)</span> <span class="k">if</span> <span class="n">model</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="kc">None</span>
         <span class="k">if</span> <span class="n">relation</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">relation</span><span class="o">.</span><span class="n">is_relation</span><span class="p">:</span>
+            <span class="k">continue</span>
+        <span class="c1"># Nested DTOs may come from properties. Only traverse a confirmed</span>
+        <span class="c1"># Django link when metadata is available. Root validation is separate.</span>
+        <span class="k">if</span> <span class="p">(</span>
+            <span class="n">model</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+            <span class="ow">and</span> <span class="n">path_prefix</span>
+            <span class="ow">and</span> <span class="p">(</span><span class="n">relation</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">relation</span><span class="o">.</span><span class="n">related_model</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">)</span>
+        <span class="p">):</span>
             <span class="k">continue</span>
 
         <span class="n">annotation</span> <span class="o">=</span> <span class="n">_unwrap_optional</span><span class="p">(</span><span class="n">field_info</span><span class="o">.</span><span class="n">annotation</span><span class="p">)</span>
         <span class="n">origin</span> <span class="o">=</span> <span class="n">get_origin</span><span class="p">(</span><span class="n">annotation</span><span class="p">)</span>
         <span class="n">args</span> <span class="o">=</span> <span class="n">get_args</span><span class="p">(</span><span class="n">annotation</span><span class="p">)</span>
 
-        <span class="k">if</span> <span class="n">origin</span> <span class="ow">in</span> <span class="p">(</span><span class="nb">list</span><span class="p">,</span> <span class="n">collections</span><span class="o">.</span><span class="n">abc</span><span class="o">.</span><span class="n">Container</span><span class="p">,</span> <span class="n">collections</span><span class="o">.</span><span class="n">abc</span><span class="o">.</span><span class="n">Iterable</span><span class="p">):</span>
-            <span class="k">if</span> <span class="n">args</span><span class="p">:</span>
-                <span class="n">inner_type</span> <span class="o">=</span> <span class="n">_unwrap_core_type</span><span class="p">(</span><span class="n">args</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
-                <span class="c1"># issubclass is required here because inner_type is type[Any]</span>
-                <span class="k">if</span> <span class="n">inner_type</span> <span class="ow">and</span> <span class="nb">issubclass</span><span class="p">(</span><span class="n">inner_type</span><span class="p">,</span> <span class="n">BaseModel</span><span class="p">):</span>
-                    <span class="n">prefetches</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">full_field_path</span><span class="p">)</span>
+        <span class="n">collection</span> <span class="o">=</span> <span class="n">origin</span> <span class="ow">in</span> <span class="p">(</span><span class="nb">list</span><span class="p">,</span> <span class="n">collections</span><span class="o">.</span><span class="n">abc</span><span class="o">.</span><span class="n">Container</span><span class="p">,</span> <span class="n">collections</span><span class="o">.</span><span class="n">abc</span><span class="o">.</span><span class="n">Iterable</span><span class="p">)</span>
+        <span class="n">resolved_type</span> <span class="o">=</span> <span class="n">_unwrap_core_type</span><span class="p">(</span><span class="n">args</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="k">if</span> <span class="n">collection</span> <span class="ow">and</span> <span class="n">args</span> <span class="k">else</span> <span class="n">annotation</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">resolved_type</span> <span class="ow">or</span> <span class="ow">not</span> <span class="nb">issubclass</span><span class="p">(</span><span class="n">resolved_type</span><span class="p">,</span> <span class="n">BaseModel</span><span class="p">):</span>
+            <span class="k">continue</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">collection</span> <span class="ow">and</span> <span class="n">resolved_type</span> <span class="o">==</span> <span class="n">schema</span><span class="p">:</span>
             <span class="k">continue</span>
 
-        <span class="n">resolved_type</span> <span class="o">=</span> <span class="n">_unwrap_core_type</span><span class="p">(</span><span class="n">annotation</span><span class="p">)</span>
-        <span class="c1"># issubclass is required here because resolved_type is type[Any]</span>
-        <span class="k">if</span> <span class="n">resolved_type</span> <span class="ow">and</span> <span class="nb">issubclass</span><span class="p">(</span><span class="n">resolved_type</span><span class="p">,</span> <span class="n">BaseModel</span><span class="p">):</span>
-            <span class="k">if</span> <span class="n">resolved_type</span> <span class="o">==</span> <span class="n">schema</span><span class="p">:</span>
-                <span class="k">continue</span>
-
-            <span class="n">selects</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">full_field_path</span><span class="p">)</span>
-
-            <span class="n">nested_hints</span> <span class="o">=</span> <span class="n">find_deep_relations</span><span class="p">(</span>
-                <span class="n">schema</span><span class="o">=</span><span class="n">resolved_type</span><span class="p">,</span>
-                <span class="n">path_prefix</span><span class="o">=</span><span class="n">full_field_path</span><span class="p">,</span>
-                <span class="n">visited</span><span class="o">=</span><span class="n">current_visited</span><span class="p">,</span>
-                <span class="n">exclude</span><span class="o">=</span><span class="n">current_exclude</span><span class="p">,</span>
-                <span class="n">model</span><span class="o">=</span><span class="n">relation</span><span class="o">.</span><span class="n">related_model</span> <span class="k">if</span> <span class="n">relation</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="kc">None</span><span class="p">,</span>
-            <span class="p">)</span>
-
-            <span class="n">selects</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">nested_hints</span><span class="p">[</span><span class="s2">&quot;select&quot;</span><span class="p">])</span>
-            <span class="n">prefetches</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">nested_hints</span><span class="p">[</span><span class="s2">&quot;prefetch&quot;</span><span class="p">])</span>
+        <span class="c1"># A JOIN cannot cross a collection. Prefetch both the collection</span>
+        <span class="c1"># and every single-valued path required inside its items.</span>
+        <span class="n">targets</span> <span class="o">=</span> <span class="n">prefetches</span> <span class="k">if</span> <span class="n">collection</span> <span class="k">else</span> <span class="n">selects</span>
+        <span class="n">targets</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">full_field_path</span><span class="p">)</span>
+        <span class="n">nested_hints</span> <span class="o">=</span> <span class="n">find_deep_relations</span><span class="p">(</span>
+            <span class="n">schema</span><span class="o">=</span><span class="n">resolved_type</span><span class="p">,</span>
+            <span class="n">path_prefix</span><span class="o">=</span><span class="n">full_field_path</span><span class="p">,</span>
+            <span class="n">visited</span><span class="o">=</span><span class="n">current_visited</span><span class="p">,</span>
+            <span class="n">exclude</span><span class="o">=</span><span class="n">current_exclude</span><span class="p">,</span>
+            <span class="n">model</span><span class="o">=</span><span class="n">relation</span><span class="o">.</span><span class="n">related_model</span> <span class="k">if</span> <span class="n">relation</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="n">targets</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">nested_hints</span><span class="p">[</span><span class="s2">&quot;select&quot;</span><span class="p">])</span>
+        <span class="n">prefetches</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">nested_hints</span><span class="p">[</span><span class="s2">&quot;prefetch&quot;</span><span class="p">])</span>
 
     <span class="k">return</span> <span class="p">{</span><span class="s2">&quot;select&quot;</span><span class="p">:</span> <span class="n">selects</span><span class="p">,</span> <span class="s2">&quot;prefetch&quot;</span><span class="p">:</span> <span class="n">prefetches</span><span class="p">}</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="nova.query.relations.prefetch_field" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">prefetch_field</span>
+
+
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">prefetch_field</span><span class="p">(</span><span class="n">model</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">Model</span><span class="p">],</span> <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span> <span class="o">|</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Resolve instance accessors, which can differ from reverse filter names.</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>src/nova/query/relations.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">20</span>
+<span class="normal">21</span>
+<span class="normal">22</span>
+<span class="normal">23</span>
+<span class="normal">24</span>
+<span class="normal">25</span>
+<span class="normal">26</span>
+<span class="normal">27</span>
+<span class="normal">28</span>
+<span class="normal">29</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">prefetch_field</span><span class="p">(</span><span class="n">model</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">Model</span><span class="p">],</span> <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Resolve instance accessors, which can differ from reverse filter names.&quot;&quot;&quot;</span>
+    <span class="n">field</span> <span class="o">=</span> <span class="n">get_model_field</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">field</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="ow">not</span> <span class="nb">hasattr</span><span class="p">(</span><span class="n">field</span><span class="p">,</span> <span class="s2">&quot;get_accessor_name&quot;</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">field</span>
+    <span class="k">for</span> <span class="n">relation</span> <span class="ow">in</span> <span class="n">model</span><span class="o">.</span><span class="n">_meta</span><span class="o">.</span><span class="n">get_fields</span><span class="p">():</span>
+        <span class="n">accessor</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">relation</span><span class="p">,</span> <span class="s2">&quot;get_accessor_name&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">accessor</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">accessor</span><span class="p">()</span> <span class="o">==</span> <span class="n">name</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">relation</span>
+    <span class="k">return</span> <span class="kc">None</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>

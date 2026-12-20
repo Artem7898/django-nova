@@ -278,6 +278,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../upgrade-0.7.2/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Preparing for 0.7.2
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../upgrade-0.7.1/" class="md-nav__link">
         
   
@@ -432,10 +459,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" checked>
         
           
-          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
             
   
   
@@ -453,8 +480,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_7">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_8">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -826,6 +853,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#disabling-nova-spans" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Disabling Nova spans
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1098,10 +1136,10 @@
         
           
         
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_9" >
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_10" >
         
           
-          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_10" id="__nav_10_label" tabindex="0">
             
   
   
@@ -1119,8 +1157,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_9">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_10_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_10">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1403,6 +1441,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#disabling-nova-spans" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Disabling Nova spans
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1512,6 +1561,16 @@ redacts connection strings and payloads.</p>
 сообщения больше не включают стек вызовов клиента. Дополнительную
 диагностику клиента собирайте с ограниченным доступом, удаляя адреса
 подключения и данные операций.</p>
+<h2 id="disabling-nova-spans">Disabling Nova spans</h2>
+<p>Set <code>NOVA_TRACING_ENABLED = False</code> in Django settings to stop Nova from
+acquiring tracers or exporting spans. This includes previously decorated sync
+and async functions. Direct calls to OpenTelemetry by your application remain
+independent. The default is <code>True</code>.</p>
+<p>Установите <code>NOVA_TRACING_ENABLED = False</code> в настройках Django, чтобы Nova
+перестала запрашивать трассировщики и создавать интервалы трассировки.
+Настройка действует и для ранее декорированных синхронных и асинхронных
+функций. Прямые вызовы OpenTelemetry в приложении продолжают работать.
+Значение по умолчанию — <code>True</code>.</p>
 
 
 

@@ -278,6 +278,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../../upgrade-0.7.2/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Preparing for 0.7.2
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../upgrade-0.7.1/" class="md-nav__link">
         
   
@@ -432,10 +459,10 @@
         
           
         
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_7" >
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_8" >
         
           
-          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
             
   
   
@@ -453,8 +480,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_7">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1007,10 +1034,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_10" checked>
         
           
-          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_10" id="__nav_10_label" tabindex="0">
             
   
   
@@ -1028,8 +1055,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_9">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_10_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_10">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1953,11 +1980,7 @@ stay intact for DRF persistence; only their validation payload is adapted.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/nova/ecosystem/drf.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">286</span>
-<span class="normal">287</span>
-<span class="normal">288</span>
-<span class="normal">289</span>
-<span class="normal">290</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">290</span>
 <span class="normal">291</span>
 <span class="normal">292</span>
 <span class="normal">293</span>
@@ -2032,7 +2055,10 @@ stay intact for DRF persistence; only their validation payload is adapted.</p>
 <span class="normal">362</span>
 <span class="normal">363</span>
 <span class="normal">364</span>
-<span class="normal">365</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">to_drf_serializer</span><span class="p">(</span><span class="n">model_cls</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">NovaModel</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">type</span><span class="p">[</span><span class="n">Any</span><span class="p">]:</span>
+<span class="normal">365</span>
+<span class="normal">366</span>
+<span class="normal">367</span>
+<span class="normal">368</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">to_drf_serializer</span><span class="p">(</span><span class="n">model_cls</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">NovaModel</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">type</span><span class="p">[</span><span class="n">Any</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    Compile a NovaModel into a DRF ModelSerializer.</span>
 
@@ -2072,23 +2098,22 @@ stay intact for DRF persistence; only their validation payload is adapted.</p>
             <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">save_attrs</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
             <span class="k">if</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">attrs</span> <span class="ow">or</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">schema</span><span class="o">.</span><span class="n">model_fields</span>
         <span class="p">}</span>
-        <span class="n">payload</span> <span class="o">=</span> <span class="n">_build_validation_payload</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">inputs</span><span class="p">,</span> <span class="n">schema</span><span class="p">)</span>
-
         <span class="k">try</span><span class="p">:</span>
+            <span class="n">payload</span> <span class="o">=</span> <span class="n">_build_validation_payload</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">inputs</span><span class="p">,</span> <span class="n">schema</span><span class="p">)</span>
             <span class="n">schema</span><span class="o">.</span><span class="n">model_validate</span><span class="p">(</span>
                 <span class="n">payload</span><span class="p">,</span>
                 <span class="n">from_attributes</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
             <span class="p">)</span>
         <span class="k">except</span> <span class="n">PydanticValidationError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
             <span class="n">details</span> <span class="o">=</span> <span class="n">_translate_pydantic_errors</span><span class="p">(</span><span class="n">exc</span><span class="p">,</span> <span class="n">serializer_fields</span><span class="p">)</span>
-        <span class="k">except</span> <span class="p">(</span><span class="n">DjangoValidationError</span><span class="p">,</span> <span class="n">serializers_module</span><span class="o">.</span><span class="n">ValidationError</span><span class="p">):</span>
-            <span class="c1"># A validator can raise a framework error containing merged values.</span>
+        <span class="k">except</span> <span class="p">(</span><span class="ne">ValueError</span><span class="p">,</span> <span class="n">DjangoValidationError</span><span class="p">,</span> <span class="n">serializers_module</span><span class="o">.</span><span class="n">ValidationError</span><span class="p">):</span>
+            <span class="c1"># Related properties and validators can both quote stored values.</span>
             <span class="n">key</span> <span class="o">=</span> <span class="n">cast</span><span class="p">(</span><span class="n">Any</span><span class="p">,</span> <span class="n">api_settings</span><span class="p">)</span><span class="o">.</span><span class="n">NON_FIELD_ERRORS_KEY</span>
             <span class="n">details</span> <span class="o">=</span> <span class="p">{</span><span class="n">key</span><span class="p">:</span> <span class="p">[</span><span class="n">ErrorDetail</span><span class="p">(</span><span class="s2">&quot;Invalid value (value_error).&quot;</span><span class="p">,</span> <span class="n">code</span><span class="o">=</span><span class="s2">&quot;value_error&quot;</span><span class="p">)]}</span>
         <span class="k">else</span><span class="p">:</span>
             <span class="k">return</span> <span class="n">save_attrs</span>
 
-        <span class="c1"># Leave the handler first to detach the raw Pydantic exception.</span>
+        <span class="c1"># Leave the handler first to detach the original exception.</span>
         <span class="k">raise</span> <span class="n">serializers_module</span><span class="o">.</span><span class="n">ValidationError</span><span class="p">(</span><span class="n">details</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="kc">None</span>
 
     <span class="n">serializer_name</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">model_cls</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">Serializer&quot;</span>

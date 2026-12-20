@@ -278,6 +278,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../upgrade-0.7.2/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Preparing for 0.7.2
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../upgrade-0.7.1/" class="md-nav__link">
         
   
@@ -432,10 +459,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" checked>
         
           
-          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
             
   
   
@@ -453,8 +480,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_7">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_8">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -869,6 +896,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Replica reads">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#settings-during-application-startup" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Settings during application startup
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Настройки при запуске приложения
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
     </ul>
@@ -1115,10 +1170,10 @@
         
           
         
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_9" >
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_10" >
         
           
-          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_10" id="__nav_10_label" tabindex="0">
             
   
   
@@ -1136,8 +1191,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_9">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_10_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_10">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1435,6 +1490,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Replica reads">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#settings-during-application-startup" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Settings during application startup
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Настройки при запуске приложения
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
     </ul>
@@ -1592,6 +1675,16 @@ creating context, so enter the scope only where replica reads are intended.</p>
 <code>report_replica_lag(milliseconds)</code>. After the configured check interval, an
 expired, missing, invalid or excessive lag measurement sends reads to the
 primary, including reads with a replica-bound instance hint.</p>
+<h3 id="settings-during-application-startup">Settings during application startup</h3>
+<p>Django Nova refreshes its shared settings when Django initializes the Nova app.
+Importing cache helpers or the database router before Django loads the settings
+module no longer pins default database aliases or disables the Redis system check.
+Configure the databases and run <code>django.setup()</code> before accessing the ORM.</p>
+<h3 id="_2">Настройки при запуске приложения</h3>
+<p>При инициализации приложения Nova обновляет общие настройки на месте.
+Импорт функций кэша или маршрутизатора до загрузки настроек Django больше
+не закрепляет стандартные имена БД и не отключает системную проверку Redis.
+До обращения к ORM настройте базы данных и выполните <code>django.setup()</code>.</p>
 
 
 

@@ -278,6 +278,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../upgrade-0.7.2/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Preparing for 0.7.2
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../upgrade-0.7.1/" class="md-nav__link">
         
   
@@ -432,10 +459,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" checked>
         
           
-          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
             
   
   
@@ -453,8 +480,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_7">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_8">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1120,10 +1147,10 @@
         
           
         
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_9" >
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_10" >
         
           
-          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_10" id="__nav_10_label" tabindex="0">
             
   
   
@@ -1141,8 +1168,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_9">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_10_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_10">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1557,6 +1584,17 @@ still use DRF messages.</p>
 этот текст. Если валидатор схемы поднимает ошибку валидации Django или DRF,
 ответ содержит общую ошибку <code>value_error</code>. Для собственных проверок
 DRF сохраняет прежние сообщения.</p>
+<p>When building the validation payload, Nova also reads properties declared
+by nested foreign-key schemas. If a property raises <code>ValueError</code> or a Django
+or DRF <code>ValidationError</code>, POST and PATCH return HTTP 400 with the non-field
+code <code>value_error</code>. The response omits the property's error text, which can
+contain stored data. Database exceptions still propagate.</p>
+<p>При подготовке данных для проверки Nova читает свойства, указанные во
+вложенных схемах внешних ключей. Если свойство вызывает <code>ValueError</code> или
+<code>ValidationError</code> из Django либо DRF, POST и PATCH возвращают HTTP 400
+с общей ошибкой <code>value_error</code>. Исходный текст ошибки может содержать
+данные из БД, поэтому в ответ он не попадает. Исключения БД передаются
+вызывающему коду без изменений.</p>
 <p>An ORM <code>NovaValidationError</code> raised later by <code>save()</code> is not automatically
 translated into a DRF exception. Applications must choose how to expose these
 save-time errors. Database exceptions and errors in custom hooks likewise retain
@@ -1688,7 +1726,7 @@ Migrate clients before DRF removes the list option in 3.20.</p>
 <pre><code class="language-bash">uv sync --locked --all-extras --dev
 uv run --locked pytest -q \
   tests/patch_contracts \
-  tests/ecosystem/test_drf_runtime.py \
+  tests/ecosystem/test_drf_runtime.py tests/ecosystem/test_drf_nested_inputs.py \
   tests/ecosystem/test_drf_boundaries.py \
   tests/ecosystem/test_drf_integration.py \
   tests/query/test_drf_compiler.py \

@@ -278,6 +278,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../upgrade-0.7.2/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Preparing for 0.7.2
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../upgrade-0.7.1/" class="md-nav__link">
         
   
@@ -432,10 +459,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" checked>
         
           
-          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
             
   
   
@@ -453,8 +480,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_7">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_8">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -635,6 +662,45 @@
     <span class="md-ellipsis">
       
         Serialization boundary
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Serialization boundary">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#writing-a-validated-input-schema" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Writing a validated input schema
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#mutable-values-in-partial-saves" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Mutable values in partial saves
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#foreign-keys-on-the-write-database" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Foreign keys on the write database
       
     </span>
   </a>
@@ -1165,10 +1231,10 @@
         
           
         
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_9" >
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_10" >
         
           
-          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_10" id="__nav_10_label" tabindex="0">
             
   
   
@@ -1186,8 +1252,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_9">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_10_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_10">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1535,6 +1601,45 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Serialization boundary">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#writing-a-validated-input-schema" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Writing a validated input schema
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#mutable-values-in-partial-saves" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Mutable values in partial saves
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#foreign-keys-on-the-write-database" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Foreign keys on the write database
+      
+    </span>
+  </a>
+  
 </li>
       
     </ul>
@@ -1596,6 +1701,14 @@ text. Handle these exceptions separately.</p>
 сведений о модели, поэтому код доступен в <code>non_field_errors</code>. Nova исключает
 сообщения валидаторов и цепочку исходных исключений. Прямые вызовы Django
 и Pydantic и ошибки приложения по-прежнему могут раскрыть введённые данные.</p>
+<p>When reading a nested property, <code>to_pydantic()</code> and strict <code>save()</code> wrap
+<code>ValueError</code> and Django or DRF <code>ValidationError</code> in <code>NovaValidationError</code>.
+They omit the original message and exception chain. Database and permission
+errors still propagate.</p>
+<p>Если при чтении вложенного свойства возникает <code>ValueError</code> или
+<code>ValidationError</code> из Django либо DRF, <code>to_pydantic()</code> и строгий <code>save()</code>
+вызывают <code>NovaValidationError</code> без исходного сообщения и цепочки исключений.
+Ошибки базы данных и прав доступа передаются без изменений.</p>
 <h2 id="strictness-and-conversion">Strictness and conversion</h2>
 <p><code>NovaConfig(strict_validation=False)</code> disables only the Pydantic save stage.
 Django field validation, conversion, <code>clean()</code>, uniqueness, and constraints
@@ -1632,8 +1745,8 @@ miss a duplicate in the destination or reject a value used only elsewhere.
 Use a database constraint for guarantees across concurrent writers.
 Django's <code>unique_for_*</code> checks alone don't create a unique index.</p>
 <p>Nova still calls your validation hooks. Call <code>super()</code> in overrides to keep
-Django's checks. Standalone validation, foreign key field validation and
-queries written inside application hooks keep their own routing rules.</p>
+Django's checks. Standalone validation and queries written inside application
+hooks keep their own routing rules.</p>
 <h3 id="_1">Запись в несколько баз данных</h3>
 <p>При вызове <code>save()</code> или <code>asave()</code> Nova проверяет <code>unique</code>, <code>unique_together</code>,
 <code>unique_for_date</code>, <code>unique_for_month</code>, <code>unique_for_year</code> и ограничения модели
@@ -1647,8 +1760,8 @@ queries written inside application hooks keep their own routing rules.</p>
 Проверки <code>unique_for_*</code> сами по себе не создают уникального индекса.</p>
 <p>Nova по-прежнему вызывает ваши методы валидации. При переопределении
 вызывайте <code>super()</code>, чтобы сохранить проверки Django. Отдельные вызовы
-валидации, проверки полей внешних ключей и запросы в прикладном коде
-сохраняют собственные правила маршрутизации.</p>
+валидации и запросы в прикладном коде сохраняют собственные правила
+маршрутизации.</p>
 <h2 id="generated-and-explicit-schemas">Generated and explicit schemas</h2>
 <p>The field compiler resolves supported Django types through their class hierarchy.
 Unknown fields use <code>Any</code>, which preserves values without a specialized Pydantic
@@ -1734,7 +1847,7 @@ Django (<code>str | None</code>). У поля без имени и его неп
 <code>None</code>. Когда Django назначает имя, поле возвращает строку.</p>
 <h2 id="serialization-boundary">Serialization boundary</h2>
 <p><code>to_dict()</code> selects attributes using the configured schema, or a generated scalar
-schema. <code>to_pydantic()</code> validates that dictionary against the selected schema.</p>
+schema. <code>to_pydantic()</code> prepares those values for the selected input schema.</p>
 <ul>
 <li>Undeclared fields are not read into the payload. An explicit schema can omit
   the primary key; generated scalar schemas include it.</li>
@@ -1768,6 +1881,19 @@ rules. The depth limit on model relationships does not apply to JSON objects.</p
 Ключи <code>JSONField</code> передаются в Pydantic без изменений. Псевдонимы и лишние
 поля обрабатывает сама схема. Ограничение глубины связей моделей на JSON
 не распространяется.</p>
+<p>If a nested schema declares <code>pk</code>, validation sees the actual primary key of
+the related object, even when <code>pk</code> is optional or has a string alias.
+<code>to_pydantic()</code>, strict <code>save()</code>, DRF POST and PATCH use the same nested
+attributes. PATCH checks the stored relation when omitted and reads only
+the replacement when supplied. A declared property may itself run queries.
+<code>to_dict()</code> continues to return concrete fields under their Django names.</p>
+<p>Если вложенная схема объявляет <code>pk</code>, при проверке используется первичный
+ключ связанного объекта, даже если <code>pk</code> необязателен или имеет строковый
+псевдоним. <code>to_pydantic()</code>, строгий <code>save()</code>, POST и PATCH в DRF проверяют
+одни и те же атрибуты. При пропуске связи PATCH проверяет сохранённый объект,
+при замене читает только новый. Обращение к свойству, указанному в схеме,
+может вызвать запросы к БД. В <code>to_dict()</code> сохраняются поля модели под
+именами Django.</p>
 <p>When a required nested reference is missing, <code>to_pydantic()</code> and a strict
 <code>save()</code> report <code>NovaValidationError</code> if the schema requires an object.
 A database failure while fetching a supplied key or a
@@ -1776,6 +1902,31 @@ A database failure while fetching a supplied key or a
 и <code>save()</code> со строгой проверкой вызывают <code>NovaValidationError</code>.
 При чтении по заданному ключу ошибки БД и <code>SynchronousOnlyOperation</code>
 передаются вызывающему коду без изменений.</p>
+<h3 id="writing-a-validated-input-schema">Writing a validated input schema</h3>
+<p>Use an input schema that declares the Django fields callers may write.
+A response DTO can omit or mask values. For scalar fields,
+<code>from_pydantic()</code> now reads the validated attributes explicitly supplied
+under the declared names. An omitted field keeps its Django default.
+An explicit <code>None</code> clears a nullable field. Extra input and computed output
+fields cannot supply scalar values.</p>
+<p>For example, a supplied <code>price=42</code> stays 42 even when <code>Field(exclude=True)</code>,
+a serialization alias or a serializer hides it in output. If your application
+used output rules to prevent a write, remove that field from the input schema.
+Move any required transformation to input validation or an explicit mapping.
+For <code>JSONField</code>, Nova retains Pydantic's <code>model_dump(exclude_unset=True)</code>
+conversion for the supplied JSON fields, including nested DTO serializers.</p>
+<p>Для записи используйте входную схему, в которой перечислены доступные
+для записи поля Django. DTO ответа может скрывать или маскировать значения.
+Теперь для скалярных полей <code>from_pydantic()</code> берёт проверенные значения
+явно переданных полей по их объявленным именам. При пропуске поля действует
+значение Django по умолчанию. Явный <code>None</code> очищает поле, допускающее NULL.
+Лишние входные и вычисляемые выходные поля не участвуют в записи скаляров.</p>
+<p>Например, переданная цена <code>price=42</code> сохранится как 42, даже если на выводе её
+скрывает <code>Field(exclude=True)</code>, псевдоним или сериализатор. Если приложение
+запрещало запись с помощью правил вывода, уберите поле из входной схемы.
+Нужные преобразования перенесите в проверку входных данных или задайте явно.
+Для переданных полей <code>JSONField</code> сохраняется преобразование через
+<code>model_dump(exclude_unset=True)</code>, включая сериализаторы вложенных DTO.</p>
 <p><code>from_pydantic()</code> accepts scalar foreign keys under their Django field name,
 including nullable references and <code>to_field</code> values. Nova assigns the storage
 attribute (for example, <code>owner_id</code>) without fetching the related row. Nested
@@ -1796,6 +1947,48 @@ and accept the old input with <code>owner: int = Field(validation_alias="owner_i
 Если DTO переименовывал <code>owner_id</code> в <code>owner</code> при выводе, используйте имя поля
 Django и принимайте старый ключ через <code>owner: int = Field(validation_alias="owner_id")</code>.</p>
 <p>See the <a href="../api/validation/">validation API</a> for signatures.</p>
+<h2 id="mutable-values-in-partial-saves">Mutable values in partial saves</h2>
+<p>Nova checks the proposed row using independent copies of mutable fields,
+including PostgreSQL arrays. File comparisons use only the names. For a new
+upload, both validation passes can check the size before Django writes the
+file to storage. If <code>clean()</code> updates an array element or a file name from
+another field, include both fields in <code>update_fields</code> or use a full save.
+If a custom value cannot be copied safely, use a full save. A failed partial
+save leaves the database unchanged. The initial validation can still change
+the instance in memory.</p>
+<p>При частичном сохранении Nova проверяет строку на независимых копиях
+изменяемых значений, включая массивы PostgreSQL. У файлов Nova сравнивает
+только имена. При загрузке нового файла обе проверки могут узнать его размер
+до записи в хранилище. Если <code>clean()</code> меняет элемент массива или имя
+файла на основе другого поля, включите оба поля в <code>update_fields</code> или сохраните
+объект целиком. Если значение пользовательского поля нельзя безопасно
+скопировать, используйте полное сохранение. При отказе в частичной записи
+строка в базе не изменится. Первая проверка может изменить объект в памяти.</p>
+<p>For <code>JSONField</code>, Nova compares the encoded values independently of object key
+order, including nested objects. PostgreSQL can return <code>jsonb</code> keys in a
+different order. Array order and value types still matter. For example,
+<code>[true, 2]</code> and <code>[1, 2]</code> are different.</p>
+<p>Для <code>JSONField</code> Nova сравнивает значения после кодирования и не учитывает
+порядок ключей объектов, в том числе вложенных. PostgreSQL может вернуть
+ключи <code>jsonb</code> в другом порядке. Порядок элементов массива и типы значений
+по-прежнему важны. Например, <code>[true, 2]</code> и <code>[1, 2]</code> различаются.</p>
+<h2 id="foreign-keys-on-the-write-database">Foreign keys on the write database</h2>
+<p>For <code>save()</code> and <code>asave()</code>, Nova checks standard Django <code>ForeignKey</code> and
+<code>OneToOneField</code> references on the destination database, including <code>to_field</code>
+and <code>limit_choices_to</code>. Both validation passes of a partial save use the same
+destination. An explicit <code>using=</code> overrides the write router.</p>
+<p>Custom field overrides of <code>clean()</code> or <code>validate()</code> keep their own validation
+path. Queries in custom validators and nested schema reads also keep their
+normal routing. Select the database explicitly in application queries when
+they need to follow the write.</p>
+<p>При вызове <code>save()</code> или <code>asave()</code> Nova проверяет стандартные связи Django
+<code>ForeignKey</code> и <code>OneToOneField</code> в базе записи с учётом <code>to_field</code> и
+<code>limit_choices_to</code>. При частичном сохранении обе проверки используют одну
+базу. Явный параметр <code>using=</code> имеет приоритет перед роутером записи.</p>
+<p>Если у поля переопределён метод <code>clean()</code> или <code>validate()</code>, проверкой
+управляет само поле. Запросы в пользовательских валидаторах и чтение
+данных для вложенных схем сохраняют обычную маршрутизацию. Если запрос
+приложения должен обращаться к базе записи, укажите её явно.</p>
 
 
 

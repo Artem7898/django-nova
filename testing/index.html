@@ -278,6 +278,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../upgrade-0.7.2/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Preparing for 0.7.2
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../upgrade-0.7.1/" class="md-nav__link">
         
   
@@ -432,10 +459,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" checked>
         
           
-          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
             
   
   
@@ -453,8 +480,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_7">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_8">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -998,6 +1025,39 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#test-order-and-field-defaults" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Test order and field defaults
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#mutation-testing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Mutation testing
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Мутационное тестирование
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1214,10 +1274,10 @@
         
           
         
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_9" >
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_10" >
         
           
-          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_10" id="__nav_10_label" tabindex="0">
             
   
   
@@ -1235,8 +1295,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_9">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_10_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_10">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1635,6 +1695,39 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#test-order-and-field-defaults" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Test order and field defaults
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#mutation-testing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Mutation testing
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Мутационное тестирование
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2016,6 +2109,56 @@ fresh coverage report for the status checks. Root-level profiler output,
 the local pytest log, the directory listing and <code>bench-models-v3.json</code> are
 local diagnostics. Store reproducible benchmark evidence with its methodology
 under <code>benchmarks/results/</code>.</p>
+<h2 id="test-order-and-field-defaults">Test order and field defaults</h2>
+<p>When replacing Django model defaults in tests, restore the cached default
+factory as well as the field value. Run the factory and standard-default
+cases in both orders to catch state shared between tests.</p>
+<p>При подмене значений по умолчанию в тестах Django восстанавливайте и само
+поле, и закэшированную фабрику. Запускайте тесты с фабрикой и со стандартным
+значением в обоих порядках, чтобы обнаружить зависимость от предыдущего теста.</p>
+<h2 id="mutation-testing">Mutation testing</h2>
+<p>Use a fresh, disposable export of the commit. Cosmic Ray rewrites the target files
+during execution. Use Python 3.12 on Linux. These tools are optional and stay
+outside the application dependency set.</p>
+<pre><code class="language-bash">work=$(mktemp -d)
+git archive HEAD | tar -x -C &quot;$work&quot;
+cd &quot;$work&quot;
+uv sync --python 3.12 --locked --all-extras --dev
+uv pip install --python .venv/bin/python mutmut==3.10.0
+.venv/bin/mutmut run --max-children 2
+.venv/bin/mutmut results
+</code></pre>
+<p>For Cosmic Ray start with a separate fresh export and the same sync command.
+Run from the root of that export. Use unique session files for a new run.</p>
+<pre><code class="language-bash">set -e
+for name in redis relations signals; do
+    config=&quot;scripts/mutations/$name.toml&quot;
+    uvx --from cosmic-ray==8.9.0 cosmic-ray init &quot;$config&quot; &quot;$name.sqlite&quot;
+    uvx --from cosmic-ray==8.9.0 cosmic-ray baseline &quot;$config&quot; --session-file &quot;$name-baseline.sqlite&quot;
+    uvx --from cosmic-ray==8.9.0 cosmic-ray exec &quot;$config&quot; &quot;$name.sqlite&quot;
+    uvx --from cosmic-ray==8.9.0 cr-report &quot;$name.sqlite&quot;
+done
+</code></pre>
+<p>The configurations cover seven modules in mutmut and five in Cosmic Ray.
+Check the unmodified suite first. Report timeouts, syntax errors and startup
+failures separately from changes detected by failing assertions. Count a
+survivor as equivalent only after checking the changed code. The score for
+completed tests is detected changes divided by detected changes plus survivors.
+The two tools use different operators. Compare each with its own previous run
+and record the commit, module selection and number of generated changes.</p>
+<h2 id="_1">Мутационное тестирование</h2>
+<p>Для каждого инструмента создайте отдельную временную копию коммита через
+<code>git archive</code> и установите зависимости командой <code>uv sync</code> из примера выше.
+Cosmic Ray во время работы меняет содержимое исследуемых файлов. Запускайте
+команды из корня копии на Linux с Python 3.12. Для каждой новой проверки
+Cosmic Ray используйте новые имена файлов сессий.</p>
+<p>Сначала проверьте тесты без мутаций. Конфигурация mutmut охватывает семь
+модулей, а Cosmic Ray проверяет пять модулей в трёх группах. Учитывайте
+тайм-ауты, синтаксические ошибки и сбои запуска отдельно от срабатываний
+тестов. Для завершённых тестов делите число обнаруженных изменений на сумму
+обнаруженных и выживших. Эквивалентность каждой выжившей мутации требует
+проверки кода. Инструменты вносят разные изменения, поэтому для сравнения
+сохраняйте коммит, список модулей и число мутаций по каждому инструменту.</p>
 
 
 

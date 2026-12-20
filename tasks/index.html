@@ -278,6 +278,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../upgrade-0.7.2/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Preparing for 0.7.2
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../upgrade-0.7.1/" class="md-nav__link">
         
   
@@ -432,10 +459,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" checked>
         
           
-          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
             
   
   
@@ -453,8 +480,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_7">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_8">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1248,10 +1275,10 @@
         
           
         
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_9" >
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_10" >
         
           
-          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_10" id="__nav_10_label" tabindex="0">
             
   
   
@@ -1269,8 +1296,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_9">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_10_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_10">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1758,10 +1785,37 @@ if __name__ == &quot;__main__&quot;:
 function's business result. The decorator uses <code>get_engine()</code>, so starting an
 unrelated <code>NovaTaskEngine()</code> instance does not start the decorator's engine.
 <code>engine.get_status(task_id)</code> exposes the current result/status when available.</p>
+<p>On a <code>@nova_task()</code> call, <code>delay</code>, <code>max_retries</code> and <code>retry_delay</code> are scheduling
+options unless the handler explicitly accepts that name as a keyword. For
+example, with <code>async def deliver(*, delay: str)</code>, the call
+<code>await deliver(delay="overnight", max_retries=1)</code> passes <code>"overnight"</code> to the
+handler and allows one retry. A positional-only parameter or <code>**kwargs</code> alone
+leaves the option available for scheduling. Direct <code>engine.submit()</code> calls
+always treat all three names as scheduling options.</p>
+<p>При вызове <code>@nova_task()</code> параметры <code>delay</code>, <code>max_retries</code> и <code>retry_delay</code>
+управляют планированием, если обработчик явно не принимает одноимённый аргумент
+по имени. Например, для <code>async def deliver(*, delay: str)</code> вызов
+<code>await deliver(delay="overnight", max_retries=1)</code> передаст обработчику
+<code>"overnight"</code> и разрешит один повтор. Параметр только для позиционной передачи
+или один лишь <code>**kwargs</code> сохраняет действие настройки. При прямом вызове
+<code>engine.submit()</code> все три имени всегда управляют планированием.</p>
 <p>The default backend accepts work before startup. While <code>stop()</code> drains accepted
 work, <code>submit()</code> and <code>start()</code> raise <code>RuntimeError</code>. Concurrent calls to <code>stop()</code>
 share the drain. Once it finishes, you can start the same backend again, even in
 a new event loop. Completed results survive a backend restart until eviction or expiry.</p>
+<p>The asyncio backend checks scheduling options before reserving a slot or
+publishing a job. Set <code>max_retries</code> to a non-negative integer. Both <code>delay</code> and
+<code>retry_delay</code> accept finite, non-negative seconds as an <code>int</code> or <code>float</code>.
+Booleans and other unsupported types raise <code>TypeError</code>. Out-of-range values
+raise <code>ValueError</code>. If an initial or retry wait raises an ordinary exception,
+the job ends as <code>FAILED</code>. The wait adds no attempt and the worker stays available.</p>
+<p>Бэкенд asyncio проверяет параметры планирования до резервирования места
+и постановки задания в очередь. Укажите для <code>max_retries</code> целое неотрицательное
+число, а для <code>delay</code> и <code>retry_delay</code> — конечное неотрицательное число секунд
+типа <code>int</code> или <code>float</code>. Логические значения и другие неподдерживаемые типы
+вызывают <code>TypeError</code>, выход за допустимый диапазон — <code>ValueError</code>. Если при
+ожидании запуска или повтора возникнет обычное исключение, задание завершится
+со статусом <code>FAILED</code>. Ожидание не добавляет попытку, воркер остаётся доступен.</p>
 <p>A handler that raises <code>asyncio.CancelledError</code> or cancels its own task ends with
 status <code>CANCELLED</code> and a completion timestamp. Cancellation does not trigger a
 retry or stop the worker. Cancellation during the initial delay counts as zero
@@ -1875,6 +1929,10 @@ During <code>RETRYING</code> and <code>FAILED</code>, <code>TaskResult.error</co
 cancellation it is <code>None</code>, including after a retry. Remove any code that parses
 exception messages. Use the task ID to correlate diagnostics. The handler's
 return value remains application data and can be sensitive.</p>
+<p>For tracing, the asyncio backend reads the callable's <code>__name__</code> once on
+submission and reuses it on all attempts. A missing or invalid name or an
+ordinary exception during lookup gives the trace name <code>unknown</code>. The task
+can still run.</p>
 <p>If a logging handler raises an ordinary exception while reporting a retry or
 final failure, the worker continues processing the queue. The log entry can be
 lost. The retry policy and task status stay unchanged.</p>
@@ -1886,6 +1944,10 @@ lost. The retry policy and task status stay unchanged.</p>
 выполнения или отмены в нём будет <code>None</code>, в том числе после повтора. Удалите
 разбор текста исключений и связывайте диагностические записи по ID задачи.
 Результат, который возвращает сам обработчик, может содержать закрытые данные.</p>
+<p>Для трассировки бэкенд asyncio читает <code>__name__</code> обработчика один раз при
+отправке и использует это имя для всех попыток. Если имя отсутствует,
+некорректно или при чтении возникло обычное исключение, в трассировку попадёт
+<code>unknown</code>. Задание по-прежнему выполняется.</p>
 <p>Если при записи о повторе или окончательном отказе обработчик журнала
 выбрасывает обычное исключение, воркер продолжает обрабатывать очередь.
 Запись может потеряться. Правила повтора и статус задачи сохраняются.</p>
@@ -2318,8 +2380,7 @@ lost. The retry policy and task status stay unchanged.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/nova/tasks/decorators.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">16</span>
-<span class="normal">17</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">17</span>
 <span class="normal">18</span>
 <span class="normal">19</span>
 <span class="normal">20</span>
@@ -2334,15 +2395,40 @@ lost. The retry policy and task status stay unchanged.</p>
 <span class="normal">29</span>
 <span class="normal">30</span>
 <span class="normal">31</span>
-<span class="normal">32</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">nova_task</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">TaskFunc</span><span class="p">],</span> <span class="n">TaskFunc</span><span class="p">]:</span>
+<span class="normal">32</span>
+<span class="normal">33</span>
+<span class="normal">34</span>
+<span class="normal">35</span>
+<span class="normal">36</span>
+<span class="normal">37</span>
+<span class="normal">38</span>
+<span class="normal">39</span>
+<span class="normal">40</span>
+<span class="normal">41</span>
+<span class="normal">42</span>
+<span class="normal">43</span>
+<span class="normal">44</span>
+<span class="normal">45</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">nova_task</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">TaskFunc</span><span class="p">],</span> <span class="n">TaskFunc</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    Marks an async function as a Nova background task.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">decorator</span><span class="p">(</span><span class="n">func</span><span class="p">:</span> <span class="n">TaskFunc</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">TaskFunc</span><span class="p">:</span>
+        <span class="c1"># Bind only explicit handler keywords that submit() would consume.</span>
+        <span class="c1"># A **kwargs catch-all still allows scheduling options.</span>
+        <span class="n">handler_keys</span> <span class="o">=</span> <span class="p">{</span>
+            <span class="n">param</span><span class="o">.</span><span class="n">name</span>
+            <span class="k">for</span> <span class="n">param</span> <span class="ow">in</span> <span class="n">signature</span><span class="p">(</span><span class="n">func</span><span class="p">)</span><span class="o">.</span><span class="n">parameters</span><span class="o">.</span><span class="n">values</span><span class="p">()</span>
+            <span class="k">if</span> <span class="n">param</span><span class="o">.</span><span class="n">kind</span> <span class="ow">in</span> <span class="p">(</span><span class="n">Parameter</span><span class="o">.</span><span class="n">POSITIONAL_OR_KEYWORD</span><span class="p">,</span> <span class="n">Parameter</span><span class="o">.</span><span class="n">KEYWORD_ONLY</span><span class="p">)</span>
+            <span class="ow">and</span> <span class="n">param</span><span class="o">.</span><span class="n">name</span> <span class="ow">in</span> <span class="p">{</span><span class="s2">&quot;delay&quot;</span><span class="p">,</span> <span class="s2">&quot;max_retries&quot;</span><span class="p">,</span> <span class="s2">&quot;retry_delay&quot;</span><span class="p">,</span> <span class="s2">&quot;func&quot;</span><span class="p">,</span> <span class="s2">&quot;self&quot;</span><span class="p">}</span>
+        <span class="p">}</span>
+
         <span class="nd">@functools</span><span class="o">.</span><span class="n">wraps</span><span class="p">(</span><span class="n">func</span><span class="p">)</span>
         <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">wrapper</span><span class="p">(</span><span class="o">*</span><span class="n">args</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
             <span class="n">engine</span> <span class="o">=</span> <span class="n">get_engine</span><span class="p">()</span>
+            <span class="k">if</span> <span class="n">bound</span> <span class="o">:=</span> <span class="p">{</span><span class="n">key</span><span class="p">:</span> <span class="n">kwargs</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="n">key</span><span class="p">)</span> <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">handler_keys</span> <span class="k">if</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">kwargs</span><span class="p">}:</span>
+                <span class="n">target</span> <span class="o">=</span> <span class="n">functools</span><span class="o">.</span><span class="n">update_wrapper</span><span class="p">(</span><span class="n">functools</span><span class="o">.</span><span class="n">partial</span><span class="p">(</span><span class="n">func</span><span class="p">,</span> <span class="o">**</span><span class="n">bound</span><span class="p">),</span> <span class="n">func</span><span class="p">)</span>
+                <span class="k">return</span> <span class="n">engine</span><span class="o">.</span><span class="n">submit</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
             <span class="k">return</span> <span class="n">engine</span><span class="o">.</span><span class="n">submit</span><span class="p">(</span><span class="n">func</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
 
         <span class="c1"># Safe attribute access for strict type checkers (Callable has no __name__)</span>
