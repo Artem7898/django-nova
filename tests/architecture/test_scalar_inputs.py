@@ -111,3 +111,37 @@ def test_json_conversion_keeps_the_existing_exclusion_policy():
     row = PricedRecord.from_pydantic(Input(metadata={"private": 1}, details={"public": 2}))
     assert row.metadata == {}
     assert row.details == {"public": 2}
+
+
+@pytest.mark.django_db
+def test_json_columns_keep_their_own_values_and_nested_output_aliases(monkeypatch):
+    class Item(BaseModel):
+        model_config = ConfigDict(serialize_by_alias=True, populate_by_name=True)
+        count: int = Field(alias="quantity")
+        note: str = Field("", exclude=True)
+        currency: str = "EUR"
+
+    class Input(BaseModel):
+        model_config = ConfigDict(serialize_by_alias=True)
+        metadata: Item = Field(serialization_alias="public")
+        details: list[Item] = Field(serialization_alias="public")
+
+    monkeypatch.setattr(PricedRecord._nova_config, "pydantic_schema", Input)
+    dto = Input(metadata=Item(count=4, note="private"), details=[Item(count=8)])
+    row = PricedRecord.from_pydantic(dto)
+    row.save()
+    row.refresh_from_db()
+    assert row.metadata == dto.metadata.model_dump(exclude_unset=True)
+    assert row.details == [dto.details[0].model_dump(exclude_unset=True)]
+
+
+def test_json_column_alias_cannot_supply_an_excluded_or_omitted_column():
+    class Input(BaseModel):
+        model_config = ConfigDict(serialize_by_alias=True)
+        metadata: dict[str, int] = Field(serialization_alias="details")
+        details: dict[str, int] = Field(default_factory=dict, exclude=True)
+
+    for dto in (Input(metadata={"a": 1}), Input(metadata={"a": 1}, details={"b": 2})):
+        row = PricedRecord.from_pydantic(dto)
+        assert row.metadata == {"a": 1}
+        assert row.details == {}

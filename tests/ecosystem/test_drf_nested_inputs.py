@@ -108,6 +108,55 @@ def test_nested_reference_uses_one_lookup_for_the_candidate(key, action, django_
         assert list(GuardedRecord.objects.values_list("title", "owner_id")) == expected
 
 
+class OwnerKey(BaseModel):
+    pk: int
+
+
+class MixedScalarInput(BaseModel):
+    title: str
+    owner: int | AllowedOwner
+
+
+class LimitedScalarInput(BaseModel):
+    title: str
+    owner: Literal[7] | OwnerKey
+
+
+@pytest.mark.parametrize("schema", [MixedScalarInput, LimitedScalarInput])
+@pytest.mark.parametrize("action", ["post", "patch", "patch-omitted"])
+def test_mixed_reference_uses_the_same_scalar_branch_as_the_orm(
+    schema, action, monkeypatch, django_assert_num_queries
+):
+    monkeypatch.setattr(GuardedRecord._nova_config, "pydantic_schema", schema)
+    owner = GuardedOwner.objects.create(pk=42, name="Ada")
+    row = GuardedRecord(title="Old", owner=owner)
+    data = {"title": "New"}
+    if action != "patch-omitted":
+        data["owner"] = owner.pk
+    current = None
+    if action != "post":
+        GuardedRecord.objects.bulk_create([row])
+        current = GuardedRecord.objects.get()
+
+    request = to_drf_serializer(GuardedRecord)(current, data=data, partial=current is not None)
+    with django_assert_num_queries(0 if action == "patch-omitted" else 1):
+        valid = request.is_valid()
+    if schema is MixedScalarInput:
+        assert row.to_pydantic().owner == 42
+        assert valid, request.errors
+        if "owner" in data:
+            assert request.validated_data["owner"] == owner
+        request.save()
+        assert GuardedRecord.objects.values_list("title", "owner_id").get() == ("New", 42)
+    else:
+        with pytest.raises(NovaValidationError):
+            row.to_pydantic()
+        assert not valid
+        assert "owner" in request.errors
+        expected = [] if action == "post" else [("Old", 42)]
+        assert list(GuardedRecord.objects.values_list("title", "owner_id")) == expected
+
+
 class CheckedOwner(BaseModel):
     checked: bool
 

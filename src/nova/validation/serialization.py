@@ -195,6 +195,11 @@ def schema_input(
                     model_cls=model_cls if target == "self" else target,
                     depth=depth + 1,
                 )
+            elif isinstance(relation, models.ForeignKey) and isinstance(value, models.Model):
+                # DRF resolves supplied keys to objects. Use the storage value
+                # for scalar and mixed annotations, just as _model_to_dict does.
+                target_field: models.Field[Any, Any] = cast(Any, relation).target_field
+                value = getattr(value, target_field.attname)
         alias = field.validation_alias if field is not None else None
         if isinstance(alias, str) and schema.model_config.get("validate_by_alias", True):
             payload[alias] = value
@@ -210,13 +215,19 @@ def schema_to_model(
 ) -> models.Model:
     """Create a Django model from a validated Pydantic schema."""
     supplied = schema.model_fields_set.intersection(type(schema).model_fields)
-    json_fields: set[str] = set()
     kwargs: dict[str, Any] = {}
     for field in model_cls._meta.concrete_fields:
         if field.name not in supplied:
             continue
         if field.get_internal_type() == "JSONField":
-            json_fields.add(field.name)
+            # Dump each supplied column independently: two output aliases can
+            # collide. Forcing by_alias=False would also rewrite nested JSON.
+            data = schema.model_dump(include={field.name}, exclude_unset=True)
+            alias = type(schema).model_fields[field.name].serialization_alias
+            if field.name in data:
+                kwargs[field.name] = data[field.name]
+            elif alias is not None and alias in data:
+                kwargs[field.name] = data[alias]
             continue
 
         # Output rules can hide, rename or mask validated scalar values.
@@ -229,14 +240,6 @@ def schema_to_model(
             if not isinstance(value, models.Model):
                 key = field.attname
         kwargs[key] = value
-
-    if json_fields:
-        # JSON needs the existing nested DTO serialization, including omission
-        # of unset fields. Restrict both the dump and its use to JSON columns.
-        data = schema.model_dump(include=json_fields, exclude_unset=True)
-        for name in json_fields:
-            if name in data:
-                kwargs[name] = data[name]
 
     return model_cls(**kwargs)
 

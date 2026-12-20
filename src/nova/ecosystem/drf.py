@@ -37,9 +37,7 @@ Validation ownership:
 
 from __future__ import annotations
 
-import collections.abc
-from types import UnionType
-from typing import TYPE_CHECKING, Any, Union, cast, get_args, get_origin
+from typing import TYPE_CHECKING, Any, cast, get_args
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from pydantic import BaseModel
@@ -116,43 +114,6 @@ def _get_schema(model_cls: type[NovaModel]) -> type[BaseModel]:
 # ---------------------------------------------------------------------------
 
 
-def _is_nested_schema(annotation: Any) -> bool:
-    """
-    Determine whether an annotation contains another Pydantic model.
-
-    This function performs metadata inspection only. It does not introduce
-    validation semantics.
-    """
-    if isinstance(annotation, type):
-        try:
-            if issubclass(annotation, BaseModel):
-                return True
-        except TypeError:
-            return False
-
-    origin = get_origin(annotation)
-
-    if origin in (Union, UnionType):
-        return any(_is_nested_schema(member) for member in get_args(annotation))
-
-    if origin in (
-        list,
-        tuple,
-        set,
-        collections.abc.Sequence,
-        collections.abc.Iterable,
-        collections.abc.Container,
-    ):
-        args = get_args(annotation)
-
-        if not args:
-            return False
-
-        return _is_nested_schema(args[0])
-
-    return False
-
-
 def _resolve_serializer_fields(
     model_cls: type[NovaModel],
     schema: type[BaseModel],
@@ -205,29 +166,6 @@ def _apply_create_defaults(serializer: Any, attrs: dict[str, Any]) -> dict[str, 
     return values
 
 
-def _validation_attrs(
-    serializer: Any,
-    attrs: dict[str, Any],
-    schema: type[BaseModel],
-) -> dict[str, Any]:
-    """Adapt files and foreign keys for validation without replacing save inputs."""
-    from django.db import models
-
-    model_fields = {field.name: field for field in serializer.Meta.model._meta.concrete_fields}
-    values = dict(attrs)
-    for name, value in attrs.items():
-        field = model_fields.get(name)
-        if isinstance(field, models.FileField):
-            values[name] = getattr(value, "name", value)
-        elif isinstance(field, models.ForeignKey) and isinstance(value, models.Model):
-            schema_field = schema.model_fields.get(name)
-            if schema_field is not None and not _is_nested_schema(schema_field.annotation):
-                relation = cast(Any, field)
-                target_field = cast("models.Field[Any, Any]", relation.target_field)
-                values[name] = getattr(value, target_field.attname)
-    return values
-
-
 def _build_validation_payload(
     serializer: Any,
     attrs: dict[str, Any],
@@ -244,8 +182,14 @@ def _build_validation_payload(
 
     This ensures that cross-field validators receive the complete object.
     """
+    from django.db import models
+
     instance = getattr(serializer, "instance", None)
-    values = _validation_attrs(serializer, attrs, schema)
+    values = dict(attrs)
+    for field in serializer.Meta.model._meta.concrete_fields:
+        if isinstance(field, models.FileField) and field.name in attrs:
+            upload = attrs[field.name]
+            values[field.name] = getattr(upload, "name", upload)
 
     # Pydantic output can omit required input fields or serialize values
     # differently. Validate the merged Django state once, after the overlay.
