@@ -33,5 +33,15 @@ a single column, including when reached through a foreign key.
 Если модель Pydantic или список моделей описывает содержимое `JSONField`,
 Nova читает один столбец, в том числе при доступе через внешний ключ.
 
+## Existing joins
+
+Calling `.auto()` or `.aauto()` after `.select_related()` without arguments
+keeps Django's implicit joins, including relations omitted from the schema.
+Nova prefetches additional schema paths such as nullable foreign keys.
+
+Если до `.auto()` или `.aauto()` вызвать `.select_related()` без аргументов,
+Django загрузит и обязательные связи, отсутствующие в схеме. Nova отдельно
+загрузит дополнительные пути схемы, например необязательные внешние ключи.
+
 ::: nova.query.planner
 ::: nova.query.relations

@@ -238,12 +238,31 @@ def build_query_plan(model_class: type[NovaModel]) -> QueryPlan:
     )
 
 
+def _implicit_join(model: type[Model], path: str, max_depth: int) -> bool:
+    """Unrestricted select_related follows non-null forward links up to max_depth."""
+    parts = path.split("__")
+    if len(parts) > max_depth:
+        return False
+    for part in parts:
+        field = get_model_field(model, part)
+        if (
+            field is None
+            or not field.concrete
+            or field.null
+            or getattr(field.remote_field, "parent_link", False)
+        ):
+            return False
+        model = field.related_model
+    return True
+
+
 def apply_plan[QS: QuerySet[Any]](
     queryset: QS,
     plan: QueryPlan,
 ) -> QS:
     """Apply a QueryPlan while preserving the original QuerySet type."""
     qs = queryset
+    unrestricted = qs.query.select_related is True
 
     if plan.select_related:
         qs = qs.select_related(*plan.select_related)
@@ -264,6 +283,18 @@ def apply_plan[QS: QuerySet[Any]](
         _keep_join_columns(qs.model, joins, columns, deferred)
         if columns != fields:
             qs = qs.defer(None).defer(*columns) if deferred else qs.only(*columns)
+
+    if unrestricted and plan.select_related:
+        # Named joins replace Django's unrestricted mode. Restore it after
+        # reconciling projection columns and fetch only paths it won't cover.
+        qs = qs.select_related()
+        remaining = [
+            path
+            for path in plan.select_related
+            if not _implicit_join(qs.model, path, qs.query.max_depth)
+        ]
+        if remaining:
+            qs = qs.prefetch_related(*remaining)
 
     return qs
 

@@ -80,6 +80,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Apply the supplied Redis URL when constructing synchronous and asynchronous clients. [N31]
   При создании синхронных и асинхронных клиентов Redis используется явно заданный URL.
 
+- Preserve an existing unqualified select_related() request. [N21]
+  Сохраняется ранее заданная загрузка связей через select_related() без аргументов.
+
 ## [0.7.0] - 2026-12-20
 
 ### Overview
