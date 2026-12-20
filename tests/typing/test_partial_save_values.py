@@ -4,6 +4,8 @@ import json
 from copy import copy
 
 import pytest
+from django.core.files.storage import InMemoryStorage
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection, models
 
 from nova import NovaModel
@@ -77,6 +79,42 @@ def test_partial_write_rejects_changed_projection(model, initial, updated, field
     item.quantity = 3
     item.save()
     assert stored.get() == (3, [3] if model is ListMirror else "3.txt")
+
+
+@pytest.mark.parametrize("include_quantity", [True, False])
+def test_partial_upload_preserves_size_and_isolates_cleaned_names(monkeypatch, include_quantity):
+    storage = InMemoryStorage()
+    field = FileMirror._meta.get_field("data")
+    monkeypatch.setattr(field, "storage", storage)
+    monkeypatch.setattr(field, "upload_to", "docs")
+    item = FileMirror.objects.create(quantity=1, data=SimpleUploadedFile("a.txt", b"a"))
+    upload = SimpleUploadedFile("b.txt", b"ab")
+    item.quantity = 2
+    item.data = upload
+    validated = []
+
+    def check_size(value):
+        # The new file has no storage path until Django runs pre_save().
+        validated.append((value, value.name, value.size))
+
+    monkeypatch.setitem(field.__dict__, "validators", [*field.validators, check_size])
+    if include_quantity:
+        item.save(update_fields=["quantity", "data"])
+        assert storage.open("docs/2.txt").read() == b"ab"
+        assert FileMirror.objects.get().data.name == "docs/2.txt"
+    else:
+        with pytest.raises(NovaValidationError, match="requires a full save"):
+            item.save(update_fields=["data"])
+        assert item.data.instance is item
+        assert item.data.name == "2.txt"
+        assert not storage.exists("docs/2.txt")
+        assert FileMirror.objects.get().data.name == "docs/1.txt"
+
+    (original, first_name, first_size), (projected, second_name, second_size) = validated
+    assert (first_name, second_name, first_size, second_size) == ("b.txt", "2.txt", 2, 2)
+    assert projected is not original
+    assert projected.instance is not item
+    assert projected.file is upload
 
 
 @pytest.mark.parametrize("raises", [True, False])

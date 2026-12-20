@@ -52,10 +52,19 @@ def _json_field(field: Any, table: str) -> JSONField:
     return field.get_col(table).output_field
 
 
-def _copy_partial_value(field: Any, table: str, value: Any) -> Any:
+def _copy_partial_value(
+    field: Any, table: str, value: Any, *, projected: NovaModel | None = None
+) -> Any:
     """Detach both the proposed write and its snapshot from mutable field values."""
     if isinstance(value, FieldFile):
-        # Let Django bind a new FieldFile to the projected row from just the name.
+        if projected is not None and value and not getattr(value, "_committed", True):
+            # Validators need the pending upload before storage has a path for it.
+            # A fresh wrapper lets clean() rename it without changing the caller.
+            pending = field.attr_class(projected, field, value.name)
+            pending.file = value.file
+            pending._committed = False
+            return pending
+        # Snapshots and already stored files only need the name.
         return value.name
     if isinstance(value, memoryview):
         return value.tobytes()
@@ -221,7 +230,9 @@ class NovaModel(database.ValidationModel):
         for field in self._meta.concrete_fields:
             if field.name in update_fields or field.attname in update_fields:
                 value = getattr(self, field.attname)
-                detached = _copy_partial_value(field, self._meta.db_table, value)
+                detached = _copy_partial_value(
+                    field, self._meta.db_table, value, projected=projected
+                )
                 setattr(projected, field.attname, detached)
 
         before = projected._partial_update_values()

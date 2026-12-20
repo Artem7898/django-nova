@@ -331,16 +331,18 @@ See the [validation API](api/validation.md) for signatures.
 ## Mutable values in partial saves
 
 Nova checks the proposed row using independent copies of mutable fields,
-including PostgreSQL arrays. For files it compares the stored names without
-opening the files. If `clean()` updates an array element or a file name from
+including PostgreSQL arrays. File comparisons use only the names. For a new
+upload, both validation passes can check the size before Django writes the
+file to storage. If `clean()` updates an array element or a file name from
 another field, include both fields in `update_fields` or use a full save.
 If a custom value cannot be copied safely, use a full save. A failed partial
 save leaves the database unchanged. The initial validation can still change
 the instance in memory.
 
 При частичном сохранении Nova проверяет строку на независимых копиях
-изменяемых значений, включая массивы PostgreSQL. Для файлов Nova сравнивает
-имена без чтения содержимого. Если `clean()` меняет элемент массива или имя
+изменяемых значений, включая массивы PostgreSQL. У файлов Nova сравнивает
+только имена. При загрузке нового файла обе проверки могут узнать его размер
+до записи в хранилище. Если `clean()` меняет элемент массива или имя
 файла на основе другого поля, включите оба поля в `update_fields` или сохраните
 объект целиком. Если значение пользовательского поля нельзя безопасно
 скопировать, используйте полное сохранение. При отказе в частичной записи
