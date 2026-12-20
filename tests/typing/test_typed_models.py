@@ -88,3 +88,21 @@ class TestUnifiedValidation:
         article = Article(title="Valid", body="Content")
         article.save()
         assert article.pk is not None
+
+
+def test_nova_config_retains_explicit_options_and_copies_exclusions():
+    excluded = ["title"]
+    schema = generate_pydantic_schema(Article)
+    config = NovaConfig(
+        pydantic_schema=schema,
+        cache_enabled=True,
+        cache_ttl_seconds=73,
+        strict_validation=False,
+        exclude_from_pydantic=excluded,
+    )
+    excluded.append("views")
+    assert config.pydantic_schema is schema
+    assert config.cache_enabled is True
+    assert config.cache_ttl_seconds == 73
+    assert config.strict_validation is False
+    assert config.exclude_from_pydantic == ("title",)

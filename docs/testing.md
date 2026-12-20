@@ -476,7 +476,13 @@ for name in redis relations signals; do
 done
 ```
 
-The configurations cover seven modules in mutmut and five in Cosmic Ray.
+The default mutmut run covers ten modules, including model saves, remote
+row decoding and task decorators. Cosmic Ray covers five modules in three
+groups. Two modules overlap. Keep separate results for each tool and each
+module. Treat the expanded mutmut selection as a new baseline. For a
+comparison with older runs, compare the seven original modules separately.
+A full service run is still required for PostgreSQL and remote cache behavior.
+
 Check the unmodified suite first. Report timeouts, syntax errors and startup
 failures separately from changes detected by failing assertions. Count a
 survivor as equivalent only after checking the changed code. The score for
@@ -492,8 +498,15 @@ Cosmic Ray во время работы меняет содержимое исс
 команды из корня копии на Linux с Python 3.12. Для каждой новой проверки
 Cosmic Ray используйте новые имена файлов сессий.
 
-Сначала проверьте тесты без мутаций. Конфигурация mutmut охватывает семь
-модулей, а Cosmic Ray проверяет пять модулей в трёх группах. Учитывайте
+Сначала проверьте тесты без мутаций. Конфигурация mutmut охватывает десять
+модулей, включая сохранение моделей, восстановление строк из удалённого
+кэша и декораторы задач. Cosmic Ray проверяет пять модулей в трёх группах.
+Два модуля входят в оба набора. Сохраняйте результаты по каждому инструменту
+и модулю отдельно. Для расширенной выборки mutmut установите новую точку
+отсчёта. При сравнении с прежними запусками выделяйте исходные семь модулей.
+Для проверки PostgreSQL и удалённого кэша выполните полный прогон с сервисами.
+
+Учитывайте
 тайм-ауты, синтаксические ошибки и сбои запуска отдельно от срабатываний
 тестов. Для завершённых тестов делите число обнаруженных изменений на сумму
 обнаруженных и выживших. Эквивалентность каждой выжившей мутации требует

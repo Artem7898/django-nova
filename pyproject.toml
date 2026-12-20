@@ -292,7 +292,10 @@ only_mutate = [
     "src/nova/validation/database.py",
     "src/nova/redis/client.py",
     "src/nova/core/tracing.py",
-    "src/nova/tasks/backends/asyncio_backend.py"
+    "src/nova/tasks/backends/asyncio_backend.py",
+    "src/nova/tasks/decorators.py",
+    "src/nova/typing/models.py",
+    "src/nova/cache/remote_rows.py"
 ]
 pytest_add_cli_args_test_selection = [
     "tests/query",
@@ -320,7 +323,12 @@ pytest_add_cli_args_test_selection = [
     "tests/redis/test_mutation_contracts.py",
     "tests/tasks/backends/test_worker_mutations.py",
     "tests/tasks/backends/test_asyncio_scheduling.py",
-    "tests/tasks/test_decorators.py"
+    "tests/tasks/test_decorators.py",
+    "tests/tasks/test_task_keywords.py",
+    "tests/cache/test_remote_rows.py",
+    "tests/typing/test_partial_save_values.py",
+    "tests/typing/test_typed_field_orm.py",
+    "tests/typing/test_typed_models.py"
 ]
 timeout_constant = 1.5
 timeout_multiplier = 9.0
