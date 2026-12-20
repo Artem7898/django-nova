@@ -126,3 +126,12 @@ def test_nova_redis_urls_preserve_binary_cache_payloads(backend, shared, query):
     response = pool.get_encoder().decode(encoded)
     assert isinstance(response, bytes)
     assert cache._serializer.loads(response) == 7
+
+
+@pytest.mark.parametrize("shared", [True, False])
+def test_effective_health_interval_on_redis_connection(backend, shared):
+    url = "redis://cache.invalid:6380/4"
+    with override_settings(NOVA_REDIS_URL=url, NOVA_REDIS_HEALTH_CHECK_INTERVAL=137):
+        cache = backend() if shared else backend(url=url)
+    connection = cache._client.connection_pool.make_connection()
+    assert connection.health_check_interval == 137

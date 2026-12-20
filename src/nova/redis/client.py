@@ -67,6 +67,7 @@ def _from_url(
         return factory(
             url,
             decode_responses=False,
+            health_check_interval=config.redis_health_check_interval,
             max_connections=config.redis_max_connections,
             socket_timeout=config.redis_socket_timeout,
             socket_connect_timeout=config.redis_socket_connect_timeout,
@@ -92,7 +93,6 @@ def _get_sync_pool() -> Any:
         config.redis_url,
         config,
         retry_on_timeout=config.redis_retry_on_timeout,
-        health_check_interval=config.redis_health_check_interval,
     )
 
 
@@ -122,7 +122,6 @@ def client_from_url(url: str, *, asynchronous: bool = False) -> Any:
         module.Redis.from_url,
         url,
         config,
-        health_check_interval=config.redis_health_check_interval,
     )
 
 

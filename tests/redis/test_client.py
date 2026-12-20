@@ -170,6 +170,7 @@ def test_get_async_pool_uses_nova_settings(
         redis_socket_timeout=4.5,
         redis_socket_connect_timeout=5.5,
         redis_retry_on_timeout=False,
+        redis_health_check_interval=137,
     )
 
     monkeypatch.setattr(redis_client, "aioredis", redis_module)
@@ -186,6 +187,7 @@ def test_get_async_pool_uses_nova_settings(
         socket_timeout=settings.redis_socket_timeout,
         socket_connect_timeout=settings.redis_socket_connect_timeout,
         retry_on_timeout=settings.redis_retry_on_timeout,
+        health_check_interval=settings.redis_health_check_interval,
     )
 
 

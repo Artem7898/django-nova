@@ -19,6 +19,22 @@ Nova создаёт синхронные и асинхронные клиент�
 байтов самостоятельно и уберите этот параметр из URL. Nova сохраняет настройки
 переданного клиента.
 
+## Health checks
+
+`NOVA_REDIS_HEALTH_CHECK_INTERVAL` sets the idle interval in seconds before
+redis-py checks a connection on its next use. The default `0` disables these
+checks. Nova applies the setting to shared and independent pools in both
+synchronous and asynchronous code. A `health_check_interval` in the URL takes
+precedence.
+
+## Проверка соединений
+
+`NOVA_REDIS_HEALTH_CHECK_INTERVAL` задаёт время простоя в секундах, после
+которого redis-py проверит соединение при следующем обращении. По умолчанию
+проверка отключена (`0`). Настройка распространяется на общие и отдельные пулы
+для синхронного и асинхронного кода. Параметр `health_check_interval` в URL
+имеет приоритет.
+
 ## API
 
 ::: nova.redis.client
