@@ -34,6 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Preserve supplied foreign keys across output aliases, exclusions and serializers. [N06]
   Преобразование DTO сохраняет переданные внешние ключи независимо от правил вывода.
 
+- Keep the outcome of a save independent of telemetry failures. [N07]
+  Сбой записи атрибутов трассировки не меняет результат сохранения.
+
 ## [0.7.0] - 2026-12-20
 
 ### Overview

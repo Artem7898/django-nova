@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Collection, Iterable, Sequence
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from copy import deepcopy
 from typing import (
     Any,
@@ -164,15 +164,11 @@ class NovaModel(database.ValidationModel):
 
                 val_time = (time.perf_counter() - start_time) * 1000
 
-                if val_span:
-                    val_span.set_attribute(
-                        "validation.time_ms",
-                        val_time,
-                    )
-                    val_span.set_attribute(
-                        "validation.passed",
-                        True,
-                    )
+                if val_span is not None:
+                    with suppress(Exception):
+                        val_span.set_attribute("validation.time_ms", val_time)
+                    with suppress(Exception):
+                        val_span.set_attribute("validation.passed", True)
 
             super().save(
                 force_insert=force_insert,
@@ -181,11 +177,10 @@ class NovaModel(database.ValidationModel):
                 update_fields=update_fields,
             )
 
-            if span:
-                span.set_attribute(
-                    "nova.validation.time_ms",
-                    val_time,
-                )
+            # In autocommit the write may already be durable.
+            if span is not None:
+                with suppress(Exception):
+                    span.set_attribute("nova.validation.time_ms", val_time)
 
     def _validate_partial_update(self, db: str, update_fields: Sequence[str]) -> None:
         """Validate the row Django will write while holding its write-side lock."""

@@ -30,6 +30,14 @@ exceptions while retaining business results, exceptions, and cancellation.
 Application calls made directly on a yielded span are outside those guards.
 Provider failures derived directly from `BaseException` are not suppressed.
 
+During a model save, a failed span attribute write leaves validation and
+database errors intact. A successful insert or update remains successful,
+even if recording its duration fails after the database write.
+
+При сохранении модели сбой записи атрибутов трассировки не скрывает ошибки
+валидации или базы данных. Если измерение длительности завершилось ошибкой
+после успешной вставки или обновления, операция остаётся успешной.
+
 Context bindings live in `nova.core.context`. They are local to the current
 Python context; propagating data across processes or a network requires an
 explicit transport. See [Context semantics](context.md) for nested restoration,
