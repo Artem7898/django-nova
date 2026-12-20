@@ -88,6 +88,22 @@ def _copy_partial_value(
     raise NovaValidationError("Partial update requires a full save for this field value.")
 
 
+def _partial_snapshot(field: Any, table: str, value: Any) -> object:
+    """Compare each PostgreSQL array element using its own field's storage semantics."""
+    kind = field.get_internal_type()
+    if kind == "ArrayField" and isinstance(value, (list, tuple)):
+        # Follow base_field through all dimensions without importing the optional driver.
+        base = field.get_col(table).output_field.base_field
+        items = cast(Sequence[object], value)
+        return tuple(_partial_snapshot(base, table, item) for item in items)
+    if kind == "JSONField":
+        # Normalize keys with the field encoder before sorting (keys may have
+        # mixed Python types). Compare JSON text to distinguish true from 1.
+        encoded = json.dumps(value, cls=_json_field(field, table).encoder)
+        return json.dumps(json.loads(encoded), sort_keys=True)
+    return _copy_partial_value(field, table, value)
+
+
 class NovaConfig:
     """Configuration for Nova model behavior."""
 
@@ -243,20 +259,12 @@ class NovaModel(database.ValidationModel):
 
     def _partial_update_values(self) -> dict[str, object]:
         """Snapshot the projected row before and after running validation hooks."""
-        values: dict[str, object] = {}
-        for field in self._meta.concrete_fields:
-            name = field.attname
-            value = getattr(self, name)
-            if field.get_internal_type() == "JSONField":
-                # Normalize keys with the field encoder before sorting (keys may have
-                # mixed Python types). Compare JSON text to distinguish true from 1.
-                output = _json_field(field, self._meta.db_table)
-                encoded = json.dumps(value, cls=output.encoder)
-                value = json.dumps(json.loads(encoded), sort_keys=True)
-            else:
-                value = _copy_partial_value(field, self._meta.db_table, value)
-            values[name] = value
-        return values
+        return {
+            field.attname: _partial_snapshot(
+                field, self._meta.db_table, getattr(self, field.attname)
+            )
+            for field in self._meta.concrete_fields
+        }
 
     def _perform_unique_checks(
         self, unique_checks: Sequence[database.UniqueCheck]

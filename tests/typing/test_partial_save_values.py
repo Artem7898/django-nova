@@ -2,10 +2,12 @@
 
 import json
 from copy import copy
+from decimal import Decimal
 
 import pytest
 from django.core.files.storage import InMemoryStorage
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.serializers.json import DjangoJSONEncoder
 from django.db import connection, models
 
 from nova import NovaModel
@@ -173,3 +175,51 @@ def test_partial_save_rejects_json_array_or_type_change(monkeypatch, replacement
         item.save(update_fields=["quantity"])
     item.refresh_from_db()
     assert (item.quantity, item.data) == (1, {"items": [1, 2]})
+
+
+if connection.vendor == "postgresql":
+    from django.contrib.postgres.fields import ArrayField
+
+    class EventMirror(NovaModel):
+        version = models.IntegerField()
+        events = ArrayField(models.JSONField())
+        matrix = ArrayField(ArrayField(models.JSONField(encoder=DjangoJSONEncoder)))
+
+        class Meta:
+            app_label = "tests"
+
+    @pytest.mark.parametrize("nested", [False, True])
+    def test_partial_save_checks_json_types_in_postgres_arrays(monkeypatch, nested):
+        def clean(self):
+            event = self.matrix[0][0] if nested else self.events[0]
+            event["ok"] = 1 if self.version == 1 else True
+
+        monkeypatch.setattr(EventMirror, "clean", clean)
+        item = EventMirror.objects.create(version=1, events=[{"ok": 1}], matrix=[[{"ok": 1}]])
+        # Python equality would also accept 1 for True. Check the stored JSON type.
+        key = "matrix__0__0__ok" if nested else "events__0__ok"
+        kind = models.Func(key, function="jsonb_typeof", output_field=models.CharField())
+        stored = EventMirror.objects.values_list("version", kind)
+
+        item.version = 2
+        with pytest.raises(NovaValidationError, match="requires a full save"):
+            item.save(update_fields=["version"])
+        assert stored.get() == (1, "number")
+
+        item.save()
+        assert stored.get() == (2, "boolean")
+
+    def test_nested_array_accepts_equivalent_encoded_json(monkeypatch):
+        item = EventMirror.objects.create(
+            version=1, events=[{"ok": True}], matrix=[[{"x": 2, "amount": "1.25"}]]
+        )
+
+        def clean(self):
+            self.matrix[0][0] = {"amount": Decimal("1.25"), "x": 2}
+
+        monkeypatch.setattr(EventMirror, "clean", clean)
+        item.version = 2
+        item.save(update_fields=["version"])
+        item.refresh_from_db()
+        assert item.version == 2
+        assert item.matrix == [[{"x": 2, "amount": "1.25"}]]
