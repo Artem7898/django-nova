@@ -391,47 +391,64 @@ def _prefetch[QS: QuerySet[Any]](queryset: QS, paths: list[str]) -> QS:
     if not paths:
         return queryset
     alias: str | None = getattr(queryset, "_db", None)
-    if alias is None or not router.routers:
+    supplied = _existing_prefetches(queryset)
+    if not router.routers or (alias is None and not supplied):
         return queryset.prefetch_related(*paths)
 
     # Django applies a Prefetch queryset only to the final path component.
     # Bind each prefix once, leaving lookups supplied by the caller intact.
-    supplied = _existing_prefetches(queryset)
     roots = {path.partition("__")[0] for path in paths}
-    requests = list(paths)
-    lookups: list[str | Prefetch[str]] = []
-    aliases = {"": alias}
+    requests = set(paths)
+    retained: list[str | Prefetch[str]] = []
+    aliases: dict[str, str | None] = {"": alias}
     for item in supplied:
         if isinstance(item, str) and item.partition("__")[0] in roots:
             # Django executes an earlier string before a later bound Prefetch.
             # Merge matching strings into the plan to avoid that unbound read.
-            requests.append(item)
+            requests.add(item)
         else:
-            lookups.append(item)
-            if not isinstance(item, str) and item.queryset is not None:
+            retained.append(item)
+            if not isinstance(item, str):
+                if item.prefetch_through.partition("__")[0] in roots:
+                    requests.update(_parent_paths([item.prefetch_through]))
                 custom_alias = getattr(item.queryset, "_db", None)
                 if custom_alias:
                     aliases[item.prefetch_to] = custom_alias
-    existing = [item if isinstance(item, str) else item.prefetch_to for item in lookups]
-    covered = set(existing) | _parent_paths(existing)
+
+    covered = {item if isinstance(item, str) else item.prefetch_to for item in retained}
+    generated: dict[str, str | Prefetch[str]] = {}
     targets: dict[str, type[Model]] = {"": queryset.model}
-    for path in sorted(set(requests) | _parent_paths(requests)):
+    for path in sorted(requests | _parent_paths(list(requests))):
         parent, _, name = path.rpartition("__")
         model = targets.get(parent)
         field = prefetch_field(model, name) if model is not None else None
         if field is None or field.related_model is None:
             # Django can resolve custom prefetch descriptors without field metadata.
             if path in requests and path not in covered:
-                lookups.append(path)
+                generated[path] = path
             continue
         target = targets[path] = field.related_model
-        aliases.setdefault(path, aliases[parent])
+        database = aliases.setdefault(path, aliases[parent])
         if path in covered:
+            continue
+        if database is None:
+            if path in requests:
+                generated[path] = path
             continue
         many = field.one_to_many or field.many_to_many
         manager = target._default_manager if many else target._base_manager
-        lookups.append(Prefetch(path, queryset=manager.using(aliases[path])))
+        generated[path] = Prefetch(path, queryset=manager.using(database))
 
+    # A nested user lookup would otherwise fetch its unbound ancestors
+    # first. Preserve user ordering (including to_attr dependencies).
+    lookups: list[str | Prefetch[str]] = []
+    for item in retained:
+        if not isinstance(item, str):
+            for parent in sorted(_parent_paths([item.prefetch_through])):
+                if parent in generated:
+                    lookups.append(generated.pop(parent))
+        lookups.append(item)
+    lookups.extend(generated.values())
     return queryset.prefetch_related(None).prefetch_related(*lookups)
 
 

@@ -232,3 +232,62 @@ def test_to_field_is_kept_on_joined_parent_without_narrowing_full_joins(catalog,
         assert [w.name for w in row.agency.writers.all()] == ["replica"]
     assert len(primary) == 0
     assert len(replica) == 2
+
+
+class Title(BaseModel):
+    title: str
+
+
+class WriterBooks(BaseModel):
+    name: str
+    book_set: list[Title]
+
+
+class CatalogSchema(BaseModel):
+    writers: list[WriterBooks]
+
+
+@pytest.mark.parametrize("leaf_db", ["replica", "default"])
+@pytest.mark.parametrize("with_string", [False, True])
+@override_settings(DATABASE_ROUTERS=["nova.db.router.NovaDatabaseRouter"])
+def test_nested_custom_prefetch_binds_the_intermediate_collection(catalog, leaf_db, with_string):
+    book, writer = catalog
+    agency = writer._meta.get_field("agency").related_model
+    agency._nova_config = NovaConfig(pydantic_schema=CatalogSchema)
+    book.objects.using(leaf_db).bulk_create([book(pk=2, title="excluded", writer_id=1)])
+    books = book.objects.using(leaf_db).filter(pk=1)
+    custom = models.Prefetch("writers__book_set", queryset=books)
+    paths = ("writers", custom) if with_string else (custom,)
+
+    def check(row):
+        (author,) = row.writers.all()
+        (item,) = author.book_set.all()
+        assert row._state.db == author._state.db == author.name == "replica"
+        assert item.title == item._state.db == leaf_db
+
+    async def read():
+        query = agency.async_objects.db_manager("replica").all().prefetch_related(*paths)
+        (row,) = await query.aauto().alist()
+        check(row)
+
+    for asynchronous in (False, True):
+        with (
+            CaptureQueriesContext(connection) as primary,
+            CaptureQueriesContext(connections["replica"]) as replica,
+        ):
+            if asynchronous:
+                async_to_sync(read)()
+            else:
+                check(agency.objects.using("replica").prefetch_related(*paths).auto().get())
+        assert len(primary) == int(leaf_db == "default")
+        assert len(primary) + len(replica) == 3
+        assert custom.queryset is books
+
+
+@override_settings(DATABASE_ROUTERS=["nova.db.router.NovaDatabaseRouter"])
+def test_custom_prefetch_propagates_alias_without_explicit_root(catalog):
+    book, writer = catalog
+    custom = models.Prefetch("writer", queryset=writer.objects.using("replica"))
+    row = book.objects.prefetch_related(custom).auto().get()
+    assert row.title == "default"
+    assert row.writer.name == row.writer.agency.name == "replica"
