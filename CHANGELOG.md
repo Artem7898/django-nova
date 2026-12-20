@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## [0.7.0] - 2026-12-20
+
+### Overview
+
+Django Nova 0.7.0 changes remote cache serialization, task limits and error
+reporting. It also strengthens validation on partial saves and in generated
+schemas. Review the [upgrade guide](docs/upgrade-0.7.md) before deploying.
+
+В версии 0.7.0 изменились формат удалённого кэша, лимиты задач и обработка
+ошибок. Обновлены проверки при частичном сохранении и в автосхемах.
+Перед обновлением см. [инструкцию по переходу](docs/upgrade-0.7.md).
+
 ### Changed
 
 - Generated schemas validate durations as `timedelta` and wrapped integer fields
@@ -707,5 +719,6 @@ None - fully backward compatible.
 
 [0.6.3]: https://github.com/Artem7898/django-nova/compare/v0.6.2...v0.6.3
 [0.6.4]: https://github.com/Artem7898/django-nova/compare/v0.6.3...v0.6.4
+[0.7.0]: https://github.com/Artem7898/django-nova/compare/v0.6.6...v0.7.0
 [0.6.6]: https://github.com/Artem7898/django-nova/compare/v0.6.5...v0.6.6
 [0.6.5]: https://github.com/Artem7898/django-nova/compare/v0.6.4...v0.6.5

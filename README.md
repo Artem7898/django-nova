@@ -24,6 +24,12 @@ tasks, and optional OpenTelemetry tracing.
 > yet be included in the published PyPI package. Check the
 > [changelog](CHANGELOG.md) and the version you install before adopting an API.
 
+**Upgrading to 0.7.0**
+
+Review the new remote cache format, task limits
+and validation behavior in the
+[upgrade guide · Инструкция по переходу](https://github.com/Artem7898/django-nova/blob/v0.7.0/docs/upgrade-0.7.md).
+
 ## Used in AI Agents Platform
 
 Django Nova is already used in the author's
