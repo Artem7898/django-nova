@@ -71,5 +71,17 @@ Prefetching does not add collections to the scalar serializer.
 одинаково загружает коллекцию заранее. Она доступна через менеджер связи
 Django. Скалярная сериализация не включает такие коллекции.
 
+## Reverse collections
+
+Use the attribute on a Django instance as the DTO field name. For a
+`Member.group` foreign key this defaults to `member_set`. With
+`related_name="memberships"` and `related_query_name="membership"`, declare
+`memberships: list[MemberSchema] | None`. The singular `membership` is for filters.
+
+Имя поля DTO должно совпадать с атрибутом экземпляра Django. Для внешнего
+ключа `Member.group` по умолчанию это `member_set`. Если заданы
+`related_name="memberships"` и `related_query_name="membership"`, укажите
+`memberships: list[MemberSchema] | None`. Имя `membership` используется в фильтрах.
+
 ::: nova.query.planner
 ::: nova.query.relations

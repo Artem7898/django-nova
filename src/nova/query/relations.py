@@ -17,6 +17,18 @@ if TYPE_CHECKING:
     from django.db.models import Model
 
 
+def prefetch_field(model: type[Model], name: str) -> Any | None:
+    """Resolve instance accessors, which can differ from reverse filter names."""
+    field = get_model_field(model, name)
+    if field is not None and not hasattr(field, "get_accessor_name"):
+        return field
+    for relation in model._meta.get_fields():
+        accessor = getattr(relation, "get_accessor_name", None)
+        if accessor is not None and accessor() == name:
+            return relation
+    return None
+
+
 def _unwrap_optional(annotation: Any) -> Any:
     """Expose the container in Optional[list[T]] without choosing a union branch."""
     if get_origin(annotation) in (Union, types.UnionType):
@@ -77,7 +89,7 @@ def find_deep_relations(
 
         # A DTO or list of DTOs can describe data stored in one JSON column.
         # Stop at scalar fields before inferring joins or walking their contents.
-        relation = get_model_field(model, field_name) if model is not None else None
+        relation = prefetch_field(model, field_name) if model is not None else None
         if relation is not None and not relation.is_relation:
             continue
 

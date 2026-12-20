@@ -10,7 +10,7 @@ from django.db.models import Prefetch
 from pydantic import BaseModel
 
 from nova.core.exceptions import NovaConfigurationError
-from nova.query.relations import find_deep_relations
+from nova.query.relations import find_deep_relations, prefetch_field
 from nova.typing.django import (
     get_concrete_fields,
     get_model_field,
@@ -132,15 +132,16 @@ def _validate_relations_exist(
     hints: dict[str, list[str]],
 ) -> None:
     """Fail fast when a schema references a missing Django relation."""
-    for path in [*hints["select"], *hints["prefetch"]]:
-        root = path.split("__", 1)[0]
-
-        if get_model_field(model_class, root) is None:
-            raise NovaConfigurationError(
-                f"Schema contract declares relation '{root}' missing on model "
-                f"{model_class.__name__}. Schema contract != ORM contract.",
-                setting=f"{model_class.__name__}._nova_config.pydantic_schema",
-            )
+    for strategy, paths in hints.items():
+        resolve = prefetch_field if strategy == "prefetch" else get_model_field
+        for path in paths:
+            root = path.split("__", 1)[0]
+            if resolve(model_class, root) is None:
+                raise NovaConfigurationError(
+                    f"Schema contract declares relation '{root}' missing on model "
+                    f"{model_class.__name__}. Schema contract != ORM contract.",
+                    setting=f"{model_class.__name__}._nova_config.pydantic_schema",
+                )
 
 
 def _parent_paths(paths: list[str]) -> set[str]:
@@ -333,7 +334,7 @@ def _prefetch[QS: QuerySet[Any]](queryset: QS, paths: list[str]) -> QS:
     for path in sorted(set(paths) | _parent_paths(paths)):
         parent, _, name = path.rpartition("__")
         model = targets.get(parent)
-        field = get_model_field(model, name) if model is not None else None
+        field = prefetch_field(model, name) if model is not None else None
         if field is None or field.related_model is None:
             # Django can resolve custom prefetch descriptors without field metadata.
             if path in paths and path not in covered:
