@@ -109,6 +109,19 @@ those scopes. Query plans whose dependencies cannot be determined use uncached
 execution; custom `Prefetch`, raw SQL, subqueries, and routing can cross that
 boundary. Review `nova.cache.dependencies` when introducing a new query shape.
 
+A proxy and its concrete model have separate result keys so each query returns
+instances of the requested class. They share the concrete model's invalidation
+scope. A save or delete through either class invalidates direct reads, joins and
+prefetches that depend on that table after commit. Load proxy classes before
+connecting invalidation in each writer process.
+
+У прокси-модели и её конкретной модели разные ключи результатов, поэтому
+запрос возвращает экземпляры запрошенного класса. Обе модели используют общую
+область инвалидации конкретной модели. После фиксации записи или удаления
+через любой из этих классов кэш сбрасывает зависимые результаты прямых
+запросов, соединений и `prefetch_related()`. В каждом пишущем процессе
+загрузите прокси-классы до подключения обработчиков инвалидации.
+
 For multi-table inheritance, each model loaded along a supported prefetch path
 also depends on its concrete ancestors. If `Edition` inherits `title` from
 `Publication`, saving a `Publication` invalidates cached

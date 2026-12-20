@@ -52,6 +52,14 @@ def related_model_graph(root: Any) -> tuple[tuple[Any, ...], tuple[Any, ...]]:
         if not isinstance(model, type) or not issubclass(model, Model):
             continue
         meta: Any = model._meta
+        # Django uses the proxy class as the signal sender. Follow proxy
+        # chains in either direction, including models in isolated registries.
+        if meta.proxy:
+            pending.append(meta.concrete_model)
+        for child in model.__subclasses__():
+            child_meta: Any = child._meta
+            if child_meta.proxy and child_meta.concrete_model is meta.concrete_model:
+                pending.append(child)
         for relation in meta.get_fields(include_hidden=True):
             target: Any = getattr(relation, "related_model", None)
             if isinstance(target, type) and issubclass(target, Model):
@@ -94,8 +102,6 @@ def _ordinary_related_managers(model: Any, db: str) -> bool:
     from nova.typing.managers import NovaManager
     from nova.typing.querysets import TypedQuerySet
 
-    if model._meta.proxy:
-        return False
     for manager in (model._base_manager, model._default_manager):
         if manager._db not in (None, db):
             return False
@@ -116,8 +122,6 @@ def query_dependencies(queryset: object) -> QueryDependencies | None:
     meta: Any = model._meta
     if query.extra or query.extra_tables or query.combined_queries or query.select_for_update:
         raise UncacheableQueryError("This query plan requires uncached execution")
-    if meta.proxy:
-        raise UncacheableQueryError("Proxy-model signal dependencies are not inferred")
     # SQL and bound parameters do not identify Python-side converters.
     # Only ordinary JSON literals have a known, fixed conversion here.
     for expression in query.annotation_select.values():
@@ -144,17 +148,22 @@ def query_dependencies(queryset: object) -> QueryDependencies | None:
         tables.setdefault(str(candidate_meta.db_table), []).append(candidate)
     # An isolated model need not belong to an installed AppConfig.
     tables.setdefault(str(meta.db_table), []).append(model)
-    models: dict[str, Any] = {str(meta.label_lower): model}
+    models: dict[str, Any] = {}
+
+    def include(dependency: Any) -> None:
+        # Result keys retain the requested model class. Invalidation follows
+        # the actual table, shared by the concrete model and all its proxies.
+        concrete = dependency._meta.concrete_model
+        models[str(concrete._meta.label_lower)] = concrete
+
+    include(model)
     for join in query.alias_map.values():
         table_name = str(join.table_name)
         candidates = tables.get(table_name)
         if not candidates:
             raise UncacheableQueryError(f"Unknown SQL table dependency: {table_name}")
         for candidate in candidates:
-            candidate_meta = candidate._meta
-            if candidate_meta.proxy:
-                raise UncacheableQueryError("Proxy-model signal dependencies are not inferred")
-            models[str(candidate_meta.label_lower)] = candidate
+            include(candidate)
 
     prefetches: list[str] = []
     if qs._prefetch_related_lookups and router.routers:
@@ -175,12 +184,12 @@ def query_dependencies(queryset: object) -> QueryDependencies | None:
                 raise UncacheableQueryError("Custom related managers use uncached execution")
             through = _through_model(relation)
             if through is not None:
-                models[str(through._meta.label_lower)] = through
-            models[str(target._meta.label_lower)] = target
+                include(through)
+            include(target)
             # Prefetch runs separate SQL, so its parent joins are absent from
             # the root alias map. Each ancestor can be saved independently.
             for parent in target._meta.get_parent_list():
-                models[str(parent._meta.label_lower)] = parent
+                include(parent)
             current = target
     return QueryDependencies(
         models=tuple(models[label] for label in sorted(models)),

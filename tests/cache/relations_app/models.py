@@ -44,3 +44,15 @@ class Shelf(models.Model):
 
 class SignedEdition(Edition):
     shelf = models.ForeignKey(Shelf, on_delete=models.CASCADE, related_name="signed_editions")
+
+
+class ProfileProxy(Profile):
+    _nova_config = SimpleNamespace(cache_enabled=True)
+
+    class Meta:
+        proxy = True
+
+
+class NestedProfileProxy(ProfileProxy):
+    class Meta:
+        proxy = True
