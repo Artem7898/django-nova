@@ -1,6 +1,6 @@
 """Proxy writes must invalidate results that read the same concrete table."""
 
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import pytest
 from django.apps import apps
@@ -17,13 +17,16 @@ def check_proxy_write(relations, reader, writer, operation, rollback, django_ass
     proxy = apps.get_model("nova_cache_relations_tests", "NestedProfileProxy")
     target = proxy.objects.get(pk=relations.profile.pk)
     query = relations.Article.objects.prefetch_related("author__profile")
+    direct = relations.Author.objects.filter(pk=relations.author.pk)
 
     def label():
         profile = reader.get_or_set(query)[0].author.profile
         return profile.label if profile else None
 
+    assert reader.get_or_set(direct)[0].profile_id == target.pk
     assert label() == "profile-old"
     with django_assert_num_queries(0):
+        assert reader.get_or_set(direct)[0].profile_id == target.pk
         assert label() == "profile-old"
     key = reader._generate_key(query)[0]
     with patch.object(writer, "invalidate_model", wraps=writer.invalidate_model) as invalidate:
@@ -40,9 +43,18 @@ def check_proxy_write(relations, reader, writer, operation, rollback, django_ass
             invalidate.assert_not_called()
             with django_assert_num_queries(0):
                 assert label() == "profile-old"
+                assert reader.get_or_set(direct)[0].profile_id == relations.profile.pk
         else:
             assert reader.get(query) is None
-            invalidate.assert_called_once_with(relations.Profile._meta.label_lower, "default")
+            expected_calls = [call(relations.Profile._meta.label_lower, "default")]
+            if operation == "delete":
+                # Django clears Author.profile_id without an Author post_save.
+                assert reader.get(direct) is None
+                assert reader.get_or_set(direct)[0].profile_id is None
+                expected_calls.append(call(relations.Author._meta.label_lower, "default"))
+            else:
+                assert reader.get(direct)[0].profile_id == relations.profile.pk
+            assert invalidate.call_args_list == expected_calls
             expected = "changed" if operation == "save" else None
             assert label() == expected
             with django_assert_num_queries(0):
