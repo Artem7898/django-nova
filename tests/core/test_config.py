@@ -155,3 +155,34 @@ def test_runtime_settings_read_generated_nova_keys() -> None:
         assert runtime.cache_ttl == 37
         assert runtime.cache_backend == "redis"
         assert runtime.redis_url == "redis://localhost:6380/1"
+
+
+def test_runtime_settings_read_legacy_cache_mapping() -> None:
+    config = NovaSettings(
+        secret_key="test-secret", nova_cache_backend="redis", nova_cache_ttl=37
+    ).to_django_settings()
+    with override_settings(NOVA=config["NOVA"]):
+        runtime = RuntimeSettings()
+        assert runtime.cache_ttl == 37
+        assert runtime.cache_backend == "redis"
+
+
+def test_flat_settings_override_individual_legacy_cache_keys() -> None:
+    legacy = {"CACHE_BACKEND": "redis", "CACHE_TTL": 37, "PRIMARY_DB_ALIAS": "other"}
+    with override_settings(NOVA=legacy, NOVA_CACHE_TTL=0):
+        runtime = RuntimeSettings()
+        assert runtime.cache_ttl == 0
+        assert runtime.cache_backend == "redis"
+        assert runtime.primary_db_alias == "default"
+    with override_settings(NOVA=legacy, NOVA_CACHE_BACKEND="memory"):
+        runtime = RuntimeSettings()
+        assert runtime.cache_backend == "memory"
+        assert runtime.cache_ttl == 37
+
+
+@pytest.mark.parametrize("legacy", [None, "unrelated", {}, {"OTHER": 10}])
+def test_unrelated_nova_setting_preserves_cache_defaults(legacy: object) -> None:
+    with override_settings(NOVA=legacy):
+        runtime = RuntimeSettings(cache_ttl=42, cache_backend="custom")
+        assert runtime.cache_ttl == 42
+        assert runtime.cache_backend == "custom"

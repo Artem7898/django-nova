@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from django.conf import settings
 
@@ -73,14 +74,17 @@ class NovaSettings:
     def __post_init__(self) -> None:
         """Load values from Django settings when available."""
 
+        # Older settings modules may only retain the builder's nested mapping.
+        nested = _get_setting("NOVA", None)
+        legacy = cast(Mapping[str, Any], nested if isinstance(nested, Mapping) else {})
         self.cache_backend = _get_setting(
             "NOVA_CACHE_BACKEND",
-            self.cache_backend,
+            legacy.get("CACHE_BACKEND", self.cache_backend),
         )
 
         self.cache_ttl = _get_setting(
             "NOVA_CACHE_TTL",
-            self.cache_ttl,
+            legacy.get("CACHE_TTL", self.cache_ttl),
         )
 
         self.cache_maxsize = _get_setting(

@@ -7,8 +7,8 @@
 | Metric | Value |
 |---|---|
 | Python source files in src/nova | 84 |
-| XML overall line coverage | 91.3% |
-| XML covered / executable lines | 4046 / 4430 |
+| XML overall line coverage | 91.4% |
+| XML covered / executable lines | 4074 / 4458 |
 | Source files absent from XML | 0 |
 | Source files with measured 0% coverage | 2 |
 | XML class entries not matched to src/nova | 0 |
@@ -50,7 +50,7 @@ XML report, which may differ from the src/nova file table below.
 | `cache/remote_rows.py` | 116 | 122 | 95.1% | Measured |
 | `cache/result_snapshot.py` | 45 | 48 | 93.8% | Measured |
 | `cache/write_contract.py` | 6 | 6 | 100.0% | Measured |
-| `conf.py` | 46 | 47 | 97.9% | Measured |
+| `conf.py` | 49 | 50 | 98.0% | Measured |
 | `core/__init__.py` | 20 | 38 | 52.6% | Measured |
 | `core/checks.py` | 31 | 31 | 100.0% | Measured |
 | `core/config.py` | 25 | 26 | 96.2% | Measured |
@@ -97,10 +97,10 @@ XML report, which may differ from the src/nova file table below.
 | `typing/models.py` | 82 | 86 | 95.3% | Measured |
 | `typing/querysets.py` | 29 | 29 | 100.0% | Measured |
 | `validation/__init__.py` | 4 | 8 | 50.0% | Measured |
-| `validation/field_compiler.py` | 44 | 44 | 100.0% | Measured |
+| `validation/field_compiler.py` | 53 | 53 | 100.0% | Measured |
 | `validation/field_contract.py` | 0 | 20 | 0.0% | Measured |
 | `validation/lifecycle.py` | 14 | 14 | 100.0% | Measured |
-| `validation/pydantic_bridge.py` | 81 | 84 | 96.4% | Measured |
+| `validation/pydantic_bridge.py` | 97 | 100 | 97.0% | Measured |
 | `validation/schema_registry.py` | 21 | 21 | 100.0% | Measured |
 | `validation/serialization.py` | 61 | 64 | 95.3% | Measured |
 | `validation/unified.py` | 45 | 45 | 100.0% | Measured |

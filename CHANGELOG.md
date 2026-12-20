@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Changed
+
+- Generated schemas validate durations as `timedelta` and wrapped integer fields
+  as `int`. Review the [0.7.0 migration steps](docs/validation.md#migrating-duration-and-integer-fields-to-070)
+  before upgrading. [F1]
+  Автосхемы проверяют длительности как `timedelta`, а целочисленные поля
+  в `TypedField` как `int`. См. [инструкцию по переходу](docs/validation.md).
+
 ### Fixed
 
 - Validate partial saves against the current row in a write-side transaction while retaining
@@ -37,6 +45,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Redis и Memcached перешли на версионированный JSON. ORM восстанавливает данные
   по локальной схеме. Старые записи нужно [заполнить заново](docs/caching.md).
 - Update the development lock to Django 5.2.20 and sqlparse 0.6.1 for security fixes. [S4]
+- Refresh affected extras and development dependencies, and pin uv 0.13.12 in CI.
+  Review [DRF 3.18 batch error handling](docs/drf.md#batch-error-format). [S4]
+  Обновлены зависимости интеграций и разработки. В CI закреплён uv 0.13.12.
+  Для DRF 3.18 проверьте [формат ошибок пакетной записи](docs/drf.md#batch-error-format).
 - Accept explicit historical model names and a positive batch size in chunked_migration(),
   serialize the callback, and use the schema editor database for reads and transactions. [D6]
 - Propagate database and async access failures through the Pydantic bridge. [V3]
@@ -55,6 +67,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   primary when replication lag is unknown. [D4]
 - Populate PostgreSQL connection parameters and flat NOVA_* keys while retaining the legacy
   URL and nested mapping. [D5]
+- Read the cache backend and TTL from the legacy `NOVA` mapping when their respective
+  flat settings are absent. [D5]
+  Если соответствующий ключ `NOVA_*` не задан, тип кэша и TTL берутся из
+  [словаря NOVA](docs/installation.md#environment-settings-helper).
 - Remove reverse-index entries on memory eviction and expiration while preserving failed-
   delete retries. [K4]
 - Apply each QuerySetCache instance’s TTL on fill, including when sharing the default memory

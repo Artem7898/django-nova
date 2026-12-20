@@ -10,6 +10,8 @@ from uuid import UUID
 
 from django.db import models
 
+from nova.typing.fields import TypedField
+
 
 @dataclass(frozen=True, slots=True)
 class FieldContract:
@@ -45,6 +47,7 @@ _DJANGO_TYPE_MAP: dict[type[models.Field[Any, Any]], Any] = {
     models.DateTimeField: datetime.datetime,
     models.DateField: datetime.date,
     models.TimeField: datetime.time,
+    models.DurationField: datetime.timedelta,
     models.JSONField: dict[str, Any] | list[Any] | str | int | float | bool,
     models.FileField: str,
     models.ImageField: str,
@@ -54,7 +57,25 @@ _DJANGO_TYPE_MAP: dict[type[models.Field[Any, Any]], Any] = {
 def get_pydantic_type(
     field: models.Field[Any, Any],
 ) -> Any:
-    """Return the first registered Pydantic type from the field MRO."""
+    """Resolve ordinary fields by MRO and wrapped scalars by Django storage type."""
+    if isinstance(field, TypedField):
+        # TypedField delegates its internal type to the wrapped Django field.
+        # Keep the existing Any fallback for other wrapped types.
+        match field.get_internal_type():
+            case "DurationField":
+                return datetime.timedelta
+            case (
+                "IntegerField"
+                | "BigIntegerField"
+                | "SmallIntegerField"
+                | "PositiveIntegerField"
+                | "PositiveBigIntegerField"
+                | "PositiveSmallIntegerField"
+            ):
+                return int
+            case _:
+                return Any
+
     for field_type in type(field).__mro__:
         pydantic_type = _DJANGO_TYPE_MAP.get(field_type)
         if pydantic_type is not None:

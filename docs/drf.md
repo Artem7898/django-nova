@@ -158,6 +158,24 @@ remain responsible for their storage configuration and upload policy.
 - This adapter does not add database locking between `is_valid()` and `save()`.
   Concurrent writes still require appropriate application/DB constraints.
 
+## Batch error format
+
+DRF 3.18 returns errors for invalid items in a dictionary keyed by zero-based
+index. For a valid first item and an invalid second item, read
+`serializer.errors[1]`. The first item has no entry. JSON object keys are
+strings, so an HTTP client reads `"1"`. Earlier versions return a list with
+an empty dictionary for each valid item. DRF 3.18 also supports this legacy
+format with `REST_FRAMEWORK["LIST_SERIALIZER_ERRORS_AS_DICT"] = False`.
+Migrate clients before DRF removes the list option in 3.20.
+
+В DRF 3.18 ошибки пакетной записи возвращаются в словаре с индексами от нуля.
+Если ошибка только во втором элементе, в Python она доступна по ключу `1`,
+в JSON по ключу `"1"`. Для первого элемента ключа нет. Раньше DRF возвращал
+список с пустым словарём для каждого корректного элемента. В DRF 3.18
+прежний формат можно временно включить через
+`REST_FRAMEWORK["LIST_SERIALIZER_ERRORS_AS_DICT"] = False`.
+Обновите клиенты до перехода на DRF 3.20, где планируется удалить эту опцию.
+
 ## Verification
 
 ```bash
