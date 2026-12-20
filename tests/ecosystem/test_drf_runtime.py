@@ -588,6 +588,64 @@ def test_foreign_key_to_field_validates_the_referenced_value():
     assert record.owner.pk == owner.pk
 
 
+@pytest.mark.parametrize("model", [DrfNestedRecord, DrfLinkedByNameRecord])
+@pytest.mark.parametrize("action", ["to_pydantic", "insert", "update", "patch"])
+def test_copied_owner_cannot_validate_a_different_stored_key(
+    monkeypatch, model, action, django_assert_num_queries
+):
+    class OwnerInput(BaseModel):
+        pk: Literal[7]
+
+    class Input(BaseModel):
+        title: str
+        owner: OwnerInput
+
+    monkeypatch.setattr(model._nova_config, "pydantic_schema", Input)
+    owner = DrfOwner.objects.create(pk=42, name="Original")
+    row = model(title="Before", owner=owner)
+    key = row.owner_id
+    if action in {"update", "patch"}:
+        model.objects.bulk_create([row])
+
+    # Django copies the related row but retains the original key on the record.
+    owner.pk = 7
+    owner.name = "Copy"
+    owner.save(force_insert=True)
+    assert row.owner_id == key and row.owner.pk == 7
+
+    with django_assert_num_queries(0):
+        if action == "patch":
+            serializer = to_drf_serializer(model)(row, data={"title": "After"}, partial=True)
+            assert not serializer.is_valid()
+        else:
+            row.title = "After"
+            with pytest.raises(NovaValidationError):
+                if action == "to_pydantic":
+                    row.to_pydantic()
+                else:
+                    row.save()
+
+    expected = [("Before", key)] if action in {"update", "patch"} else []
+    assert list(model.objects.values_list("title", "owner_id")) == expected
+    with django_assert_num_queries(0):
+        row.owner = owner
+        assert row.to_pydantic().owner.pk == 7
+
+
+def test_nested_validation_keeps_an_unsaved_owner_and_accepts_equivalent_keys(
+    django_assert_num_queries,
+):
+    owner = DrfOwner(name="Original")
+    row = DrfNestedRecord(title="New", owner=owner)
+    assert row.to_pydantic().owner.name == "Original"
+    owner.save()
+    assert row.owner_id is None
+    assert row.to_pydantic().owner.id == owner.pk
+    by_string = DrfNestedRecord(title="New", owner_id=str(owner.pk))
+    with django_assert_num_queries(1):
+        assert by_string.to_pydantic().owner.id == owner.pk
+
+
 def test_primary_key_already_declared_by_schema_is_not_duplicated():
     serializer_cls = to_drf_serializer(DrfOwner)
     assert serializer_cls.Meta.fields == ["id", "name"]

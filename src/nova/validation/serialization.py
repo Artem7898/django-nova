@@ -97,6 +97,16 @@ def _model_to_dict(
                     f"{type(instance).__name__}.{field.name} must resolve to a Django model."
                 )
 
+            if from_attributes and isinstance(field, models.ForeignKey):
+                # Django may still cache a related instance copied under a new
+                # key. Its save-time cache check runs after Nova validation.
+                key = getattr(instance, field.attname)
+                if key is not None:  # An assigned unsaved object can acquire its key later.
+                    target: models.Field[Any, Any] = cast(Any, field).target_field
+                    current = getattr(related, target.attname)
+                    if key != current and target.to_python(key) != target.to_python(current):
+                        raise ValueError("The related object no longer matches the foreign key.")
+
             result[field.name] = _model_to_dict(
                 related,
                 schema_cls=nested_schema,
