@@ -86,6 +86,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Prefetch optional collections for both synchronous and asynchronous reads. [N22]
   Автоматическая загрузка необязательных коллекций работает в синхронных и асинхронных запросах.
 
+- Release completed task payloads and results from idle workers. [N23]
+  Простаивающие воркеры освобождают данные и результаты завершённых задач.
+
 ## [0.7.0] - 2026-12-20
 
 ### Overview

@@ -119,6 +119,8 @@ class AsyncioBackend:
                         self._completed.append((monotonic(), payload.task_id))
                         self._prune_results()
                 self._queue.task_done()
+                # The next queue.get() may suspend this frame indefinitely.
+                del payload, result
 
     def _prune_results(self) -> None:
         if not self._completed:
@@ -201,7 +203,7 @@ class AsyncioBackend:
         # Do not inherit request bindings from the caller of start(). Each
         # child task then gets its own copy of the worker's tracing context.
         worker = asyncio.create_task(self._worker(), context=Context())
-        worker.add_done_callback(self._worker_done)
+        worker.add_done_callback(self._worker_done, context=Context())
         return worker
 
     def _worker_done(self, worker: asyncio.Task[None]) -> None:

@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import logging
+import weakref
 from collections.abc import Coroutine
 from contextvars import ContextVar
 from typing import Any
 
 import pytest
 
+from nova.core import context
 from nova.tasks.backends.asyncio_backend import AsyncioBackend
 
 
@@ -88,3 +91,48 @@ async def test_logging_failure_preserves_retry_policy_and_worker(
     finally:
         await asyncio.wait_for(backend.stop(), timeout=2)
     assert backend.get_result(next_job) == "ok"
+
+
+class _Marker:
+    """An object whose lifetime can be observed without retaining it."""
+
+
+async def test_idle_worker_releases_startup_context() -> None:
+    backend = AsyncioBackend(max_concurrent=1)
+    request = _Marker()
+    request_ref = weakref.ref(request)
+    with context.new_context(request=request):
+        await backend.start()
+    del request
+    try:
+        gc.collect()
+        assert request_ref() is None
+    finally:
+        await asyncio.wait_for(backend.stop(), timeout=2)
+
+
+async def test_idle_worker_releases_payload_and_expired_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = 0.0
+    monkeypatch.setattr("nova.tasks.backends.asyncio_backend.monotonic", lambda: now)
+    backend = AsyncioBackend(max_concurrent=1, result_ttl=10)
+
+    async def process(payload: _Marker) -> _Marker:
+        return _Marker()
+
+    payload = _Marker()
+    payload_ref = weakref.ref(payload)
+    job = backend.submit(process, payload)
+    del payload
+    await backend.start()
+    try:
+        await asyncio.wait_for(backend._queue.join(), timeout=2)
+        result_ref = weakref.ref(backend.get_result(job))
+        assert result_ref() is not None
+        now += 10
+        assert backend.get_status(job) is None
+        gc.collect()
+        assert (payload_ref(), result_ref()) == (None, None)
+    finally:
+        await asyncio.wait_for(backend.stop(), timeout=2)

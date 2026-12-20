@@ -92,6 +92,11 @@ that limit independently. To restore the previous behavior for your own engine,
 use `NovaTaskEngine(max_pending=None, max_results=None, result_ttl=None)`.
 Unlimited queues and results can exhaust memory.
 
+An idle worker releases its references to the previous job's arguments and
+result before waiting for more work. Its completion callback starts with an
+empty context. A result can still keep its inputs alive until eviction if the
+handler returns them. Application references can outlive the result TTL.
+
 ## Лимиты очереди и результатов
 
 Раньше все три ограничения были отключены. Теперь для каждого экземпляра
@@ -110,6 +115,12 @@ Unlimited queues and results can exhaust memory.
 отдельно значением `None`. Чтобы вернуть прежнее поведение для своего экземпляра,
 используйте `NovaTaskEngine(max_pending=None, max_results=None, result_ttl=None)`.
 Без ограничений очередь и результаты могут исчерпать память.
+
+Перед ожиданием следующего задания воркер освобождает свои ссылки на аргументы
+и результат предыдущего. Функция завершения воркера получает пустой контекст.
+Если обработчик вернул входные данные, они могут храниться вместе с результатом
+до его удаления. Приложение может сохранять собственные ссылки и после истечения
+срока хранения.
 
 ## Handling task failures
 
