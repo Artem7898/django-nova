@@ -4,15 +4,17 @@
 
 SQLite allows 64 tables per join and normally up to 2,000 result columns.
 When a plan could exceed those limits, Nova checks the SQL projection on a
-copy of the query. This counts parent tables from multi-table inheritance and
-respects `only()` and `defer()`. On PostgreSQL the column budget is 1,664.
+copy of the query. This counts parent tables from multi-table inheritance,
+joins required by `order_by()` or `Meta.ordering`, and projections from
+`only()` and `defer()`. On PostgreSQL the column budget is 1,664.
 Both `.auto()` and `.aauto()` move excess branches to `prefetch_related()`.
 Explicit joins remain in place. Keep your own query within the database limits.
 
 SQLite допускает 64 таблицы в одном соединении и обычно до 2 000 столбцов
 результата. Если план может превысить эти ограничения, Nova проверяет выборку
 на копии запроса. При этом учитываются родительские таблицы при многотабличном
-наследовании и выбор полей через `only()` и `defer()`. Для PostgreSQL предел
+наследовании, соединения для сортировки через `order_by()` или `Meta.ordering`
+и выбор полей через `only()` и `defer()`. Для PostgreSQL предел
 составляет 1 664 столбца. Методы `.auto()` и `.aauto()` загружают остальные
 ветви через `prefetch_related()`. Явно заданные соединения сохраняются.
 Убедитесь, что ваш исходный запрос укладывается в ограничения базы данных.

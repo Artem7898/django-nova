@@ -157,3 +157,66 @@ def test_budget_counts_physical_tables_and_selected_columns(inherited, django_as
             ddl.delete_model(Branch)
             if inherited:
                 ddl.delete_model(Stem)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("ordering", ["default", "explicit"])
+@isolate_apps()
+def test_ordering_join_counts_toward_table_limit(ordering, django_assert_num_queries):
+    leaf = create_model("LabelSchema", name=(str, ...))
+    schema = create_model(
+        "LabelsSchema", **{f"label_{index}": (leaf | None, None) for index in range(63)}
+    )
+
+    class Label(NovaModel):
+        name = models.CharField(max_length=32)
+
+        class Meta:
+            app_label = "tests"
+
+    class Labels(NovaModel):
+        _nova_config = NovaConfig(pydantic_schema=schema)
+        async_objects = AsyncNovaManager()
+
+        class Meta:
+            app_label = "tests"
+            ordering = ["label_63__name"]
+
+    for index in range(64):
+        Labels.add_to_class(
+            f"label_{index}",
+            models.ForeignKey(Label, null=True, on_delete=models.SET_NULL, related_name="+"),
+        )
+
+    with connection.schema_editor() as ddl:
+        ddl.create_model(Label)
+        ddl.create_model(Labels)
+    try:
+        first, last = Label.objects.bulk_create([Label(name="A"), Label(name="Z")])
+        Labels.objects.bulk_create(
+            [Labels(**{f"label_{i}": name for i in range(64)}) for name in [last, first]]
+        )
+
+        def ordered(manager):
+            return manager.all() if ordering == "default" else manager.order_by("-label_63__name")
+
+        def verify(rows):
+            expected = ["A", "Z"] if ordering == "default" else ["Z", "A"]
+            for index in range(63):
+                assert [getattr(row, f"label_{index}").name for row in rows] == expected
+
+        with django_assert_num_queries(0):
+            query = ordered(Labels.objects).auto()
+        rows = list(query)
+        assert str(query.query).count(" JOIN ") == 63
+        with django_assert_num_queries(0):
+            verify(rows)
+
+        async def load_and_check():
+            verify(await ordered(Labels.async_objects).aauto().alist())
+
+        async_to_sync(load_and_check)()
+    finally:
+        with connection.schema_editor() as ddl:
+            ddl.delete_model(Labels)
+            ddl.delete_model(Label)

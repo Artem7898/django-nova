@@ -201,7 +201,9 @@ def _fit_projection[QS: QuerySet[Any]](
     tables, columns = _join_size(queryset.model, query.select_related)
     tables += max(0, query.count_active_tables() - 1)
     columns += len(query.annotation_select) + len(query.extra_select)
-    if tables <= 64 and columns <= 1664:
+    # Ordering may introduce joins only when Django resolves ORDER BY,
+    # including default related-model ordering and expression-based clauses.
+    if tables <= 64 and columns <= 1664 and not queryset.ordered:
         return queryset, []
 
     alias = getattr(queryset, "_db", None) or DEFAULT_DB_ALIAS
@@ -209,8 +211,11 @@ def _fit_projection[QS: QuerySet[Any]](
 
     def fits(candidate: QS) -> bool:
         clone = candidate.query.clone()
-        selected, _, _ = clone.get_compiler(using=alias).get_select()
-        return clone.count_active_tables() <= 64 and len(selected) <= column_limit
+        compiler = clone.get_compiler(using=alias)
+        extra, _, _ = compiler.pre_sql_setup()
+        return (
+            clone.count_active_tables() <= 64 and len(compiler.select) + len(extra) <= column_limit
+        )
 
     if fits(queryset):
         return queryset, []
