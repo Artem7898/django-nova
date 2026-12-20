@@ -43,6 +43,20 @@ Nova prefetches additional schema paths such as nullable foreign keys.
 Django загрузит и обязательные связи, отсутствующие в схеме. Nova отдельно
 загрузит дополнительные пути схемы, например необязательные внешние ключи.
 
+## Database selection
+
+Choose the database before planning, for example
+`Book.objects.using("replica").select_related().auto()`. With a database router,
+Nova binds each generated prefetch to that alias, including nested relations.
+The same applies to `.aauto()`. An existing Django `Prefetch` keeps its own
+queryset and database selection.
+
+Выберите базу данных до построения плана, например
+`Book.objects.using("replica").select_related().auto()`. При наличии маршрутизатора
+Nova направляет автоматически созданные запросы предзагрузки в указанную базу,
+включая запросы для вложенных связей. Это правило действует и для `.aauto()`.
+Явно заданный `Prefetch` сохраняет свой QuerySet и выбор базы данных.
+
 ## Optional collections
 
 Both `list[Item] | None` and `Optional[list[Item]]` request the same prefetch

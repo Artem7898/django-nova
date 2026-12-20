@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
+from django.db import router
+from django.db.models import Prefetch
 from pydantic import BaseModel
 
 from nova.core.exceptions import NovaConfigurationError
@@ -256,6 +258,40 @@ def _implicit_join(model: type[Model], path: str, max_depth: int) -> bool:
     return True
 
 
+def _prefetch[QS: QuerySet[Any]](queryset: QS, paths: list[str]) -> QS:
+    """Keep generated queries on an explicitly chosen database despite read routers."""
+    if not paths:
+        return queryset
+    alias: str | None = getattr(queryset, "_db", None)
+    if alias is None or not router.routers:
+        return queryset.prefetch_related(*paths)
+
+    # Django applies a Prefetch queryset only to the final path component.
+    # Bind each prefix once, leaving lookups supplied by the caller intact.
+    existing: tuple[str | Prefetch[str], ...] = getattr(queryset, "_prefetch_related_lookups", ())
+    supplied = [item if isinstance(item, str) else item.prefetch_to for item in existing]
+    covered = set(supplied) | _parent_paths(supplied)
+    lookups: list[str | Prefetch[str]] = []
+    targets: dict[str, type[Model]] = {"": queryset.model}
+    for path in sorted(set(paths) | _parent_paths(paths)):
+        parent, _, name = path.rpartition("__")
+        model = targets.get(parent)
+        field = get_model_field(model, name) if model is not None else None
+        if field is None or field.related_model is None:
+            # Django can resolve custom prefetch descriptors without field metadata.
+            if path in paths and path not in covered:
+                lookups.append(path)
+            continue
+        target = targets[path] = field.related_model
+        if path in covered:
+            continue
+        many = field.one_to_many or field.many_to_many
+        manager = target._default_manager if many else target._base_manager
+        lookups.append(Prefetch(path, queryset=manager.using(alias)))
+
+    return queryset.prefetch_related(*lookups)
+
+
 def apply_plan[QS: QuerySet[Any]](
     queryset: QS,
     plan: QueryPlan,
@@ -267,8 +303,7 @@ def apply_plan[QS: QuerySet[Any]](
     if plan.select_related:
         qs = qs.select_related(*plan.select_related)
 
-    if plan.prefetch_related:
-        qs = qs.prefetch_related(*plan.prefetch_related)
+    prefetches = list(plan.prefetch_related)
 
     if plan.defer:
         qs = qs.defer(*plan.defer)
@@ -288,15 +323,13 @@ def apply_plan[QS: QuerySet[Any]](
         # Named joins replace Django's unrestricted mode. Restore it after
         # reconciling projection columns and fetch only paths it won't cover.
         qs = qs.select_related()
-        remaining = [
+        prefetches.extend(
             path
             for path in plan.select_related
             if not _implicit_join(qs.model, path, qs.query.max_depth)
-        ]
-        if remaining:
-            qs = qs.prefetch_related(*remaining)
+        )
 
-    return qs
+    return _prefetch(qs, prefetches)
 
 
 def apply_optimizations[QS: QuerySet[Any]](
