@@ -9,6 +9,7 @@ import pytest
 from django.db import connection, migrations, models
 from django.db.migrations.operations.fields import AddField
 from django.db.migrations.state import ProjectState
+from django.db.migrations.writer import MigrationWriter
 from django.db.models import IntegerField
 from django.db.models.fields import NOT_PROVIDED
 from django.db.utils import ConnectionHandler
@@ -21,9 +22,20 @@ from nova.db.zero_downtime import (
 
 def postgres_operation():
     """Render a real PostgreSQL schema editor against historical Django states."""
-    db = ConnectionHandler(
-        {"default": {"ENGINE": "django.db.backends.postgresql", "NAME": "test"}}
-    )["default"]
+    if connection.vendor == "postgresql":
+        db = connection
+    else:
+        db = ConnectionHandler(
+            {"default": {"ENGINE": "django.db.backends.postgresql", "NAME": "test"}}
+        )["default"]
+
+        # Django 5.0 calls psycopg even for an empty parameter list. During
+        # SQLite runs, keep the PostgreSQL editor offline for plain DDL only.
+        def compose_sql(sql, params):
+            assert not params
+            return sql
+
+        db.ops.compose_sql = compose_sql
     editor = db.schema_editor(collect_sql=True, atomic=False)
     before = ProjectState()
     migrations.CreateModel(
@@ -115,12 +127,14 @@ class TestAddFieldConcurrently:
                 field=field,
             )
 
+    @pytest.mark.django_db
     def test_database_forwards_executes_sql_on_postgresql(self) -> None:
         operation, editor, before, after = postgres_operation()
         with editor:
             operation.database_forwards("test_app", editor, before, after)
         assert editor.collected_sql == ['ALTER TABLE "test_model" ADD COLUMN "value" integer NULL;']
 
+    @pytest.mark.django_db
     def test_database_forwards_uses_field_database_type(self) -> None:
         operation, editor, before, after = postgres_operation()
         field = after.apps.get_model("test_app", "TestModel")._meta.get_field("value")
@@ -165,6 +179,7 @@ class TestAddFieldConcurrently:
             to_state,
         )
 
+    @pytest.mark.django_db
     def test_database_forwards_logs_postgresql_success(self) -> None:
         operation, editor, before, after = postgres_operation()
         with editor, patch("nova.db.zero_downtime.logger") as logger:
@@ -350,8 +365,14 @@ def test_schema_editor_preserves_default_not_null_and_reversal() -> None:
 
 def test_postgres_db_default_satisfies_add_field_guard() -> None:
     field = models.IntegerField(db_default=7)
+    original = field.db_default
     operation = AddFieldConcurrently(model_name="record", name="score", field=field)
-    assert operation.field.db_default == 7
+    assert operation.field.db_default is original
+    # Django 5.0 stores literal database defaults as Value expressions.
+    if isinstance(original, models.Value):
+        assert operation.field.db_default.value == 7
+    else:
+        assert operation.field.db_default == 7
 
 
 def test_concurrent_index_preserves_already_quoted_names() -> None:
@@ -459,3 +480,53 @@ def test_legacy_index_checks_definition_and_schema() -> None:
                 assert cursor.fetchall() == []
             finally:
                 cursor.execute('DROP SCHEMA "Nova Schema" CASCADE')
+
+
+@pytest.mark.parametrize("positional", [False, True])
+def test_index_migration_writer_restores_run_sql_options(positional: bool) -> None:
+    app = "ddl_example"
+    state = ProjectState()
+    migrations.CreateModel(
+        name="Article",
+        fields=[("id", models.AutoField(primary_key=True)), ("title", models.TextField())],
+        options={"db_table": "nova_article"},
+    ).state_forwards(app, state)
+    index = models.Index(fields=["title"], name="ArticleIDX")
+    state_operations = [migrations.AddIndex("article", index)]
+    hints = {"model_name": "article", "region": "west"}
+    if positional:
+        operation = CreateIndexConcurrently(
+            "nova_article", "ArticleIDX", ["title"], state_operations, hints, True
+        )
+    else:
+        operation = CreateIndexConcurrently(
+            table="nova_article",
+            index_name="ArticleIDX",
+            columns=["title"],
+            state_operations=state_operations,
+            hints=hints,
+            elidable=True,
+        )
+    migration = migrations.Migration("0002_title_index", app)
+    migration.operations = [operation]
+    source = MigrationWriter(migration).as_string()
+    namespace: dict[str, Any] = {}
+    exec(compile(source, "0002_title_index.py", "exec"), namespace)
+    (restored,) = namespace["Migration"].operations
+    assert isinstance(restored, CreateIndexConcurrently)
+    assert restored.sql == operation.sql
+    assert restored.reverse_sql == operation.reverse_sql
+    assert restored.hints == hints
+    assert restored.elidable is True
+    after = state.clone()
+    restored.state_forwards(app, after)
+    assert after.models[app, "article"].options["indexes"] == [index]
+
+    _, editor, _, _ = postgres_operation()
+    with editor, patch("django.db.router.allow_migrate", return_value=False) as allow:
+        restored.database_forwards(app, editor, state, after)
+        allow.assert_called_once_with("default", app, **hints)
+        allow.reset_mock()
+        restored.database_backwards(app, editor, after, state)
+        allow.assert_called_once_with("default", app, **hints)
+    assert editor.collected_sql == []

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from django.db import migrations, models
@@ -96,7 +97,13 @@ class CreateIndexConcurrently(migrations.RunSQL):
     """
 
     def __init__(
-        self, table: str, index_name: str, columns: list[str], *args: Any, **kwargs: Any
+        self,
+        table: str,
+        index_name: str,
+        columns: list[str],
+        state_operations: Sequence[Operation] | None = None,
+        hints: Mapping[str, Any] | None = None,
+        elidable: bool = False,
     ) -> None:
         if not columns:
             raise ValueError("At least one column is required")
@@ -118,7 +125,8 @@ class CreateIndexConcurrently(migrations.RunSQL):
         )
         sql = f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {index} ON {self._table} ({cols})"
         reverse_sql = f"DROP INDEX IF EXISTS {namespace}{index}"
-        super().__init__(sql, reverse_sql, *args, **kwargs)
+        # Django's migration writer maps serialized arguments by parameter name.
+        super().__init__(sql, reverse_sql, state_operations, hints, elidable)
 
     def _run_sql(self, schema_editor: BaseDatabaseSchemaEditor, sqls: str) -> None:
         """RunSQL calls this for both directions after consulting migration routers."""

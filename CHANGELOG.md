@@ -52,6 +52,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Match legacy PostgreSQL index names to their definitions during migration and rollback. [N12]
   При миграции и откате старые имена индексов сверяются с определениями в каталоге PostgreSQL.
 
+- Retain state operations, routing hints and elidability across migration serialization. [N13]
+  Сериализация миграций сохраняет операции состояния, подсказки для роутера и флаг elidable.
+
 ## [0.7.0] - 2026-12-20
 
 ### Overview

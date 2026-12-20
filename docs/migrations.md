@@ -63,6 +63,13 @@ created outside Nova cannot be distinguished by its definition. Review it
 before rollback. Static SQL from `sqlmigrate`, `.sql` or `.reverse_sql` uses
 the quoted name and cannot perform this catalog check.
 
+`CreateIndexConcurrently` accepts the `RunSQL` options `state_operations`,
+`hints` and `elidable` in that order or by keyword. Django's migration writer
+now preserves them. Check older generated files against the intended model
+state and router decisions. An upgrade cannot restore options missing from
+a saved file. Review the loaded migration, including `atomic = False`, before
+deployment. Reconcile any drift in applied migrations with a new migration.
+
 ### Обновление существующих таблиц и индексов
 
 Проверьте ограничения старых таблиц с `TypedField(models.PositiveIntegerField())`.
@@ -88,6 +95,14 @@ PostgreSQL таблица может снова оказаться без про
 отличить идентичный индекс, созданный вручную. Проверьте его до отката.
 Статический SQL из `sqlmigrate`, `.sql` и `.reverse_sql` использует имя в
 кавычках без сверки с каталогом.
+
+В `CreateIndexConcurrently` можно передать параметры `RunSQL` по имени или
+по порядку — `state_operations`, `hints`, `elidable`. Django теперь сохраняет
+их при генерации файла миграции. Сверьте старые файлы с ожидаемым состоянием
+моделей и решениями роутеров. Обновление библиотеки не восстановит пропущенные
+параметры в файлах. До развёртывания загрузите миграцию и проверьте параметры,
+включая `atomic = False`. Если миграция уже применена, исправьте расхождения
+отдельной миграцией.
 
 ## Database routing
 
