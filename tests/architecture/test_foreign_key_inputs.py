@@ -3,10 +3,11 @@
 import pytest
 from django.db import connection, models
 from django.test.utils import isolate_apps
-from pydantic import BaseModel, ConfigDict, Field, field_serializer
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_serializer
 
 from nova import NovaConfig, NovaModel
 from nova.core.exceptions import NovaValidationError
+from nova.validation.serialization import schema_input, schema_to_model
 
 
 class HiddenReference(BaseModel):
@@ -201,3 +202,132 @@ def test_nested_pk_alias_cannot_read_a_different_attribute(nested_models):
     entry._nova_config.pydantic_schema = Article
     row = entry(owner=author(pk=42, name="7"))
     assert row.to_pydantic().owner.pk == 42
+
+
+@isolate_apps()
+def test_recursive_foreign_key_boundaries_for_models_and_input_mappings():
+    class NodeInput(BaseModel):
+        parent: "NodeInput | None"
+        title: str = Field(validation_alias="label")
+        file: str
+
+    class Node(NovaModel):
+        parent = models.ForeignKey("self", null=True, on_delete=models.SET_NULL)
+        title = models.CharField(max_length=20)
+        file = models.FileField()
+        _nova_config = NovaConfig(pydantic_schema=NodeInput)
+
+        class Meta:
+            app_label = "reference_inputs"
+
+    node = canonical = expected = None
+    for index in range(32):
+        title = str(index)
+        path = f"docs/{index}.txt"
+        node = Node(title=title, file=path, parent=node)
+        canonical = {"title": title, "file": path, "parent": canonical}
+        expected = {"label": title, "file": path, "parent": expected}
+
+    assert node.to_dict() == canonical
+    assert node.to_pydantic() == NodeInput.model_validate(expected)
+    candidate = {"title": title, "file": path, "parent": node.parent}
+    assert schema_input(NodeInput, candidate, model_cls=Node) == expected
+
+    with pytest.raises(ValueError, match="Nested serialization exceeded 32 model levels"):
+        Node(parent=node).to_dict()
+    with pytest.raises(ValueError, match="Nested serialization exceeded 32 model levels"):
+        schema_input(NodeInput, {"parent": node}, model_cls=Node)
+    with pytest.raises(ValueError, match="Nested schema input exceeded 32 levels"):
+        schema_input(NodeInput, {"parent": canonical}, model_cls=Node)
+
+
+@pytest.mark.parametrize("by_alias", [True, False])
+def test_nested_attribute_lookup_respects_disabled_and_missing_aliases(nested_models, by_alias):
+    class Person(BaseModel):
+        model_config = (
+            ConfigDict() if by_alias else ConfigDict(validate_by_alias=False, validate_by_name=True)
+        )
+
+        display: str = Field(validation_alias="name")
+        handle: str = Field(validation_alias="unavailable")
+        optional: str | None = None
+
+    class Article(BaseModel):
+        owner: Person
+
+    author, entry = nested_models
+    entry._nova_config.pydantic_schema = Article
+    person = author(name="Ada")
+    person.display = "A. Lovelace"
+    person.handle = "ada"
+    dto = entry(owner=person).to_pydantic()
+    assert dto.owner.display == ("Ada" if by_alias else "A. Lovelace")
+    assert dto.owner.handle == "ada"
+    assert "optional" not in dto.owner.model_fields_set
+
+
+def test_validation_keeps_undeclared_inputs_for_the_schema_extra_policy():
+    class Restricted(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        name: str = Field(validation_alias="by")
+
+    payload = schema_input(Restricted, {"name": "Ada", "extra": {"key": 10}})
+    assert payload == {"by": "Ada", "extra": {"key": 10}}
+    with pytest.raises(ValidationError) as failure:
+        Restricted.model_validate(payload)
+    assert failure.value.errors()[0]["type"] == "extra_forbidden"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_dangling_reference_propagates_the_missing_object_error(nested_models):
+    author, entry = nested_models
+    with connection.schema_editor() as editor:
+        editor.create_model(author)
+    try:
+        with pytest.raises(author.DoesNotExist):
+            entry(owner_id=42).to_pydantic()
+    finally:
+        with connection.schema_editor() as editor:
+            editor.delete_model(author)
+
+
+def test_invalid_descriptor_result_identifies_the_relation(nested_models, monkeypatch):
+    _, entry = nested_models
+    row = entry(owner_id=42)
+    monkeypatch.setattr(entry, "owner", property(lambda item: item.owner_id))
+    with pytest.raises(TypeError, match=r"^Entry\.owner must resolve to a Django model\."):
+        row.to_dict()
+
+
+def test_reverse_conversion_keeps_a_resolved_django_instance(reference_models):
+    class Resolved(BaseModel):
+        model_config = ConfigDict(arbitrary_types_allowed=True)
+        owner: models.Model
+
+    owner, record = reference_models
+    person = owner(pk=42)
+    row = record.from_pydantic(Resolved(owner=person))
+    assert row.owner_id == 42
+    assert row.owner is person
+
+
+@pytest.mark.parametrize("value", [{"pk": 42}, [42]])
+def test_reverse_conversion_rejects_nested_containers(reference_models, value):
+    class Nested(BaseModel):
+        owner: dict[str, int] | list[int]
+
+    _, record = reference_models
+    dto = Nested(owner=value)
+    with pytest.raises(ValueError, match="Nested writes for owner require an explicit mapping"):
+        schema_to_model(dto, model_cls=record)
+    with pytest.raises(NovaValidationError):
+        record.from_pydantic(dto)
+
+
+def test_mixed_union_keeps_the_reference_scalar_without_fetching(reference_models):
+    class Either(BaseModel):
+        owner: int | HiddenReference
+
+    _, record = reference_models
+    record._nova_config.pydantic_schema = Either
+    assert record(owner_id=42).to_pydantic() == Either(owner=42)

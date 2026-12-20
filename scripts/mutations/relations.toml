@@ -1,0 +1,7 @@
+[cosmic-ray]
+module-path = ["src/nova/query/relations.py"]
+timeout = 90.0
+excluded-modules = []
+test-command = ".venv/bin/python -B -m pytest -xq --tb=short tests/architecture/test_runtime_annotations.py tests/query"
+[cosmic-ray.distributor]
+name = "local"

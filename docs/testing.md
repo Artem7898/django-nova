@@ -445,3 +445,57 @@ cases in both orders to catch state shared between tests.
 При подмене значений по умолчанию в тестах Django восстанавливайте и само
 поле, и закэшированную фабрику. Запускайте тесты с фабрикой и со стандартным
 значением в обоих порядках, чтобы обнаружить зависимость от предыдущего теста.
+
+## Mutation testing
+
+Use a fresh, disposable export of the commit. Cosmic Ray rewrites the target files
+during execution. Use Python 3.12 on Linux. These tools are optional and stay
+outside the application dependency set.
+
+```bash
+work=$(mktemp -d)
+git archive HEAD | tar -x -C "$work"
+cd "$work"
+uv sync --python 3.12 --locked --all-extras --dev
+uv pip install --python .venv/bin/python mutmut==3.10.0
+.venv/bin/mutmut run --max-children 2
+.venv/bin/mutmut results
+```
+
+For Cosmic Ray start with a separate fresh export and the same sync command.
+Run from the root of that export. Use unique session files for a new run.
+
+```bash
+set -e
+for name in redis relations signals; do
+    config="scripts/mutations/$name.toml"
+    uvx --from cosmic-ray==8.9.0 cosmic-ray init "$config" "$name.sqlite"
+    uvx --from cosmic-ray==8.9.0 cosmic-ray baseline "$config" --session-file "$name-baseline.sqlite"
+    uvx --from cosmic-ray==8.9.0 cosmic-ray exec "$config" "$name.sqlite"
+    uvx --from cosmic-ray==8.9.0 cr-report "$name.sqlite"
+done
+```
+
+The configurations cover seven modules in mutmut and five in Cosmic Ray.
+Check the unmodified suite first. Report timeouts, syntax errors and startup
+failures separately from changes detected by failing assertions. Count a
+survivor as equivalent only after checking the changed code. The score for
+completed tests is detected changes divided by detected changes plus survivors.
+The two tools use different operators. Compare each with its own previous run
+and record the commit, module selection and number of generated changes.
+
+## Мутационное тестирование
+
+Для каждого инструмента создайте отдельную временную копию коммита через
+`git archive` и установите зависимости командой `uv sync` из примера выше.
+Cosmic Ray во время работы меняет содержимое исследуемых файлов. Запускайте
+команды из корня копии на Linux с Python 3.12. Для каждой новой проверки
+Cosmic Ray используйте новые имена файлов сессий.
+
+Сначала проверьте тесты без мутаций. Конфигурация mutmut охватывает семь
+модулей, а Cosmic Ray проверяет пять модулей в трёх группах. Учитывайте
+тайм-ауты, синтаксические ошибки и сбои запуска отдельно от срабатываний
+тестов. Для завершённых тестов делите число обнаруженных изменений на сумму
+обнаруженных и выживших. Эквивалентность каждой выжившей мутации требует
+проверки кода. Инструменты вносят разные изменения, поэтому для сравнения
+сохраняйте коммит, список модулей и число мутаций по каждому инструменту.

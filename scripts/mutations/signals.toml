@@ -1,0 +1,7 @@
+[cosmic-ray]
+module-path = ["src/nova/cache/invalidation.py", "src/nova/cache/dependencies.py", "src/nova/cache/backends/null.py"]
+timeout = 90.0
+excluded-modules = []
+test-command = ".venv/bin/python -B -m pytest -xq --tb=short tests/architecture/test_runtime_annotations.py tests/cache/test_null_contract.py tests/cache/test_proxy_invalidation.py tests/cache/test_invalidation.py tests/cache/test_invalidation_transactions.py tests/cache/test_related_invalidation.py tests/cache/test_prefetch_inheritance.py tests/cache/test_default_cache_settings.py tests/cache/test_queryset_index_bounds.py"
+[cosmic-ray.distributor]
+name = "local"

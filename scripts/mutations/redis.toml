@@ -1,0 +1,7 @@
+[cosmic-ray]
+module-path = ["src/nova/redis/client.py"]
+timeout = 90.0
+excluded-modules = []
+test-command = ".venv/bin/python -B -m pytest -xq --tb=short tests/redis/test_mutation_contracts.py tests/redis/test_client.py tests/cache/backends/test_redis_url.py tests/redis/test_health.py"
+[cosmic-ray.distributor]
+name = "local"

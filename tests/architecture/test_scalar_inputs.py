@@ -101,3 +101,13 @@ def test_json_dump_preserves_nested_output_rules_without_serializing_scalars(mon
     assert restored.price == 42
     assert restored.metadata == {"name": "SINGLE"}
     assert restored.details == [{"name": "MULTIPLE", "count": 2}]
+
+
+def test_json_conversion_keeps_the_existing_exclusion_policy():
+    class Input(BaseModel):
+        metadata: dict[str, int] = Field(exclude=True)
+        details: dict[str, int]
+
+    row = PricedRecord.from_pydantic(Input(metadata={"private": 1}, details={"public": 2}))
+    assert row.metadata == {}
+    assert row.details == {"public": 2}

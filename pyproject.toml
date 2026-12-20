@@ -280,3 +280,50 @@ dev = [
     "packaging>=26.0",
     "pymemcache>=4,<5",
 ]
+
+[tool.mutmut]
+source_paths = [
+    "src"
+]
+only_mutate = [
+    "src/nova/query/relations.py",
+    "src/nova/query/planner.py",
+    "src/nova/validation/serialization.py",
+    "src/nova/validation/database.py",
+    "src/nova/redis/client.py",
+    "src/nova/core/tracing.py",
+    "src/nova/tasks/backends/asyncio_backend.py"
+]
+pytest_add_cli_args_test_selection = [
+    "tests/query",
+    "tests/typing/test_validation_correctness.py",
+    "tests/typing/test_validation_database.py",
+    "tests/architecture/test_foreign_key_inputs.py",
+    "tests/ecosystem/test_drf_runtime.py",
+    "tests/ecosystem/test_drf_private_errors.py",
+    "tests/core/test_sensitive_errors.py",
+    "tests/core/test_tracing.py",
+    "tests/core/test_tracing_async.py",
+    "tests/core/test_tracing_models.py",
+    "tests/core/test_tracing_resilience.py",
+    "tests/core/test_tracing_cache.py",
+    "tests/core/test_tracing_tasks.py",
+    "tests/redis/test_client.py",
+    "tests/cache/backends/test_redis_url.py",
+    "tests/tasks/backends/test_asyncio_worker.py",
+    "tests/tasks/backends/test_asyncio_backend.py",
+    "tests/architecture/test_runtime_annotations.py",
+    "tests/architecture/test_scalar_inputs.py",
+    "tests/typing/test_database_mutations.py",
+    "tests/ecosystem/test_drf_nested_inputs.py",
+    "tests/core/test_tracing_config.py",
+    "tests/redis/test_mutation_contracts.py",
+    "tests/tasks/backends/test_worker_mutations.py",
+    "tests/tasks/backends/test_asyncio_scheduling.py",
+    "tests/tasks/test_decorators.py"
+]
+timeout_constant = 1.5
+timeout_multiplier = 9.0
+use_git_change_detection = false
+process_isolation = "forkserver"
+forkserver_warmup = "collect"
