@@ -117,7 +117,11 @@ def test_transport_error_is_wrapped(metadata):
     client.error = OSError("unreachable")
     with pytest.raises(GenerationUnavailableError) as raised:
         backend.get_generation("scope")
-    assert raised.value.__cause__ is client.error
+    if isinstance(backend, RedisCacheBackend):
+        assert raised.value.__cause__ is raised.value.__context__ is None
+        assert str(client.error) not in str(raised.value)
+    else:
+        assert raised.value.__cause__ is client.error
 
 
 def test_eviction_installs_a_fresh_token(metadata):

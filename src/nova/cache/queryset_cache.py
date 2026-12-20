@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 import pickle
+import time
 from collections.abc import KeysView
 from dataclasses import dataclass, field
 from hashlib import sha256
@@ -13,13 +14,15 @@ from io import BytesIO
 from threading import RLock
 from typing import Any, cast
 
-from django.core.exceptions import EmptyResultSet
+from django.core.exceptions import EmptyResultSet, ImproperlyConfigured
 from django.db import connections
 from django.db import models as django_models
 from django.db.models.query import QuerySet
 
+from ..conf import DEFAULT_CACHE_MAXSIZE, NovaSettings
 from ..core.tracing import nova_span
 from .backends.memory import MemoryCacheBackend
+from .backends.null import NullCacheBackend
 from .backends.protocol import CacheBackend
 from .dependencies import UncacheableQueryError, query_dependencies
 from .generation import (
@@ -27,6 +30,7 @@ from .generation import (
     GenerationBackend,
     GenerationUnavailableError,
     generation_scope,
+    new_generation,
     validate_generation,
 )
 from .read_contract import DetachedReadBackend
@@ -35,6 +39,7 @@ from .result_snapshot import snapshot_rows
 from .write_contract import DetachedWriteBackend
 
 logger = logging.getLogger(__name__)
+_DEFAULT_QUERY_TTL = 300
 
 
 class _KeyPickler(pickle.Pickler):
@@ -94,6 +99,16 @@ class _QuerySetCacheState:
     lock: RLock = field(default_factory=_rlock_factory)
     model_keys: dict[str, set[str]] = field(default_factory=_model_keys_factory)
     key_models: dict[str, set[str]] = field(default_factory=_key_models_factory)
+    index_limit: int = DEFAULT_CACHE_MAXSIZE
+    default_ttl: int = _DEFAULT_QUERY_TTL
+    query_namespace: str | None = None
+    local_deadlines: dict[str, float] = field(default_factory=lambda: dict[str, float]())
+    scope_keys: dict[str, tuple[str, set[str]]] = field(
+        default_factory=lambda: dict[str, tuple[str, set[str]]]()
+    )
+    key_scopes: dict[str, tuple[str, ...]] = field(
+        default_factory=lambda: dict[str, tuple[str, ...]]()
+    )
     generation: int = 0
     invalidated_keys: set[str] = field(default_factory=_invalidated_keys_factory)
     clear_failed: bool = False
@@ -103,6 +118,34 @@ class _QuerySetCacheState:
     def __post_init__(self) -> None:
         if isinstance(self.backend, MemoryCacheBackend):
             self.lock, self.memory_keys = self.backend.track_evictions(self)
+        elif isinstance(self.backend, NullCacheBackend):
+            self.lock, self.local_deadlines = self.backend.query_lifetimes()
+
+    def reserve(self, snapshot: _KeySnapshot) -> bool:
+        """Reserve space while holding the state lock, before publishing or serving a hit."""
+        if self.memory_keys is not None or snapshot.key in self.key_models:
+            return True
+        if self.index_limit <= 0:
+            return False
+        if len(self.key_models) >= self.index_limit:
+            oldest = next(iter(self.key_models))
+            if not snapshot.generations:
+                # Without shared tokens an unindexed value could survive invalidation.
+                try:
+                    self.backend.delete(oldest)
+                except Exception:
+                    logger.warning("Cannot evict cache entry; bypassing new key")
+                    return False
+            self.unregister(oldest)
+        return True
+
+    def observe(self, generations: tuple[tuple[str, str], ...]) -> None:
+        """A changed token makes every result under its old value unreachable."""
+        for scope, token in generations:
+            previous = self.scope_keys.get(scope)
+            if previous is not None and previous[0] != token:
+                for key in tuple(previous[1]):
+                    self.unregister(key)
 
     def evict(self, key: str) -> None:
         # Keep failed deletions retryable until the backend confirms removal.
@@ -110,6 +153,12 @@ class _QuerySetCacheState:
             self.unregister(key)
 
     def unregister(self, key: str) -> None:
+        self.local_deadlines.pop(key, None)
+        for scope in self.key_scopes.pop(key, ()):
+            keys = self.scope_keys[scope][1]
+            keys.discard(key)
+            if not keys:
+                del self.scope_keys[scope]
         for name in self.key_models.pop(key, set()):
             bucket = self.model_keys.get(name)
             if bucket is not None:
@@ -152,16 +201,16 @@ class QuerySetCache[T: django_models.Model]:
         self,
         backend: CacheBackend | None = None,
         *,
-        ttl: int = 300,
+        ttl: int | None = None,
         _state: _QuerySetCacheState | None = None,
     ) -> None:
-        self._ttl = ttl
         if _state is not None:
             self._state = _state
         elif backend is None:
             self._state = _get_default_state()
         else:
             self._state = _QuerySetCacheState(backend=backend)
+        self._ttl = self._state.default_ttl if ttl is None else ttl
 
     #
     # Internal helpers
@@ -248,10 +297,11 @@ class QuerySetCache[T: django_models.Model]:
                     tokens = backend.get_generations(scopes)
                     if set(tokens) != set(scopes):
                         raise GenerationUnavailableError("Incomplete shared generation snapshot")
-                    return tuple((scope, validate_generation(tokens[scope])) for scope in scopes)
-                return tuple(
-                    (scope, validate_generation(backend.get_generation(scope))) for scope in scopes
-                )
+                else:
+                    tokens = {scope: backend.get_generation(scope) for scope in scopes}
+                generations = tuple((scope, validate_generation(tokens[scope])) for scope in scopes)
+                state.observe(generations)
+                return generations
             except Exception as exc:
                 raise GenerationUnavailableError(
                     "Shared generation unavailable; bypassing cache"
@@ -263,19 +313,25 @@ class QuerySetCache[T: django_models.Model]:
         try:
             current = self._read_generations(tuple(scope for scope, _ in snapshot.generations))
         except GenerationUnavailableError:
-            logger.warning("Shared generation unavailable; bypassing cache", exc_info=True)
+            logger.warning("Shared generation unavailable; bypassing cache")
             return False
         return current == snapshot.generations
 
     def _backend_get(self, snapshot: _KeySnapshot) -> list[Any] | None:
+        deadline = self._state.local_deadlines.get(snapshot.key)
+        if deadline is not None and time.monotonic() >= deadline:
+            self._state.backend.delete(snapshot.key)
+            self._state.unregister(snapshot.key)
+            return None
         try:
             cached = self._state.backend.get(snapshot.key)
         except Exception:
             if not snapshot.generations:
                 raise
-            logger.warning("Shared cache read failed; treating as a miss", exc_info=True)
+            logger.warning("Shared cache read failed; treating as a miss")
             return None
         if cached is None:
+            self._state.evict(snapshot.key)
             return None
         try:
             if snapshot.rows is not None:
@@ -287,7 +343,7 @@ class QuerySetCache[T: django_models.Model]:
                 return cast("list[Any]", cached)
             return snapshot_rows(cached)
         except Exception:
-            logger.warning("Cache result snapshot failed; treating as a miss", exc_info=True)
+            logger.warning("Cache result snapshot failed; treating as a miss")
             return None
 
     def _backend_set(self, snapshot: _KeySnapshot, result: list[Any]) -> bool:
@@ -299,7 +355,6 @@ class QuerySetCache[T: django_models.Model]:
         except Exception:
             logger.warning(
                 "Cache write ownership unavailable; using a defensive snapshot",
-                exc_info=True,
             )
             stores_detached = False
         if stores_detached:
@@ -310,16 +365,18 @@ class QuerySetCache[T: django_models.Model]:
             except Exception:
                 logger.warning(
                     "Cache result snapshot failed; returning database result without publication",
-                    exc_info=True,
                 )
                 return False
         try:
             payload = snapshot.rows.encode(detached) if snapshot.rows is not None else detached
             backend.set(snapshot.key, payload, ttl=self._ttl)
+            # NullCacheBackend stores values but has no native expiration.
+            if isinstance(backend, NullCacheBackend):
+                self._state.local_deadlines[snapshot.key] = time.monotonic() + self._ttl
         except Exception:
             if not snapshot.generations:
                 raise
-            logger.warning("Shared cache write failed; returning database result", exc_info=True)
+            logger.warning("Shared cache write failed; returning database result")
             return False
         return True
 
@@ -367,6 +424,8 @@ class QuerySetCache[T: django_models.Model]:
             str(getattr(iterable, "__module__", "")),
             str(getattr(iterable, "__qualname__", "")),
         )
+        if self._state.query_namespace is not None:
+            result_shape += (self._state.query_namespace,)
         # Hash full parameter values, not repr() (adapters may truncate repr).
         # The versioned key is 140 ASCII bytes before a backend's own prefix.
         dependencies = query_dependencies(queryset)
@@ -385,7 +444,7 @@ class QuerySetCache[T: django_models.Model]:
         if getattr(self._state.backend, "requires_data_rows", False) is True:
             rows = remote_rows(queryset, compiler)
             # Keep the new wire format separate during a rolling deployment.
-            result_shape += ("data-v1",)
+            result_shape += ("data-v2" if rows is not None else "data-v1",)
         generations = self._read_generations(tuple(sorted(scopes)))
         digest = _query_digest((full_name, sql, params, result_shape, prefetches, generations))
         key = f"{_database_prefix(db)}{digest}"
@@ -417,8 +476,9 @@ class QuerySetCache[T: django_models.Model]:
             return db.in_atomic_block or not db.get_autocommit()
         return False
 
-    def _register_key(self, key: str, names: frozenset[str]) -> None:
+    def _register_key(self, snapshot: _KeySnapshot) -> None:
         state = self._state
+        key, names = snapshot.key, snapshot.names
 
         with state.lock:
             if state.memory_keys is not None and key not in state.memory_keys:
@@ -427,6 +487,10 @@ class QuerySetCache[T: django_models.Model]:
                 state.model_keys.setdefault(name, set()).add(key)
 
             state.key_models.setdefault(key, set()).update(names)
+            if snapshot.generations:
+                state.key_scopes[key] = tuple(scope for scope, _ in snapshot.generations)
+                for scope, token in snapshot.generations:
+                    state.scope_keys.setdefault(scope, (token, set()))[1].add(key)
 
     #
     # Public API
@@ -445,17 +509,21 @@ class QuerySetCache[T: django_models.Model]:
         except UncacheableQueryError:
             return None
         except GenerationUnavailableError:
-            logger.warning("Shared generation unavailable; bypassing cache", exc_info=True)
+            logger.warning("Shared generation unavailable; bypassing cache")
             return None
-        key, short_name, names = snapshot.key, snapshot.short_name, snapshot.names
+        key, short_name = snapshot.key, snapshot.short_name
 
         with nova_span("nova.cache.lookup", model=short_name) as span:
             with state.lock:
                 cached: Any = None
                 if not state.clear_failed and key not in state.invalidated_keys:
                     cached = self._backend_get(snapshot)
-                    if cached is not None and self._generations_match(snapshot):
-                        self._register_key(key, names)
+                    if (
+                        cached is not None
+                        and self._generations_match(snapshot)
+                        and state.reserve(snapshot)
+                    ):
+                        self._register_key(snapshot)
                     else:
                         cached = None
 
@@ -484,17 +552,21 @@ class QuerySetCache[T: django_models.Model]:
         except UncacheableQueryError:
             return list(queryset)
         except GenerationUnavailableError:
-            logger.warning("Shared generation unavailable; bypassing cache", exc_info=True)
+            logger.warning("Shared generation unavailable; bypassing cache")
             return list(queryset)
-        key, short_name, names = snapshot.key, snapshot.short_name, snapshot.names
+        key, short_name = snapshot.key, snapshot.short_name
 
         with nova_span("nova.cache.lookup", model=short_name) as span:
             with state.lock:
                 cached: Any = None
                 if not state.clear_failed and key not in state.invalidated_keys:
                     cached = self._backend_get(snapshot)
-                    if cached is not None and self._generations_match(snapshot):
-                        self._register_key(key, names)
+                    if (
+                        cached is not None
+                        and self._generations_match(snapshot)
+                        and state.reserve(snapshot)
+                    ):
+                        self._register_key(snapshot)
                     else:
                         cached = None
                 generation = state.generation
@@ -519,10 +591,12 @@ class QuerySetCache[T: django_models.Model]:
                     generation == state.generation
                     and not state.clear_failed
                     and not self._transactional_query(queryset)
+                    and self._ttl > 0
                     and self._generations_match(snapshot)
+                    and state.reserve(snapshot)
                     and self._backend_set(snapshot, result)
                 ):
-                    self._register_key(key, names)
+                    self._register_key(snapshot)
                     state.invalidated_keys.discard(key)
 
             if span:
@@ -564,7 +638,6 @@ class QuerySetCache[T: django_models.Model]:
                         logger.error(
                             "Shared cache generation rotation failed; remote readers may "
                             "retain stale data until retry or expiry",
-                            exc_info=True,
                         )
                     else:
                         state.pending_generations.discard(scope)
@@ -597,11 +670,7 @@ class QuerySetCache[T: django_models.Model]:
                         if state.backend.delete(key):
                             deleted += 1
                     except Exception:
-                        logger.warning(
-                            "Failed to delete cache key %s during model invalidation",
-                            key,
-                            exc_info=True,
-                        )
+                        logger.warning("Failed to delete cache key during model invalidation")
                     else:
                         # False also confirms that the key is already absent.
                         state.unregister(key)
@@ -638,12 +707,14 @@ class QuerySetCache[T: django_models.Model]:
                 state.clear_failed = True
                 logger.warning(
                     "Failed to clear cache backend",
-                    exc_info=True,
                 )
                 return
 
             state.model_keys.clear()
             state.key_models.clear()
+            state.scope_keys.clear()
+            state.key_scopes.clear()
+            state.local_deadlines.clear()
             state.invalidated_keys.clear()
             state.pending_generations.clear()
             state.clear_failed = False
@@ -675,19 +746,49 @@ _default_state: _QuerySetCacheState | None = None
 _default_cache: QuerySetCache[Any] | None = None
 
 
-def _get_default_state() -> _QuerySetCacheState:
-    """
-    Return shared default cache state.
+_default_lock = RLock()
 
-    Lazily creates a memory-backed cache so importing this module
-    never requires external services.
-    """
+
+def _configured_backend(config: NovaSettings) -> CacheBackend:
+    if config.cache_backend == "memory":
+        return MemoryCacheBackend(maxsize=config.cache_maxsize, ttl=config.cache_ttl)
+    if config.cache_backend == "null":
+        return NullCacheBackend()
+    if config.cache_backend == "redis":
+        from .backends.redis import RedisCacheBackend
+
+        return RedisCacheBackend()
+    if config.cache_backend == "memcached":
+        from .backends.memcached import MemcachedCacheBackend
+
+        return MemcachedCacheBackend()
+    if config.cache_backend == "django":
+        from .backends.django_cache import DjangoCacheBackend
+
+        return DjangoCacheBackend()
+    raise ImproperlyConfigured("Unknown NOVA_CACHE_BACKEND")
+
+
+def _get_default_state() -> _QuerySetCacheState:
+    """Apply settings lazily, retaining the historical QuerySet TTL if unset."""
     global _default_state
 
-    if _default_state is None:
-        _default_state = _QuerySetCacheState(backend=MemoryCacheBackend())
+    with _default_lock:
+        if _default_state is None:
+            config = NovaSettings(cache_ttl=_DEFAULT_QUERY_TTL)
+            if type(config.cache_maxsize) is not int or config.cache_maxsize < 0:
+                raise ImproperlyConfigured("NOVA_CACHE_MAXSIZE must be a nonnegative integer")
+            if type(config.cache_ttl) is not int:
+                raise ImproperlyConfigured("NOVA_CACHE_TTL must be an integer number of seconds")
+            _default_state = _QuerySetCacheState(
+                backend=_configured_backend(config),
+                default_ttl=config.cache_ttl,
+                index_limit=config.cache_maxsize,
+                # The Django alias can outlive this process-local invalidation index.
+                query_namespace=new_generation() if config.cache_backend == "django" else None,
+            )
 
-    return _default_state
+        return _default_state
 
 
 def get_default_cache() -> QuerySetCache[Any]:
@@ -696,10 +797,11 @@ def get_default_cache() -> QuerySetCache[Any]:
     """
     global _default_cache
 
-    if _default_cache is None:
-        _default_cache = QuerySetCache(_state=_get_default_state())
+    with _default_lock:
+        if _default_cache is None:
+            _default_cache = QuerySetCache(_state=_get_default_state())
 
-    return _default_cache
+        return _default_cache
 
 
 def reset_default_cache() -> None:
@@ -709,5 +811,6 @@ def reset_default_cache() -> None:
     global _default_cache
     global _default_state
 
-    _default_cache = None
-    _default_state = None
+    with _default_lock:
+        _default_cache = None
+        _default_state = None

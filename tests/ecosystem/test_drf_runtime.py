@@ -16,7 +16,7 @@ from django.core.files.storage import InMemoryStorage
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import models
 from django.test import override_settings
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from rest_framework.exceptions import ValidationError as DRFValidationError
 from rest_framework.settings import api_settings
 from rest_framework.test import APIRequestFactory
@@ -341,7 +341,10 @@ def test_cross_field_error_does_not_mutate_instance_or_database(
     data = {"lower": 20} if partial else {**payload, "lower": 20}
     serializer = serializer_cls(invoice, data=data, partial=partial)
     assert not serializer.is_valid()
-    assert "lower must not exceed upper" in str(serializer.errors["non_field_errors"])
+    with pytest.raises(ValidationError, match="lower must not exceed upper"):
+        InvoiceSchema.model_validate({**invoice.to_dict(), **data})
+    assert serializer.errors == {"non_field_errors": ["Invalid value (value_error)."]}
+    assert serializer.errors["non_field_errors"][0].code == "value_error"
     assert invoice.lower == 1
     assert_unchanged(invoice, before)
 
@@ -638,3 +641,102 @@ def test_viewset_returns_400_for_invalid_patch_without_persistence(serializer_cl
     assert response.status_code == 400
     assert "non_field_errors" in response.data
     assert_unchanged(invoice, before)
+
+
+@pytest.mark.parametrize("create", [False, True])
+def test_nested_alias_validates_stored_and_supplied_drf_references(monkeypatch, create):
+    class AliasOwner(BaseModel):
+        name: str = Field(validation_alias="by")
+
+    class AliasRecord(BaseModel):
+        title: str
+        owner: AliasOwner | None
+
+    person = DrfOwner.objects.create(name="Ada")
+    existing = None if create else DrfNestedRecord.objects.create(title="First", owner=person)
+    monkeypatch.setattr(DrfNestedRecord._nova_config, "pydantic_schema", AliasRecord)
+    serializer = to_drf_serializer(DrfNestedRecord)
+    if create:
+        request = serializer(data={"title": "Article", "owner": person.pk})
+    else:
+        request = serializer(existing, data={"title": "Article"}, partial=True)
+    assert request.is_valid(), request.errors
+    if create:
+        assert request.validated_data["owner"] == person
+    else:
+        assert request.validated_data == {"title": "Article"}
+    row = request.save()
+    row.refresh_from_db()
+    assert (row.title, row.owner_id) == ("Article", person.pk)
+    assert row.to_pydantic().owner.name == "Ada"
+
+
+class AmountInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    amount: int = Field(validation_alias="value", ge=0)
+
+
+class AmountInvoice(InvoiceSchema):
+    metadata: AmountInput
+
+
+@pytest.mark.parametrize("metadata", [{"value": -1, "amount": 20}, {"amount": 20}])
+def test_json_aliases_cannot_hide_invalid_keys_during_save(monkeypatch, payload, metadata):
+    monkeypatch.setattr(DrfInvoice._nova_config, "pydantic_schema", AmountInvoice)
+    data = {**payload, "metadata": metadata}
+    with pytest.raises(ValidationError):
+        AmountInvoice.model_validate(data)
+    with pytest.raises(NovaValidationError):
+        DrfInvoice.objects.create(**data)
+    assert not DrfInvoice.objects.exists()
+
+
+def test_json_aliases_do_not_overwrite_drf_input(monkeypatch, payload):
+    monkeypatch.setattr(DrfInvoice._nova_config, "pydantic_schema", AmountInvoice)
+    serializer = to_drf_serializer(DrfInvoice)
+    request = serializer(data={**payload, "metadata": {"value": -1, "amount": 20}})
+    assert not request.is_valid()
+    assert "metadata" in request.errors
+
+    valid = serializer(data={**payload, "metadata": {"value": 20}})
+    assert valid.is_valid(), valid.errors
+    row = valid.save()
+    row.refresh_from_db()
+    assert row.metadata == {"value": 20}
+    assert row.to_pydantic().metadata.amount == 20
+
+
+def test_json_depth_is_independent_of_model_relation_depth(monkeypatch, payload):
+    class Node(BaseModel):
+        child: Node | None = None
+
+    class NestedInvoice(InvoiceSchema):
+        metadata: Node
+
+    monkeypatch.setattr(DrfInvoice._nova_config, "pydantic_schema", NestedInvoice)
+    metadata = {}
+    for _ in range(40):
+        metadata = {"child": metadata}
+
+    request = to_drf_serializer(DrfInvoice)(data={**payload, "metadata": metadata})
+    assert request.is_valid(), request.errors
+    row = request.save()
+    row.refresh_from_db()
+    assert row.metadata == metadata
+    assert row.to_pydantic().metadata == Node.model_validate(metadata)
+
+
+def test_nested_alias_keeps_resolved_foreign_key_attributes(monkeypatch):
+    class AllowedOwner(BaseModel):
+        pk: Literal[7] | None = None
+        name: str = Field(validation_alias="by")
+
+    class RestrictedRecord(BaseModel):
+        title: str
+        owner: AllowedOwner
+
+    monkeypatch.setattr(DrfNestedRecord._nova_config, "pydantic_schema", RestrictedRecord)
+    owner = DrfOwner.objects.create(pk=42, name="Reserved")
+    request = to_drf_serializer(DrfNestedRecord)(data={"title": "Article", "owner": owner.pk})
+    assert not request.is_valid()
+    assert request.errors["owner"][0].code == "literal_error"

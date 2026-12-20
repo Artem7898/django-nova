@@ -89,6 +89,18 @@ def _calculate_deferred_fields(
     )
 
 
+def _projection_path(model: type[Model], column: str) -> str:
+    """Match each traversed FK to its join name, keeping the requested leaf."""
+    parts = column.split("__")
+    for index, part in enumerate(parts[:-1]):
+        relation = get_model_field(model, part)
+        if relation is None or not relation.is_relation or relation.related_model is None:
+            break  # Leave invalid projections for Django to diagnose.
+        parts[index] = relation.name
+        model = relation.related_model
+    return "__".join(parts)
+
+
 def _keep_join_columns(
     model: type[Model],
     joins: dict[str, Any],
@@ -129,31 +141,43 @@ def _validate_relations_exist(
             )
 
 
+def _parent_paths(paths: list[str]) -> set[str]:
+    """Return the intermediate joins shared by one or more paths."""
+    parents: set[str] = set()
+    for path in paths:
+        parent = path.rpartition("__")[0]
+        while parent and parent not in parents:
+            parents.add(parent)
+            parent = parent.rpartition("__")[0]
+    return parents
+
+
 def _remove_redundant_paths(paths: list[str]) -> list[str]:
-    """
-    Remove redundant relation paths.
+    """A deeper path already establishes each of its parent joins."""
+    return sorted(set(paths) - _parent_paths(paths))
 
-    For example:
 
-        author
-        author__profile
+def _split_wide_joins(paths: list[str]) -> tuple[list[str], list[str]]:
+    # SQLite allows 64 tables including the root. Count distinct prefixes,
+    # since selecting a single deep path may require several joins.
+    budget = 63
+    joins = set(paths) | _parent_paths(paths)
+    if len(joins) <= budget:
+        return paths, []
 
-    keeps only ``author__profile``.
-
-    The deeper path already establishes the parent relation.
-    """
-    unique_paths = sorted(set(paths))
-
-    return [
-        path
-        for path in unique_paths
-        if not any(path != other and other.startswith(f"{path}__") for other in unique_paths)
-    ]
+    # Join shallow levels first. Django reuses already loaded prefixes when
+    # prefetching the remaining paths, including siblings of the same type.
+    ordered = sorted(joins, key=lambda path: (path.count("__"), path))
+    selected = set(ordered[:budget])
+    overflow = [path for path in paths if path not in selected]
+    return _remove_redundant_paths(list(selected)), overflow
 
 
 def analyze_schema_for_relations(
     schema: type[BaseModel],
     exclude: tuple[str, ...] = (),
+    *,
+    model: type[Model] | None = None,
 ) -> dict[str, list[str]]:
     """Analyze a Pydantic schema and determine required ORM relations."""
     visited: set[type[BaseModel]] = set()
@@ -161,6 +185,7 @@ def analyze_schema_for_relations(
     hints = find_deep_relations(
         schema=schema,
         visited=visited,
+        model=model,
     )
 
     raw_select = hints.get("select", [])
@@ -195,6 +220,7 @@ def build_query_plan(model_class: type[NovaModel]) -> QueryPlan:
     hints = analyze_schema_for_relations(
         schema=schema,
         exclude=config.exclude_from_pydantic,
+        model=model_class,
     )
 
     _validate_relations_exist(model_class, hints)
@@ -204,11 +230,30 @@ def build_query_plan(model_class: type[NovaModel]) -> QueryPlan:
         schema=schema,
     )
 
+    selected, overflow = _split_wide_joins(hints["select"])
     return QueryPlan(
-        select_related=sorted(hints["select"]),
-        prefetch_related=sorted(hints["prefetch"]),
+        select_related=selected,
+        prefetch_related=sorted([*hints["prefetch"], *overflow]),
         defer=deferred,
     )
+
+
+def _implicit_join(model: type[Model], path: str, max_depth: int) -> bool:
+    """Unrestricted select_related follows non-null forward links up to max_depth."""
+    parts = path.split("__")
+    if len(parts) > max_depth:
+        return False
+    for part in parts:
+        field = get_model_field(model, part)
+        if (
+            field is None
+            or not field.concrete
+            or field.null
+            or getattr(field.remote_field, "parent_link", False)
+        ):
+            return False
+        model = field.related_model
+    return True
 
 
 def apply_plan[QS: QuerySet[Any]](
@@ -217,6 +262,7 @@ def apply_plan[QS: QuerySet[Any]](
 ) -> QS:
     """Apply a QueryPlan while preserving the original QuerySet type."""
     qs = queryset
+    unrestricted = qs.query.select_related is True
 
     if plan.select_related:
         qs = qs.select_related(*plan.select_related)
@@ -233,10 +279,22 @@ def apply_plan[QS: QuerySet[Any]](
     joins = qs.query.select_related
     fields, deferred = qs.query.deferred_loading
     if fields and isinstance(joins, dict):
-        columns = set(fields)
+        columns = {_projection_path(qs.model, column) for column in fields}
         _keep_join_columns(qs.model, joins, columns, deferred)
         if columns != fields:
             qs = qs.defer(None).defer(*columns) if deferred else qs.only(*columns)
+
+    if unrestricted and plan.select_related:
+        # Named joins replace Django's unrestricted mode. Restore it after
+        # reconciling projection columns and fetch only paths it won't cover.
+        qs = qs.select_related()
+        remaining = [
+            path
+            for path in plan.select_related
+            if not _implicit_join(qs.model, path, qs.query.max_depth)
+        ]
+        if remaining:
+            qs = qs.prefetch_related(*remaining)
 
     return qs
 

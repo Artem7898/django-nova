@@ -24,6 +24,11 @@ class NullCacheBackend(CacheBackend):
     def __init__(self) -> None:
         self._data: dict[str, Any] = {}
         self._lock = RLock()
+        self._query_deadlines: dict[str, float] = {}
+
+    def query_lifetimes(self) -> tuple[RLock, dict[str, float]]:
+        """Keep QuerySet deadlines and data under one lock across cache wrappers."""
+        return self._lock, self._query_deadlines
 
     def get(self, key: str, default: Any | None = None) -> Any | None:
         with self._lock:
@@ -33,15 +38,18 @@ class NullCacheBackend(CacheBackend):
         _ = ttl
 
         with self._lock:
+            self._query_deadlines.pop(key, None)
             self._data[key] = value
 
     def delete(self, key: str) -> bool:
         with self._lock:
+            self._query_deadlines.pop(key, None)
             old = self._data.pop(key, _MISSING)
             return old is not _MISSING
 
     def clear(self) -> None:
         with self._lock:
+            self._query_deadlines.clear()
             self._data.clear()
 
     def get_many(self, keys: list[str]) -> Mapping[str, Any]:
@@ -52,6 +60,8 @@ class NullCacheBackend(CacheBackend):
         _ = ttl
 
         with self._lock:
+            for key in values:
+                self._query_deadlines.pop(key, None)
             self._data.update(values)
 
     def delete_many(self, keys: list[str]) -> int:
@@ -59,6 +69,7 @@ class NullCacheBackend(CacheBackend):
 
         with self._lock:
             for key in keys:
+                self._query_deadlines.pop(key, None)
                 old = self._data.pop(key, _MISSING)
                 if old is not _MISSING:
                     count += 1

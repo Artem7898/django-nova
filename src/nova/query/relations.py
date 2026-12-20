@@ -7,9 +7,23 @@ from __future__ import annotations
 
 import collections.abc
 import types
-from typing import Any, Union, get_args, get_origin
+from typing import TYPE_CHECKING, Any, Union, get_args, get_origin
 
 from pydantic import BaseModel
+
+from nova.typing.django import get_model_field
+
+if TYPE_CHECKING:
+    from django.db.models import Model
+
+
+def _unwrap_optional(annotation: Any) -> Any:
+    """Expose the container in Optional[list[T]] without choosing a union branch."""
+    if get_origin(annotation) in (Union, types.UnionType):
+        members = [member for member in get_args(annotation) if member is not type(None)]
+        if len(members) == 1:
+            return members[0]
+    return annotation
 
 
 def _unwrap_core_type(annotation: Any) -> type[Any] | None:
@@ -38,6 +52,8 @@ def find_deep_relations(
     path_prefix: str = "",
     visited: set[type[BaseModel]] | None = None,
     exclude: set[str] | None = None,
+    *,
+    model: type[Model] | None = None,
 ) -> dict[str, list[str]]:
     """Recursively analyzes the Pydantic schema to find nested relationships."""
     # Only ancestors can close a cycle. A sibling may reuse this entire subtree.
@@ -59,7 +75,13 @@ def find_deep_relations(
         if field_name in current_exclude or full_field_path in current_exclude:
             continue
 
-        annotation = field_info.annotation
+        # A DTO or list of DTOs can describe data stored in one JSON column.
+        # Stop at scalar fields before inferring joins or walking their contents.
+        relation = get_model_field(model, field_name) if model is not None else None
+        if relation is not None and not relation.is_relation:
+            continue
+
+        annotation = _unwrap_optional(field_info.annotation)
         origin = get_origin(annotation)
         args = get_args(annotation)
 
@@ -84,6 +106,7 @@ def find_deep_relations(
                 path_prefix=full_field_path,
                 visited=current_visited,
                 exclude=current_exclude,
+                model=relation.related_model if relation is not None else None,
             )
 
             selects.extend(nested_hints["select"])

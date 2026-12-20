@@ -4,7 +4,14 @@ Install the `drf` extra and initialize Django before importing application
 models. `to_drf_serializer()` returns a DRF `ModelSerializer` subclass for a
 `NovaModel` with an explicit Pydantic schema in `_nova_config`.
 
+Create the `invoices` app and register it in `INSTALLED_APPS`. Keep the
+model and its schema together in `invoices/models.py`.
+
+Сначала создайте приложение `invoices` и добавьте его в `INSTALLED_APPS`.
+Поместите модель и схему в файл `invoices/models.py`.
+
 ```python
+# invoices/models.py
 from decimal import Decimal
 from typing import Literal
 
@@ -12,7 +19,6 @@ from django.db import models
 from pydantic import BaseModel, Field
 
 from nova import NovaConfig, NovaModel
-from nova.ecosystem import to_drf_serializer
 
 
 class InvoiceSchema(BaseModel):
@@ -27,15 +33,35 @@ class Invoice(NovaModel):
     currency = models.CharField(max_length=3, default="USD")
 
     _nova_config = NovaConfig(pydantic_schema=InvoiceSchema)
+```
 
+Build the serializer in a separate module after Django loads its models.
+Do not import it from `models.py`.
+
+Создавайте сериализатор в отдельном модуле после загрузки моделей Django.
+Импорт сериализатора в `models.py` может вызвать `AppRegistryNotReady`.
+
+```python
+# invoices/serializers.py
+from nova.ecosystem import to_drf_serializer
+
+from .models import Invoice
 
 InvoiceSerializer = to_drf_serializer(Invoice)
 ```
 
-Define the model in an installed Django application and apply its migration.
-Then use the serializer directly or assign it as a viewset's `serializer_class`:
+Apply the migrations and run the example in the Django shell.
+Выполните миграции и запустите пример в оболочке Django.
+
+```bash
+uv run python manage.py makemigrations invoices
+uv run python manage.py migrate
+uv run python manage.py shell
+```
 
 ```python
+from invoices.serializers import InvoiceSerializer
+
 serializer = InvoiceSerializer(data={"title": "Invoice", "amount": "12.50"})
 serializer.is_valid(raise_exception=True)
 invoice = serializer.save()
@@ -62,6 +88,26 @@ Pydantic errors are translated into DRF `ValidationError` details. Model-level
 errors use `REST_FRAMEWORK["NON_FIELD_ERRORS_KEY"]`, or `non_field_errors` by
 default. Nested Pydantic error locations are grouped under their top-level field.
 `is_valid(raise_exception=True)` supports normal DRF 400 responses.
+
+For Pydantic rejections the adapter now returns fixed messages such as
+`{"amount": ["Invalid value (greater_than)."]}`. Read the standard code from
+`serializer.errors["amount"][0].code` in Python. Custom codes become
+`value_error`. Undeclared locations use the non-field key. Raw messages, input
+and exception chains can expose stored data during PATCH, even for write-only
+fields. Remove any dependency on validator text in your API clients.
+Django and DRF validation errors raised inside the schema also become
+non-field errors with code `value_error`. DRF's own transport checks
+still use DRF messages.
+
+При отказе Pydantic адаптер возвращает безопасное сообщение со стандартным
+кодом, например `{"amount": ["Invalid value (greater_than)."]}`. В Python
+код доступен через `serializer.errors["amount"][0].code`. Нестандартные коды
+заменяются на `value_error`, неизвестные поля попадают в общие ошибки.
+При PATCH исходный текст валидатора может содержать данные из БД, даже
+если поле доступно только для записи. Обновите клиентов, которые разбирали
+этот текст. Если валидатор схемы поднимает ошибку валидации Django или DRF,
+ответ содержит общую ошибку `value_error`. Для собственных проверок
+DRF сохраняет прежние сообщения.
 
 An ORM `NovaValidationError` raised later by `save()` is not automatically
 translated into a DRF exception. Applications must choose how to expose these

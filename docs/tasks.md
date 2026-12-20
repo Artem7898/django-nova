@@ -55,8 +55,16 @@ attributes cannot trigger a retry, kill a worker or hide an accepted task ID.
 Handlers should still be idempotent when using retries, because a handler can
 raise after performing an external side effect.
 
-Each worker starts with an empty Python context. Each attempt runs in its own
-task. Pass any needed [request metadata](context.md) explicitly in the payload.
+Each worker starts with an empty Python context. Each attempt calls the handler
+and awaits its coroutine in a separate task. A synchronous wrapper can set a
+`ContextVar` for that coroutine. Retries and other jobs do not inherit the
+binding. Pass any needed [request metadata](context.md) explicitly in the payload.
+
+Каждый воркер начинает работу с пустым контекстом Python. Для каждой попытки
+отдельная задача вызывает обработчик и ожидает его корутину. Корутине доступны
+значения `ContextVar`, заданные синхронной обёрткой. Повторные попытки и другие
+задания их не наследуют. Передавайте нужные [данные запроса](context.md)
+явно в аргументах.
 
 The event in this example is process-local synchronization. It is not a durable
 completion protocol. The default backend does not provide persistence across
@@ -84,6 +92,11 @@ that limit independently. To restore the previous behavior for your own engine,
 use `NovaTaskEngine(max_pending=None, max_results=None, result_ttl=None)`.
 Unlimited queues and results can exhaust memory.
 
+An idle worker releases its references to the previous job's arguments and
+result before waiting for more work. Its completion callback starts with an
+empty context. A result can still keep its inputs alive until eviction if the
+handler returns them. Application references can outlive the result TTL.
+
 ## Лимиты очереди и результатов
 
 Раньше все три ограничения были отключены. Теперь для каждого экземпляра
@@ -103,6 +116,12 @@ Unlimited queues and results can exhaust memory.
 используйте `NovaTaskEngine(max_pending=None, max_results=None, result_ttl=None)`.
 Без ограничений очередь и результаты могут исчерпать память.
 
+Перед ожиданием следующего задания воркер освобождает свои ссылки на аргументы
+и результат предыдущего. Функция завершения воркера получает пустой контекст.
+Если обработчик вернул входные данные, они могут храниться вместе с результатом
+до его удаления. Приложение может сохранять собственные ссылки и после истечения
+срока хранения.
+
 ## Handling task failures
 
 For the built-in asyncio backend, use `status` and `attempts` to track retries.
@@ -113,6 +132,10 @@ cancellation it is `None`, including after a retry. Remove any code that parses
 exception messages. Use the task ID to correlate diagnostics. The handler's
 return value remains application data and can be sensitive.
 
+If a logging handler raises an ordinary exception while reporting a retry or
+final failure, the worker continues processing the queue. The log entry can be
+lost. The retry policy and task status stay unchanged.
+
 ## Обработка ошибок задач
 
 В стандартном бэкенде asyncio отслеживайте повторы по `status` и `attempts`.
@@ -122,6 +145,10 @@ return value remains application data and can be sensitive.
 выполнения или отмены в нём будет `None`, в том числе после повтора. Удалите
 разбор текста исключений и связывайте диагностические записи по ID задачи.
 Результат, который возвращает сам обработчик, может содержать закрытые данные.
+
+Если при записи о повторе или окончательном отказе обработчик журнала
+выбрасывает обычное исключение, воркер продолжает обрабатывать очередь.
+Запись может потеряться. Правила повтора и статус задачи сохраняются.
 
 ## API
 

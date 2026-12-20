@@ -35,3 +35,12 @@ class Publication(models.Model):
 
 class Edition(Publication):
     number = models.IntegerField()
+
+
+class Shelf(models.Model):
+    edition = models.ForeignKey(Edition, on_delete=models.CASCADE)
+    _nova_config = SimpleNamespace(cache_enabled=True)
+
+
+class SignedEdition(Edition):
+    shelf = models.ForeignKey(Shelf, on_delete=models.CASCADE, related_name="signed_editions")

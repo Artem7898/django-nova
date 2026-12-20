@@ -45,8 +45,9 @@ def connect_invalidation(
     if not nova_config or not getattr(nova_config, "cache_enabled", False):
         return
 
-    target_cache = cache or get_default_cache()
-    if (model_cls, id(target_cache)) in _CONNECTED_SIGNALS:
+    # Bind an explicit cache permanently. The process default can be reset.
+    target_id = id(cache)
+    if (model_cls, target_id) in _CONNECTED_SIGNALS:
         return
 
     related_models, through_models = related_model_graph(model_cls)
@@ -66,12 +67,12 @@ def connect_invalidation(
 
         def invalidate_after_commit() -> None:
             try:
-                count: int = int(target_cache.invalidate_model(full_name, db))
+                target = get_default_cache() if cache is None else cache
+                count: int = int(target.invalidate_model(full_name, db))
             except Exception:
                 logger.warning(
                     "Cache invalidation failed for %s",
                     full_name,
-                    exc_info=True,
                 )
                 return
 
@@ -94,7 +95,7 @@ def connect_invalidation(
                 _schedule(parent, db)
 
     for dependency in related_models:
-        connection_key = (dependency, id(target_cache))
+        connection_key = (dependency, target_id)
         if connection_key not in _CONNECTED_SIGNALS:
             _connect_signal(post_save, _invalidate, dependency)
             _connect_signal(post_delete, _invalidate, dependency)
@@ -107,7 +108,7 @@ def connect_invalidation(
             _invalidate(sender, **kwargs)
 
     for through in through_models:
-        connection_key = (through, id(target_cache))
+        connection_key = (through, target_id)
         if connection_key not in _CONNECTED_M2M_SIGNALS:
             _connect_signal(m2m_changed, _invalidate_m2m, through)
             _CONNECTED_M2M_SIGNALS.add(connection_key)

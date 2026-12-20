@@ -172,7 +172,8 @@ def test_backend_failure_is_logged_without_reversing_commit(invalidation_case, o
     failures = [r for r in caplog.records if r.name == "nova.cache.invalidation"]
     assert len(failures) == 1
     assert "Cache invalidation failed" in failures[0].getMessage()
-    assert failures[0].exc_info is not None
+    assert failures[0].exc_info is None
+    assert "cache unavailable" not in caplog.text
 
 
 @pytest.mark.parametrize("rollback", [False, True], ids=["commit", "rollback"])

@@ -7,6 +7,110 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Fixed
+
+- Reject a partial save when cleaning the proposed row changes a nested JSON value in
+  place. [N01]
+  Частичное сохранение отклоняется, если при проверке будущей строки метод `clean()` меняет
+  вложенные данные JSON на месте.
+
+- Bypass remote ORM snapshots for queries that load models with custom `from_db()` methods,
+  including related models. [N02]
+  Удалённый кэш пропускает запросы, которые загружают модели с собственным `from_db()`,
+  включая связанные модели.
+
+- Invalidate prefetched rows on changes to inherited fields in parent tables. [N03]
+  Изменение полей родительской таблицы сбрасывает кэш связанных записей, загруженных через
+  `prefetch_related()`.
+
+- Run built-in uniqueness and model constraint checks on the database selected for the
+  write. [N04]
+  Встроенные проверки уникальности и ограничений модели используют базу данных, выбранную
+  для записи.
+
+- Return safe Pydantic error codes in DRF responses, including partial updates. [N05]
+  Ответы DRF содержат безопасные коды ошибок Pydantic, в том числе при частичном обновлении.
+
+- Preserve supplied foreign keys across output aliases, exclusions and serializers. [N06]
+  Преобразование DTO сохраняет переданные внешние ключи независимо от правил вывода.
+
+- Keep the outcome of a save independent of telemetry failures. [N07]
+  Сбой записи атрибутов трассировки не меняет результат сохранения.
+
+- Split wide automatic joins into smaller queries. [N08]
+  Слишком широкие автоматические соединения разбиваются на несколько запросов.
+
+- Isolate synchronous wrappers and their coroutines on every attempt. [N09]
+  Синхронная обёртка и её корутина выполняются в отдельном контексте каждой попытки.
+
+- Omit raw primary keys and untrusted exception names from diagnostics. [N10]
+  Из диагностики исключены значения первичных ключей и произвольные имена исключений.
+
+- Hide Redis client messages from public cache errors and warning logs. [N11]
+  Сообщения клиента Redis больше не попадают в публичные ошибки кэша и журналы предупреждений.
+
+- Match legacy PostgreSQL index names to their definitions during migration and rollback. [N12]
+  При миграции и откате старые имена индексов сверяются с определениями в каталоге PostgreSQL.
+
+- Retain state operations, routing hints and elidability across migration serialization. [N13]
+  Сериализация миграций сохраняет операции состояния, подсказки для роутера и флаг elidable.
+
+- Support foreign key storage names in projected ORM paths. [N14]
+  Пути выборки учитывают имена атрибутов внешних ключей.
+
+- Report missing required relationships through the validation API. [N15]
+  Отсутствие обязательной связи обрабатывается как ошибка валидации.
+
+- Limit cache tracking metadata and discard expired or superseded keys. [N16]
+  Ограничен размер служебного индекса кэша, устаревшие ключи исключаются из учёта.
+
+- Use configured Django cache backend, TTL and capacity when creating the default query cache.
+  [N17]
+  Кэш запросов по умолчанию учитывает настройки хранилища, срока действия и размера.
+
+- Continue processing the queue if a logging handler raises an exception. [N18]
+  Ошибка обработчика журнала больше не останавливает очередь задач.
+
+- Keep nested JSON data out of relationship loading plans. [N19]
+  Планировщик отличает вложенные данные JSON от связей моделей.
+
+- Apply input aliases to nested model data and partial updates. [N20]
+  Вложенные схемы и частичные обновления учитывают входные псевдонимы.
+
+- Apply the supplied Redis URL when constructing synchronous and asynchronous clients. [N31]
+  При создании синхронных и асинхронных клиентов Redis используется явно заданный URL.
+
+- Preserve an existing unqualified select_related() request. [N21]
+  Сохраняется ранее заданная загрузка связей через select_related() без аргументов.
+
+- Prefetch optional collections for both synchronous and asynchronous reads. [N22]
+  Автоматическая загрузка необязательных коллекций работает в синхронных и асинхронных запросах.
+
+- Release completed task payloads and results from idle workers. [N23]
+  Простаивающие воркеры освобождают данные и результаты завершённых задач.
+
+- Validate generated schema defaults, including durations and integer strings. [N24]
+  Автосхемы проверяют значения по умолчанию, включая длительности и целые числа в строках.
+
+- Allow an unbound TypedField to have no name in its deconstruction type. [N25]
+  Аннотация deconstruct учитывает отсутствие имени у непривязанного TypedField.
+
+- Restore shared references within a prefetched result read from a remote cache. [N26]
+  Связанные объекты сохраняют общие ссылки внутри результата, загруженного из удалённого кэша.
+
+- Create the articles application before registering it in the quick start. [N27]
+  В инструкции быстрого старта приложение articles создаётся до регистрации.
+
+- Separate the DRF model and serializer modules in the invoice example. [N28]
+  В примере DRF модель и сериализатор размещены в отдельных модулях.
+
+- Document the separate pymemcache installation required by the Memcached example. [N29]
+  В пример Memcached добавлена установка клиента pymemcache.
+
+- Check every collected service case and the published coverage snapshot in CI. [N30]
+  CI сверяет каждый собранный тест с результатами сервисного прогона и проверяет отчёт о
+  покрытии.
+
 ## [0.7.0] - 2026-12-20
 
 ### Overview

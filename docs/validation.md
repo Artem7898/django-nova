@@ -61,9 +61,55 @@ A clean hook that changes this projected row requires a full save. Validators
 and clean hooks should be free of side effects because they can run twice.
 Use database constraints to guard invariants across writers and save hooks.
 
+This includes changes made in place to a nested JSON object or array. If
+`clean()` copies a quantity into a JSON snapshot, save both fields together
+or use a full save. A rejected partial update leaves the stored row unchanged.
+
+Проверка учитывает изменения внутри вложенных объектов и массивов JSON.
+Если `clean()` копирует количество в JSON, сохраняйте оба поля вместе
+или выполните полное сохранение. При отказе в частичном обновлении строка
+в базе данных останется без изменений.
+
 `QuerySet.update()`,
 `bulk_create()`, and `bulk_update()` bypass model `save()` and its validation.
 Directly calling `clean()` also omits the preceding field-conversion stage.
+
+## Writes across databases
+
+For `save()` and `asave()`, Nova runs Django's `unique`, `unique_together`,
+`unique_for_date`, `unique_for_month`, `unique_for_year` and model constraint
+checks on the write database. An explicit `using=` takes precedence over the
+write router. Both checks of a partial save use that database. For example,
+`invoice.save(using="billing", update_fields=["number"])` checks uniqueness
+in `billing` even when the read router would select a replica.
+
+Check existing data on each database when upgrading. Earlier versions could
+miss a duplicate in the destination or reject a value used only elsewhere.
+Use a database constraint for guarantees across concurrent writers.
+Django's `unique_for_*` checks alone don't create a unique index.
+
+Nova still calls your validation hooks. Call `super()` in overrides to keep
+Django's checks. Standalone validation, foreign key field validation and
+queries written inside application hooks keep their own routing rules.
+
+### Запись в несколько баз данных
+
+При вызове `save()` или `asave()` Nova проверяет `unique`, `unique_together`,
+`unique_for_date`, `unique_for_month`, `unique_for_year` и ограничения модели
+в базе записи. Явный параметр `using=` имеет приоритет перед роутером записи.
+Обе проверки при частичном сохранении используют эту же базу. Например,
+`invoice.save(using="billing", update_fields=["number"])` проверит уникальность
+в `billing`, даже если роутер чтения обычно выбирает реплику.
+
+При обновлении проверьте данные в каждой базе. Раньше проверка могла
+пропустить дубликат в целевой базе или отклонить значение, занятое только
+в другой базе. Для защиты от одновременных записей нужны ограничения БД.
+Проверки `unique_for_*` сами по себе не создают уникального индекса.
+
+Nova по-прежнему вызывает ваши методы валидации. При переопределении
+вызывайте `super()`, чтобы сохранить проверки Django. Отдельные вызовы
+валидации, проверки полей внешних ключей и запросы в прикладном коде
+сохраняют собственные правила маршрутизации.
 
 ## Generated and explicit schemas
 
@@ -72,6 +118,20 @@ Unknown fields use `Any`, which preserves values without a specialized Pydantic
 type check. Nullable fields, generated timestamps, primary keys, defaults, and
 Decimal digit constraints are handled separately. Callable defaults are retained
 as factories rather than evaluated while compiling a schema.
+
+When a generated schema fills in a Django field default, it validates the
+value just as it would an explicit input. For example,
+`schema.model_validate({})` converts a duration default of `"PT1M30S"` to
+a 90-second `timedelta`. Invalid defaults can now raise Pydantic's
+`ValidationError`. Each missing field invokes its factory once. Supplied
+fields skip their factories, and defaulted fields stay out of `model_fields_set`.
+
+При подстановке значения Django по умолчанию автосхема проверяет его по тем
+же правилам, что и явный ввод. Например, `schema.model_validate({})`
+преобразует длительность `"PT1M30S"` в `timedelta` на 90 секунд. Некорректное
+значение по умолчанию теперь может вызвать `ValidationError` Pydantic.
+Фабрика вызывается один раз для пропущенного поля и не вызывается при явном
+вводе. Поля с подставленными значениями не попадают в `model_fields_set`.
 
 A generated `JSONField` schema accepts objects, arrays, strings, numbers and
 booleans. Top-level `None` requires `null=True` on a regular JSON field. JSON
@@ -137,6 +197,16 @@ class LegacyInterval(BaseModel):
    которые нужно передавать без преобразования. Для примера выше добавьте
    в модель `_nova_config = NovaConfig(pydantic_schema=LegacyInterval)`.
 
+### TypedField migration metadata
+
+The first item returned by `TypedField.deconstruct()` is the Django field
+name (`str | None`). An unnamed field or its unbound clone returns `None`.
+After Django assigns a name, that item is a string.
+
+Первый элемент результата `TypedField.deconstruct()` содержит имя поля
+Django (`str | None`). У поля без имени и его непривязанной копии это
+`None`. Когда Django назначает имя, поле возвращает строку.
+
 ## Serialization boundary
 
 `to_dict()` selects attributes using the configured schema, or a generated scalar
@@ -158,9 +228,57 @@ That may execute SQL if the relation was not loaded. Do not assume that nested
 serialization is safe in an async context without preparing its data. Nested
 M2M and reverse-relation payloads are not implied by the scalar API.
 
+String validation aliases apply at every level of a supported nested
+foreign-key schema. For example, `name: str = Field(validation_alias="by")`
+inside the owner schema uses `by` during Pydantic validation. `to_dict()`
+keeps `owner.name`. DRF can validate the existing owner during a partial
+update or accept a new reference by key.
+
+Nova remaps names inside foreign-key projections only. A `JSONField` passes
+its keys unchanged to Pydantic, which applies its own alias and extra-field
+rules. The depth limit on model relationships does not apply to JSON objects.
+
+Строковые псевдонимы входных полей действуют на каждом уровне вложенных
+схем внешних ключей. Если у поля `name` в схеме владельца задан
+`Field(validation_alias="by")`, при проверке Pydantic получит ключ `by`,
+а в `to_dict()` сохранится `owner.name`. При частичном обновлении DRF
+может проверить прежнего владельца или принять ключ нового.
+
+Nova заменяет имена во вложенных словарях только для внешних ключей.
+Ключи `JSONField` передаются в Pydantic без изменений. Псевдонимы и лишние
+поля обрабатывает сама схема. Ограничение глубины связей моделей на JSON
+не распространяется.
+
+When a required nested reference is missing, `to_pydantic()` and a strict
+`save()` report `NovaValidationError` if the schema requires an object.
+A database failure while fetching a supplied key or a
+`SynchronousOnlyOperation` still propagates to the caller.
+
+Если вложенная схема требует объект, а связь не задана, `to_pydantic()`
+и `save()` со строгой проверкой вызывают `NovaValidationError`.
+При чтении по заданному ключу ошибки БД и `SynchronousOnlyOperation`
+передаются вызывающему коду без изменений.
+
 `from_pydantic()` accepts scalar foreign keys under their Django field name,
 including nullable references and `to_field` values. Nova assigns the storage
 attribute (for example, `owner_id`) without fetching the related row. Nested
 writes need an explicit application mapping.
+
+For foreign keys, `from_pydantic()` reads explicitly supplied, declared
+fields by their canonical names. An omitted reference keeps the Django
+default. An explicit `None` clears a nullable reference. Output settings such
+as `Field(exclude=True)`, serialization aliases and field serializers do not
+hide or rewrite a supplied key during this conversion. Control which keys
+can be written through the input schema. If a DTO used an output alias
+to turn `owner_id` into `owner`, declare the Django name as the schema field
+and accept the old input with `owner: int = Field(validation_alias="owner_id")`.
+
+Для внешних ключей `from_pydantic()` берёт явно переданные значения объявленных
+полей по их исходным именам. При пропуске связи действует значение Django
+по умолчанию. Явный `None` очищает связь, если поле допускает NULL.
+`Field(exclude=True)`, псевдонимы и преобразования при выводе не изменяют
+переданный ключ. Задавайте доступные для записи связи во входной схеме.
+Если DTO переименовывал `owner_id` в `owner` при выводе, используйте имя поля
+Django и принимайте старый ключ через `owner: int = Field(validation_alias="owner_id")`.
 
 See the [validation API](api/validation.md) for signatures.

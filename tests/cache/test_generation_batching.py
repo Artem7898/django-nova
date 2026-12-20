@@ -135,7 +135,11 @@ def test_batch_transport_error_is_not_hidden_by_scalar_retry(batch_case):
     case.client.error = error
     with pytest.raises(GenerationUnavailableError) as caught:
         case.backend.get_generations(SCOPES)
-    assert caught.value.__cause__ is error
+    if case.kind == "redis":
+        assert caught.value.__cause__ is caught.value.__context__ is None
+        assert str(error) not in str(caught.value)
+    else:
+        assert caught.value.__cause__ is error
     assert len(case.client.reads) == 1
     assert case.client.calls == []
 

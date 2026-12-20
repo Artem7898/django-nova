@@ -136,7 +136,7 @@ def test_get_sync_pool_uses_nova_settings(
     )
 
     monkeypatch.setattr(redis_client, "redis", redis_module)
-    monkeypatch.setattr(redis_client, "nova_settings", settings)
+    monkeypatch.setattr(redis_client, "NovaSettings", lambda: settings)
 
     result = redis_client._get_sync_pool()
 
@@ -172,7 +172,7 @@ def test_get_async_pool_uses_nova_settings(
     )
 
     monkeypatch.setattr(redis_client, "aioredis", redis_module)
-    monkeypatch.setattr(redis_client, "nova_settings", settings)
+    monkeypatch.setattr(redis_client, "NovaSettings", lambda: settings)
 
     result = redis_client._get_async_pool()
 
@@ -348,7 +348,7 @@ async def test_redis_lifecycle_logs_omit_credentials(monkeypatch, caplog, asynch
     marker = "synthetic-dsn-marker"
     caplog.set_level("INFO", logger=redis_client.__name__)
     settings = SimpleNamespace(redis_url=f"redis://user:{marker}@localhost/0")
-    monkeypatch.setattr(redis_client, "nova_settings", settings)
+    monkeypatch.setattr(redis_client, "NovaSettings", lambda: settings)
     module = MagicMock()
     monkeypatch.setattr(redis_client, "aioredis" if asynchronous else "redis", module)
     monkeypatch.setattr(

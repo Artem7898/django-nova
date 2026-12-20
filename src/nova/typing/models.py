@@ -13,10 +13,13 @@ All Django field access uses nova.typing.django utilities for type safety.
 
 from __future__ import annotations
 
+import json
 import time
-from collections.abc import Iterable, Sequence
-from contextlib import nullcontext
+from collections.abc import Collection, Iterable, Sequence
+from contextlib import nullcontext, suppress
+from copy import deepcopy
 from typing import (
+    Any,
     ClassVar,
     Protocol,
     Self,
@@ -25,18 +28,25 @@ from typing import (
     runtime_checkable,
 )
 
-from django.db import DatabaseError, models, router, transaction
+from django.db import DatabaseError, router, transaction
+from django.db.models import JSONField
 from pydantic import BaseModel
 
 from nova.core.exceptions import NovaValidationError
 from nova.core.tracing import nova_span
 from nova.typing.django import get_model_pk
 from nova.typing.managers import NovaManager
+from nova.validation import database
 
 ModelT = TypeVar(
     "ModelT",
     bound="NovaModel",
 )
+
+
+def _json_field(field: Any, table: str) -> JSONField:
+    """Resolve the concrete JSON codec even when the field is wrapped in TypedField."""
+    return field.get_col(table).output_field
 
 
 class NovaConfig:
@@ -86,7 +96,7 @@ class TypedModelProtocol(Protocol):
         ...
 
 
-class NovaModel(models.Model):
+class NovaModel(database.ValidationModel):
     """Base Django model for Nova.
 
     Provides:
@@ -136,7 +146,6 @@ class NovaModel(models.Model):
             nova_span(
                 "nova.model.save",
                 model=self._meta.label,
-                pk=pk_value,
                 database=db,
                 table=self._meta.db_table,
             ) as span,
@@ -147,21 +156,18 @@ class NovaModel(models.Model):
             ) as val_span:
                 start_time = time.perf_counter()
 
-                self._run_validation()
+                with database.validation_database(self, db):
+                    self._run_validation()
                 if update_fields and pk_value is not None:
                     self._validate_partial_update(db, update_fields)
 
                 val_time = (time.perf_counter() - start_time) * 1000
 
-                if val_span:
-                    val_span.set_attribute(
-                        "validation.time_ms",
-                        val_time,
-                    )
-                    val_span.set_attribute(
-                        "validation.passed",
-                        True,
-                    )
+                if val_span is not None:
+                    with suppress(Exception):
+                        val_span.set_attribute("validation.time_ms", val_time)
+                    with suppress(Exception):
+                        val_span.set_attribute("validation.passed", True)
 
             super().save(
                 force_insert=force_insert,
@@ -170,11 +176,10 @@ class NovaModel(models.Model):
                 update_fields=update_fields,
             )
 
-            if span:
-                span.set_attribute(
-                    "nova.validation.time_ms",
-                    val_time,
-                )
+            # In autocommit the write may already be durable.
+            if span is not None:
+                with suppress(Exception):
+                    span.set_attribute("nova.validation.time_ms", val_time)
 
     def _validate_partial_update(self, db: str, update_fields: Sequence[str]) -> None:
         """Validate the row Django will write while holding its write-side lock."""
@@ -185,14 +190,58 @@ class NovaModel(models.Model):
 
         for field in self._meta.concrete_fields:
             if field.name in update_fields or field.attname in update_fields:
-                setattr(projected, field.attname, getattr(self, field.attname))
+                value = getattr(self, field.attname)
+                # The second clean() must not mutate the caller's JSON through a shared reference.
+                if field.get_internal_type() == "JSONField":
+                    try:
+                        value = deepcopy(value)
+                    except RecursionError:
+                        # Python's deepcopy reaches its recursion limit before the JSON codec.
+                        output = _json_field(field, self._meta.db_table)
+                        value = json.loads(
+                            json.dumps(value, cls=output.encoder),
+                            cls=output.decoder,
+                        )
+                setattr(projected, field.attname, value)
 
-        # A clean hook may normalize values. Never validate a modified copy
-        # and then write a different combination of columns.
-        before = {f.attname: getattr(projected, f.attname) for f in self._meta.concrete_fields}
-        projected._run_validation()
-        if any(getattr(projected, name) != value for name, value in before.items()):
+        before = projected._partial_update_values()
+        with database.validation_database(projected, db):
+            projected._run_validation()
+        if projected._partial_update_values() != before:
             raise NovaValidationError("Partial update requires a full save after cleaning.")
+
+    def _partial_update_values(self) -> dict[str, object]:
+        """Snapshot the projected row before and after running validation hooks."""
+        values: dict[str, object] = {}
+        for field in self._meta.concrete_fields:
+            name = field.attname
+            value = getattr(self, name)
+            if field.get_internal_type() == "JSONField":
+                # Compare encoded keys and values (True and 1 compare equal in Python).
+                output = _json_field(field, self._meta.db_table)
+                value = json.dumps(value, cls=output.encoder)
+            values[name] = value
+        return values
+
+    def _perform_unique_checks(
+        self, unique_checks: Sequence[database.UniqueCheck]
+    ) -> database.Errors:
+        alias = database.validation_alias(self)
+        if alias is None:
+            return super()._perform_unique_checks(unique_checks)
+        return database.check_unique(self, unique_checks, alias)
+
+    def _perform_date_checks(self, date_checks: Sequence[database.DateCheck]) -> database.Errors:
+        alias = database.validation_alias(self)
+        if alias is None:
+            return super()._perform_date_checks(date_checks)
+        return database.check_dates(self, date_checks, alias)
+
+    def validate_constraints(self, exclude: Collection[str] | None = None) -> None:
+        alias = database.validation_alias(self)
+        if alias is None:
+            return super().validate_constraints(exclude=exclude)
+        database.check_constraints(self, exclude, alias)
 
     def _run_validation(self) -> None:
         """Execute Nova's unified validation lifecycle."""

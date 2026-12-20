@@ -27,10 +27,20 @@ CI runs SQLite on Python 3.12 and 3.13 and checks formatting with Ruff.
 A separate Python 3.12 job runs the isolated example with the lowest resolvable
 direct runtime dependencies. That job checks compatibility only. Use the locked
 environment for normal development and the latest security patches for deployment.
-The PostgreSQL job requires at least one test and no skips. To repeat its skip
-check locally, add `--junitxml=test-results.xml` to the service test command
-and run `uv run --locked python scripts/check_service_tests.py test-results.xml`
-after pytest succeeds.
+
+The PostgreSQL job collects the full suite again using the same Django settings.
+It compares every test class and name in JUnit, including parameter IDs and
+repeated cases. A filtered run, duplicate in place of a missing test, failure or
+skip fails this check. The same command verifies `STATUS.md` and the README
+badge against the service run's `coverage.xml`. Refresh both from a complete
+service run when coverage changes.
+
+В задании PostgreSQL проверка повторно собирает весь набор тестов с теми же
+настройками Django. Состав отчёта JUnit должен совпасть по именам классов,
+тестов, параметрам и числу повторений. Выборочный запуск, замена пропущенного
+теста дубликатом, ошибки и пропуски не проходят проверку. Эта же команда
+сверяет `STATUS.md` и бейдж README с файлом `coverage.xml`. При изменении
+покрытия обновляйте оба файла по результатам полного прогона с сервисами.
 
 ## Full service run and coverage
 
@@ -47,11 +57,12 @@ docker compose -p nova-orm-tests \
   uv run --locked pytest -q -rs \
   --ds=tests.example_project.settings_postgres \
   -W error::pytest.PytestWarning \
-  --tb=short \
+  --tb=short --junitxml=test-results.xml \
   --cov=src/nova \
   --cov-branch \
   --cov-report=term-missing \
   --cov-report=xml:coverage.xml \
+&& uv run --locked python scripts/check_service_tests.py test-results.xml \
 && git diff --check
 ```
 

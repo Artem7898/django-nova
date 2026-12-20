@@ -57,6 +57,10 @@ class _TaskPayload:
     retry_delay: float = 1.0
     attempts: int = 0
 
+    async def invoke(self) -> Any:
+        """Run even the synchronous part of a wrapper in the attempt's task."""
+        return await self.func(*self.args, **self.kwargs)
+
 
 class AsyncioBackend:
     """Executes tasks using a local asyncio queue, supporting retries and delays."""
@@ -115,6 +119,8 @@ class AsyncioBackend:
                         self._completed.append((monotonic(), payload.task_id))
                         self._prune_results()
                 self._queue.task_done()
+                # The next queue.get() may suspend this frame indefinitely.
+                del payload, result
 
     def _prune_results(self) -> None:
         if not self._completed:
@@ -143,7 +149,7 @@ class AsyncioBackend:
         with nova_span("nova.task.execute", task_id=payload.task_id, task_name=task_name) as span:
             start_exec = time.perf_counter()
             try:
-                res = await asyncio.create_task(payload.func(*payload.args, **payload.kwargs))
+                res = await asyncio.create_task(payload.invoke())
             except Exception as exc:
                 result.error = _task_error_category(exc)
                 if payload.attempts < payload.max_retries:
@@ -154,12 +160,13 @@ class AsyncioBackend:
                     _set_attribute(span, "task.status", "RETRYING")
                     _set_attribute(span, "task.attempt", payload.attempts)
 
-                    logger.warning(
-                        "Task %s failed, retrying %d/%d",
-                        payload.task_id,
-                        payload.attempts,
-                        payload.max_retries,
-                    )
+                    with suppress(Exception):
+                        logger.warning(
+                            "Task %s failed, retrying %d/%d",
+                            payload.task_id,
+                            payload.attempts,
+                            payload.max_retries,
+                        )
 
                     await asyncio.sleep(payload.retry_delay)
                     self._queue.put_nowait(payload)
@@ -168,11 +175,12 @@ class AsyncioBackend:
                     result.attempts = payload.attempts + 1
                     _set_attribute(span, "task.status", "FAILED")
                     _set_attribute(span, "task.attempts", payload.attempts + 1)
-                    logger.error(
-                        "Task %s failed permanently after %d attempts",
-                        payload.task_id,
-                        payload.max_retries + 1,
-                    )
+                    with suppress(Exception):
+                        logger.error(
+                            "Task %s failed permanently after %d attempts",
+                            payload.task_id,
+                            payload.max_retries + 1,
+                        )
             else:
                 result.status = "SUCCESS"
                 result.result = res
@@ -195,7 +203,7 @@ class AsyncioBackend:
         # Do not inherit request bindings from the caller of start(). Each
         # child task then gets its own copy of the worker's tracing context.
         worker = asyncio.create_task(self._worker(), context=Context())
-        worker.add_done_callback(self._worker_done)
+        worker.add_done_callback(self._worker_done, context=Context())
         return worker
 
     def _worker_done(self, worker: asyncio.Task[None]) -> None:

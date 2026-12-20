@@ -17,7 +17,7 @@ tasks, and optional OpenTelemetry tracing.
 [Coverage report](STATUS.md) ·
 [Roadmap](ROADMAP.md)
 
-[![Coverage](https://img.shields.io/badge/coverage-91%-brightgreen.svg)](STATUS.md)
+[![Coverage](https://img.shields.io/badge/coverage-92%-brightgreen.svg)](STATUS.md)
 
 > **Development status: Beta.** This README describes the current development
 > workflow and the reviewed source implementation. Recent source changes may not
@@ -108,6 +108,20 @@ those dependencies does not configure a telemetry exporter. The manifest also
 provides `cache`, `tasks`, and `async` extras; installing an extra alone does not
 activate an integration or turn synchronous ORM calls into async operations.
 
+## Quick start
+
+These examples assume an existing Django project. If the `articles`
+application does not exist yet, create it before editing `INSTALLED_APPS`.
+Django loads registered applications when starting management commands.
+
+В существующем проекте Django сначала создайте приложение `articles`,
+если его ещё нет. При запуске команды Django загружает приложения из
+`INSTALLED_APPS`, поэтому добавьте туда `articles` только после создания.
+
+```bash
+uv run python manage.py startapp articles
+```
+
 Add Nova and your application to Django settings:
 
 ```python
@@ -121,15 +135,6 @@ INSTALLED_APPS = [
 
 Keep the other Django applications required by your project. Import model classes
 only after Django settings and the app registry are initialized.
-
-## Quick start
-
-The examples below assume an existing Django project with an `articles` app.
-Create it if needed:
-
-```bash
-uv run python manage.py startapp articles
-```
 
 ### 1. Define a schema and a model
 

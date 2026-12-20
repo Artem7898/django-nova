@@ -38,6 +38,72 @@ PostgreSQL locking behavior.
 
 See the [database API](api/db.md).
 
+## Upgrading existing tables and indexes
+
+For an older `TypedField(models.PositiveIntegerField())` table, inspect the
+actual checks before upgrading. Installing Nova leaves missing checks absent.
+An explicit `AddConstraint` for a named nonnegative check can raise
+`IntegrityError` if negative rows remain. Repair them according to your data
+policy first. Rehearse reversal on a copy. Removing the named check can leave
+an implicit check after SQLite rebuilds the table, while PostgreSQL can return
+to having no check. Inspect the resulting schema on both paths.
+
+Older `CreateIndexConcurrently` migrations emitted unquoted identifiers, so
+PostgreSQL stored `ArticleIDX` as `articleidx`. Before upgrading, check
+`pg_indexes` for both spellings and verify the schema, table, columns and
+ownership. Confirm that the table and column names match their stored case.
+Avoid concurrent DDL during migration and rollback.
+
+On live PostgreSQL, Django migration execution checks both spellings of a
+plain ASCII index name. Explicitly quoted names are exact. Nova reuses a
+single matching plain B-tree index, drops that index on reversal and preserves
+case on a fresh creation. A conflicting definition, an invalid index or both
+spellings together stop the migration for manual review. An identical index
+created outside Nova cannot be distinguished by its definition. Review it
+before rollback. Static SQL from `sqlmigrate`, `.sql` or `.reverse_sql` uses
+the quoted name and cannot perform this catalog check.
+
+`CreateIndexConcurrently` accepts the `RunSQL` options `state_operations`,
+`hints` and `elidable` in that order or by keyword. Django's migration writer
+now preserves them. Check older generated files against the intended model
+state and router decisions. An upgrade cannot restore options missing from
+a saved file. Review the loaded migration, including `atomic = False`, before
+deployment. Reconcile any drift in applied migrations with a new migration.
+
+### Обновление существующих таблиц и индексов
+
+Проверьте ограничения старых таблиц с `TypedField(models.PositiveIntegerField())`.
+Установка Nova сама по себе не добавляет отсутствующий `CHECK`. Отрицательные
+значения могут вызвать `IntegrityError` при добавлении именованного ограничения
+через `AddConstraint`. Сначала исправьте данные по правилам приложения.
+Проверьте откат на копии базы. После удаления именованного ограничения
+в SQLite может остаться неявная проверка из-за пересоздания таблицы, а в
+PostgreSQL таблица может снова оказаться без проверки. Сверьте итоговую схему.
+
+Раньше `CreateIndexConcurrently` передавал имена без кавычек, и PostgreSQL
+сохранял `ArticleIDX` как `articleidx`. Перед обновлением найдите оба варианта
+в `pg_indexes`, проверьте схему, таблицу, состав индекса и его принадлежность
+миграции. Сверьте регистр имён таблицы и столбцов с каталогом. Исключите
+параллельные изменения схемы во время применения и отката миграции.
+
+При выполнении миграции Django в PostgreSQL Nova проверяет оба варианта
+простого имени индекса из символов ASCII. Для имён в явных кавычках поиск
+точный. Если найден один подходящий обычный B-tree индекс, миграция
+использует его, при откате удаляет, а при новом создании сохраняет регистр.
+Если определение отличается, индекс недействителен или найдены оба имени,
+миграция останавливается для ручной проверки. По определению невозможно
+отличить идентичный индекс, созданный вручную. Проверьте его до отката.
+Статический SQL из `sqlmigrate`, `.sql` и `.reverse_sql` использует имя в
+кавычках без сверки с каталогом.
+
+В `CreateIndexConcurrently` можно передать параметры `RunSQL` по имени или
+по порядку — `state_operations`, `hints`, `elidable`. Django теперь сохраняет
+их при генерации файла миграции. Сверьте старые файлы с ожидаемым состоянием
+моделей и решениями роутеров. Обновление библиотеки не восстановит пропущенные
+параметры в файлах. До развёртывания загрузите миграцию и проверьте параметры,
+включая `atomic = False`. Если миграция уже применена, исправьте расхождения
+отдельной миграцией.
+
 ## Database routing
 
 `nova.db.router.NovaDatabaseRouter` accepts Django's relation and migration

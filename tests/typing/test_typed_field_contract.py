@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from typing import get_args, get_type_hints
 from uuid import UUID, uuid4
 
 import pytest
@@ -64,6 +65,16 @@ def test_explicit_overrides_do_not_mutate_original():
     assert inner.max_length == 3
     assert inner.null is True
     assert inner.blank is True
+
+
+def test_deconstruct_name_matches_annotation_before_and_after_binding():
+    field = TypedField(models.IntegerField())
+    assert field.deconstruct()[0] is None
+    field.set_attributes_from_name("count")
+    assert field.deconstruct()[0] == "count"
+    assert field.clone().deconstruct()[0] is None
+    signature = get_type_hints(TypedField.deconstruct)["return"]
+    assert get_args(signature)[0] == str | None
 
 
 def test_deconstruct_reconstruct_preserves_options():

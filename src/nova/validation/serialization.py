@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
 from types import UnionType
-from typing import Any, Union, get_args, get_origin
+from typing import Any, Union, cast, get_args, get_origin
 
+from django.core.exceptions import ObjectDoesNotExist
 from django.db import models
 from pydantic import BaseModel
+
+from nova.typing.django import get_model_field
 
 
 def _serialize_value(
@@ -44,6 +48,7 @@ def _model_to_dict(
     *,
     schema_cls: type[BaseModel],
     depth: int,
+    from_attributes: bool = False,
 ) -> dict[str, Any]:
     """Recursively serialize concrete fields with bounded nesting."""
     if depth >= 32:
@@ -63,7 +68,17 @@ def _model_to_dict(
 
         if field.is_relation and nested_schema is not None:
             # Access the object only when the selected schema needs it.
-            related = getattr(instance, field.name)
+            try:
+                related = getattr(instance, field.name)
+            except ObjectDoesNotExist:
+                # An empty required FK raises on descriptor access. Let the
+                # schema validate absence, but propagate failures resolving a key.
+                if (
+                    not isinstance(field, models.ForeignKey)
+                    or getattr(instance, field.attname) is not None
+                ):
+                    raise
+                related = None
 
             if related is None:
                 result[field.name] = None
@@ -78,11 +93,26 @@ def _model_to_dict(
                 related,
                 schema_cls=nested_schema,
                 depth=depth + 1,
+                from_attributes=from_attributes,
             )
             continue
 
         value = getattr(instance, field.attname, None)
         result[field.name] = _serialize_value(field, value)
+
+    if from_attributes:
+        # DRF resolved an actual object. Keep schema-selected attributes such
+        # as pk and properties available to Pydantic's from_attributes checks.
+        for name, schema_field in schema_cls.model_fields.items():
+            if name in result:
+                continue
+            alias = schema_field.validation_alias
+            if isinstance(alias, str) and schema_cls.model_config.get("validate_by_alias", True):
+                with suppress(AttributeError):
+                    result[name] = getattr(instance, alias)
+                    continue
+            with suppress(AttributeError):
+                result[name] = getattr(instance, name)
 
     return result
 
@@ -90,11 +120,34 @@ def _model_to_dict(
 def schema_input(
     schema: type[BaseModel],
     values: dict[str, Any],
+    *,
+    model_cls: type[models.Model] | None = None,
+    depth: int = 0,
 ) -> dict[str, Any]:
     """Project Django attributes to Pydantic input names, independently of output rules."""
+    if depth >= 32:
+        raise ValueError("Nested schema input exceeded 32 levels.")
     payload: dict[str, Any] = {}
     for name, value in values.items():
         field = schema.model_fields.get(name)
+        if model_cls is not None and field is not None and isinstance(value, (dict, models.Model)):
+            nested = _get_nested_schema(field.annotation)
+            relation = get_model_field(model_cls, name)
+            # Only Django references contain canonical model dictionaries.
+            # JSON keys are already input and must reach Pydantic unchanged.
+            if nested is not None and isinstance(relation, models.ForeignKey):
+                child = (
+                    _model_to_dict(value, schema_cls=nested, depth=depth + 1, from_attributes=True)
+                    if isinstance(value, models.Model)
+                    else cast(dict[str, Any], value)
+                )
+                target = relation.related_model
+                value = schema_input(
+                    nested,
+                    child,
+                    model_cls=model_cls if target == "self" else target,
+                    depth=depth + 1,
+                )
         alias = field.validation_alias if field is not None else None
         if isinstance(alias, str) and schema.model_config.get("validate_by_alias", True):
             payload[alias] = value
@@ -109,20 +162,26 @@ def schema_to_model(
     model_cls: type[models.Model],
 ) -> models.Model:
     """Create a Django model from a validated Pydantic schema."""
-    data = schema.model_dump(exclude_unset=True)
+    fields = model_cls._meta.concrete_fields
+    references = {field.name for field in fields if isinstance(field, models.ForeignKey)}
+    # Keep existing serialization for other fields (including JSON). Reference
+    # output can be hidden, aliased or masked and cannot determine a write.
+    data = schema.model_dump(exclude_unset=True, exclude=references)
+    supplied = schema.model_fields_set.intersection(type(schema).model_fields)
 
     kwargs: dict[str, Any] = {}
-    for field in model_cls._meta.concrete_fields:
-        if field.name not in data:
-            continue
-        value = data[field.name]
-        if isinstance(field, models.ForeignKey) and not isinstance(value, models.Model):
+    for field in fields:
+        if isinstance(field, models.ForeignKey):
+            if field.name not in supplied:
+                continue
+            value = getattr(schema, field.name)
             if isinstance(value, (dict, list, BaseModel)):
                 raise ValueError(f"Nested writes for {field.name} require an explicit mapping.")
             # A scalar belongs to the storage attribute, including to_field keys.
-            kwargs[field.attname] = value
-        else:
-            kwargs[field.name] = value
+            key = field.name if isinstance(value, models.Model) else field.attname
+            kwargs[key] = value
+        elif field.name in data:
+            kwargs[field.name] = data[field.name]
 
     return model_cls(**kwargs)
 

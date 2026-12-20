@@ -30,7 +30,7 @@ def _process_batches(
         with transaction.atomic(using=alias):
             func(apps, schema_editor, pks=pks)
         remaining = rows.filter(pk__gt=pks[-1])
-        logger.info("Processed batch of %d, last pk: %s", batch_size, pks[-1])
+        logger.info("Processed batch of %d", len(pks))
 
 
 def chunked_migration(
