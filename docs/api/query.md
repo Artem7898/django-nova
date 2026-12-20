@@ -23,5 +23,15 @@ for joins while respecting projections on unrelated fields.
 `author__name` и `author_id__name`. На каждом уровне планировщик сохраняет
 внешние ключи для соединений и учитывает выбор остальных полей.
 
+## Nested JSON data
+
+When building a query plan, Nova checks Django field metadata at each level.
+A `JSONField` described by a nested Pydantic model or a list of models stays
+a single column, including when reached through a foreign key.
+
+При построении плана Nova проверяет поля Django на каждом уровне вложенности.
+Если модель Pydantic или список моделей описывает содержимое `JSONField`,
+Nova читает один столбец, в том числе при доступе через внешний ключ.
+
 ::: nova.query.planner
 ::: nova.query.relations

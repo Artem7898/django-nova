@@ -176,6 +176,8 @@ def _split_wide_joins(paths: list[str]) -> tuple[list[str], list[str]]:
 def analyze_schema_for_relations(
     schema: type[BaseModel],
     exclude: tuple[str, ...] = (),
+    *,
+    model: type[Model] | None = None,
 ) -> dict[str, list[str]]:
     """Analyze a Pydantic schema and determine required ORM relations."""
     visited: set[type[BaseModel]] = set()
@@ -183,6 +185,7 @@ def analyze_schema_for_relations(
     hints = find_deep_relations(
         schema=schema,
         visited=visited,
+        model=model,
     )
 
     raw_select = hints.get("select", [])
@@ -217,6 +220,7 @@ def build_query_plan(model_class: type[NovaModel]) -> QueryPlan:
     hints = analyze_schema_for_relations(
         schema=schema,
         exclude=config.exclude_from_pydantic,
+        model=model_class,
     )
 
     _validate_relations_exist(model_class, hints)

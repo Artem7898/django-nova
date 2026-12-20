@@ -71,6 +71,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Continue processing the queue if a logging handler raises an exception. [N18]
   Ошибка обработчика журнала больше не останавливает очередь задач.
 
+- Keep nested JSON data out of relationship loading plans. [N19]
+  Планировщик отличает вложенные данные JSON от связей моделей.
+
 ## [0.7.0] - 2026-12-20
 
 ### Overview
