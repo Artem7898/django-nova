@@ -182,12 +182,14 @@ Wrappers should forward the backend's `requires_data_rows` property. Queries wit
 with `only()` or `defer()` use the database to preserve Django's relation state.
 Unsupported field values also bypass caching.
 
-If any model loaded by the query overrides or inherits a custom `from_db()`,
-the default remote cache bypasses the entire query. This includes nested
-`select_related()` and `prefetch_related()` paths. Django applies the loader
-once to each instance. Rebuilding a model from its cached fields could apply
-the same conversion twice. Local memory snapshots and projections that return
-only values remain eligible for caching.
+The default remote cache bypasses the entire query if any loaded model has a
+custom `from_db()` or `__init__()`, including inherited overrides. It also
+bypasses queries when a model-specific or global receiver handles `pre_init`
+or `post_init` for any loaded model.
+This includes nested `select_related()` and `prefetch_related()` paths.
+Rebuilding an instance from its cached fields could apply the same conversion
+twice. Local memory snapshots and projections that return only values remain
+eligible for caching.
 
 Remote ORM snapshots now use `nova:rows:v2` and separate result keys. Expect
 a cold cache for models and named rows. If Django shares an instance across
@@ -229,10 +231,11 @@ ORM-кэш использует отдельные ключи. Он сохран
 или `defer()` Nova обращается к БД, чтобы сохранить состояние связей Django.
 Неподдерживаемые значения полей также не кэшируются.
 
-Если хотя бы одна загружаемая модель переопределяет `from_db()` или наследует
-пользовательскую реализацию этого метода, Nova обходит стандартный удалённый
-кэш для всего запроса. Это относится и к вложенным связям в `select_related()`
-и `prefetch_related()`. Django применяет метод один раз к каждому экземпляру.
+Nova обходит стандартный удалённый кэш для всего запроса, если хотя бы одна
+загружаемая модель переопределяет `from_db()` или `__init__()` либо наследует
+такую реализацию. То же правило действует, если для модели или глобально
+зарегистрирован обработчик `pre_init` или `post_init`. Проверка охватывает
+и вложенные связи в `select_related()` и `prefetch_related()`.
 Восстановление модели из кэшированных полей могло бы повторить преобразование.
 Локальные копии в памяти и запросы, возвращающие только значения полей,
 по-прежнему можно кэшировать.

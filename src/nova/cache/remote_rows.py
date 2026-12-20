@@ -15,6 +15,7 @@ from django.db.models.query import (
     ValuesIterable,
     ValuesListIterable,
 )
+from django.db.models.signals import post_init, pre_init
 from django.db.models.utils import create_namedtuple_class
 
 from .dependencies import UncacheableQueryError, relation_field
@@ -43,6 +44,14 @@ class _Model:
         # custom loader on any node could apply the same conversion twice.
         if getattr_static(self.model, "from_db") is not getattr_static(Model, "from_db"):
             raise UncacheableQueryError("Custom from_db() requires Django model loading")
+        # Even the standard loader constructs a new instance and fires both
+        # initialization signals. Include global listeners and nested models.
+        if (
+            getattr_static(self.model, "__init__") is not getattr_static(Model, "__init__")
+            or pre_init.has_listeners(self.model)
+            or post_init.has_listeners(self.model)
+        ):
+            raise UncacheableQueryError("Initialization hooks require Django model loading")
 
     def schema(self) -> tuple[Any, ...]:
         nested = tuple((name, child.schema()) for name, (_, child) in self.relations.items())

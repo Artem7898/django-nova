@@ -321,3 +321,90 @@ def test_remote_reference_requires_an_earlier_row_of_the_same_plan(
     version, schema, [article] = backend.get(key)
     backend.set(key, (version, schema, [(*article[:-1], reference)]))
     assert cache.get(query) is None
+
+
+@pytest.mark.parametrize(
+    ("plan", "sql_count"),
+    [("root", 1), ("joined", 1), ("prefetch", 3), ("mixed", 2)],
+)
+def test_remote_post_init_runs_once_per_loaded_instance(
+    remote_pair, relations, plan, sql_count, django_assert_num_queries
+):
+    from django.db.models.signals import post_init
+
+    backend, _ = remote_pair
+    cache = QuerySetCache(backend=backend)
+    articles = relations.Article.objects.all()
+    query = {
+        "root": relations.Profile.objects.all(),
+        "joined": articles.select_related("author__profile"),
+        "prefetch": articles.prefetch_related("author__profile"),
+        "mixed": articles.select_related("author").prefetch_related("author__profile"),
+    }[plan]
+
+    def suffix(instance, **kwargs):
+        instance.label += "!"
+
+    post_init.connect(suffix, sender=relations.Profile)
+    try:
+        with patch.object(backend, "get_generations", wraps=backend.get_generations) as generations:
+            for _ in range(2):
+                with django_assert_num_queries(sql_count):
+                    row = cache.get_or_set(query)[0]
+                    profile = row if plan == "root" else row.author.profile
+                    assert profile.label == "profile-old!"
+            assert cache.get(query) is None
+            generations.assert_not_called()
+
+        labels = relations.Profile.objects.values_list("label", flat=True)
+        memory = QuerySetCache(backend=MemoryCacheBackend())
+        memory.get_or_set(relations.Profile.objects.all())
+        cache.get_or_set(labels)
+        cache.get_or_set(articles)
+        with django_assert_num_queries(0):
+            assert memory.get(relations.Profile.objects.all())[0].label == "profile-old!"
+            assert cache.get(labels) == ["profile-old"]
+            assert cache.get(articles)[0].pk == relations.article.pk
+    finally:
+        post_init.disconnect(suffix, sender=relations.Profile)
+
+
+@pytest.mark.parametrize("hook", ["pre_init", "post_init", "constructor"])
+def test_remote_initialization_hook_bypasses_warm_rows(
+    transactional_db, remote_pair, monkeypatch, hook, django_assert_num_queries
+):
+    from django.db.models.signals import post_init, pre_init
+
+    backend, _ = remote_pair
+    cache = QuerySetCache(backend=backend)
+    item = CachedItem.objects.create(name="original", value=7)
+    query = CachedItem.objects.filter(pk=item.pk)
+    cache.get_or_set(query)
+    assert cache.get(query)[0].value == 7
+    calls = []
+
+    def record(sender, **kwargs):
+        if sender is CachedItem:
+            calls.append(sender)
+
+    signal = {"pre_init": pre_init, "post_init": post_init}.get(hook)
+    if signal is not None:
+        signal.connect(record)
+    else:
+        init = CachedItem.__init__
+
+        def custom_init(self, *args, **kwargs):
+            init(self, *args, **kwargs)
+            self.value *= 10
+            calls.append(type(self))
+
+        monkeypatch.setattr(CachedItem, "__init__", custom_init)
+    try:
+        assert cache.get(query) is None
+        assert calls == []
+        with django_assert_num_queries(1):
+            assert cache.get_or_set(query)[0].value == (70 if hook == "constructor" else 7)
+        assert calls == [CachedItem]
+    finally:
+        if signal is not None:
+            signal.disconnect(record)
