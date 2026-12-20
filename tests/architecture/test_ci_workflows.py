@@ -38,10 +38,15 @@ def test_ci_covers_declared_python_versions_minimums_and_service_skips():
     assert "python scripts/check_service_tests.py test-results.xml" in services
 
 
-def test_service_test_report_must_be_nonempty_and_have_no_skips(tmp_path):
+def test_service_test_report_must_be_nonempty_and_have_no_skips(tmp_path, monkeypatch):
+    from collections import Counter
+
     import pytest
     from scripts.check_service_tests import check_report
 
+    monkeypatch.setattr(
+        "scripts.check_service_tests.collect_cases", lambda: Counter({("", "example"): 1})
+    )
     report = tmp_path / "tests.xml"
     report.write_text("<testsuite/>")
     with pytest.raises(SystemExit, match="No service test cases"):

@@ -107,6 +107,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Document the separate pymemcache installation required by the Memcached example. [N29]
   В пример Memcached добавлена установка клиента pymemcache.
 
+- Check every collected service case and the published coverage snapshot in CI. [N30]
+  CI сверяет каждый собранный тест с результатами сервисного прогона и проверяет отчёт о
+  покрытии.
+
 ## [0.7.0] - 2026-12-20
 
 ### Overview
