@@ -11,11 +11,65 @@ Set `cache_enabled=True` in the model's `NovaConfig`. Nova's app configuration
 connects invalidation for enabled models at Django startup. The default
 `QuerySetCache` and `get_default_cache()` share the default process-local state.
 
-The instance filling a cache miss sets the lifetime of that entry with its
-`ttl` argument (default 300 seconds), even when sharing the default backend.
-This explicit TTL overrides the memory backend's own default. A hit by another
-instance keeps the original deadline. Use separate backends if readers need
-different freshness guarantees.
+### Migrating default caches
+
+Before upgrading, check the Django settings below. Both `get_default_cache()`
+and `QuerySetCache()` now apply them when initializing the shared cache.
+Restart every reader and writer after changing settings.
+
+```python
+NOVA_CACHE_BACKEND = "memory"
+NOVA_CACHE_TTL = 300
+NOVA_CACHE_MAXSIZE = 1000
+```
+
+These values preserve the previous QuerySet defaults. A flat setting overrides
+the corresponding legacy `NOVA["CACHE_BACKEND"]` or `NOVA["CACHE_TTL"]`.
+The limit controls memory entries or the local dependency index for other
+backends. The TTL is in seconds. The instance filling a miss can override it
+with `QuerySetCache(ttl=30)`. A hit keeps its initial deadline. An explicitly
+supplied backend uses its own state and a 300-second QuerySet TTL unless overridden.
+
+Supported names are `memory`, `null`, `redis`, `memcached` and `django`.
+The null backend stores data locally. QuerySetCache wrappers sharing one null
+backend share the deadline set by the wrapper that filled each entry.
+Redis uses `NOVA_REDIS_URL`. Memcached uses its default local server.
+The Django adapter delegates serialization and clearing to the default Django
+cache. Use an isolated, trusted store for that adapter. Supply a backend
+explicitly for custom servers or namespaces.
+
+With `NOVA_CACHE_BACKEND = "django"`, QuerySet invalidation is process-local.
+Each initialization of the default cache uses a fresh result namespace.
+Resetting the default leaves unrelated alias entries intact. Old results
+expire according to their TTL. For cross-process invalidation use the native
+Redis or Memcached backend.
+
+### Переход на новые настройки кэша
+
+До обновления проверьте настройки Django из примера выше. Теперь
+`get_default_cache()` и `QuerySetCache()` применяют их при создании общего
+кэша. После изменения настроек перезапустите всех читателей и писателей.
+Значения из примера сохраняют прежнее поведение QuerySet. Явные настройки
+имеют приоритет над `NOVA["CACHE_BACKEND"]` и `NOVA["CACHE_TTL"]`.
+Лимит ограничивает число записей в памяти или размер локального индекса
+остальных бэкендов. Срок задаётся в секундах. `QuerySetCache(ttl=30)`
+переопределяет срок новых записей. При попадании срок остаётся прежним.
+С явно переданным бэкендом используется отдельное состояние и срок 300 секунд,
+если не указан другой.
+
+Поддерживаются `memory`, `null`, `redis`, `memcached` и `django`.
+Бэкенд null хранит данные локально. Все экземпляры QuerySetCache с одним
+бэкендом null используют срок, заданный при записи результата.
+Redis использует `NOVA_REDIS_URL`. Memcached подключается к стандартному
+локальному серверу. Адаптер Django делегирует сериализацию и очистку
+стандартному кэшу Django. Для него используйте изолированное доверенное
+хранилище. Для других адресов или пространств ключей задайте бэкенд явно.
+
+При `NOVA_CACHE_BACKEND = "django"` инвалидация QuerySet действует в рамках
+одного процесса. При каждом создании кэша по умолчанию Nova выбирает новое
+пространство ключей. Сброс кэша по умолчанию сохраняет посторонние записи.
+Старые результаты остаются до истечения TTL. Для инвалидации между процессами
+используйте встроенный бэкенд Redis или Memcached.
 
 For a custom backend, create a cache at application startup and connect
 invalidation to that same cache in every reader and writer process:

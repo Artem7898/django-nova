@@ -64,6 +64,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Limit cache tracking metadata and discard expired or superseded keys. [N16]
   Ограничен размер служебного индекса кэша, устаревшие ключи исключаются из учёта.
 
+- Use configured Django cache backend, TTL and capacity when creating the default query cache.
+  [N17]
+  Кэш запросов по умолчанию учитывает настройки хранилища, срока действия и размера.
+
 ## [0.7.0] - 2026-12-20
 
 ### Overview

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 import pickle
+import time
 from collections.abc import KeysView
 from dataclasses import dataclass, field
 from hashlib import sha256
@@ -13,13 +14,15 @@ from io import BytesIO
 from threading import RLock
 from typing import Any, cast
 
-from django.core.exceptions import EmptyResultSet
+from django.core.exceptions import EmptyResultSet, ImproperlyConfigured
 from django.db import connections
 from django.db import models as django_models
 from django.db.models.query import QuerySet
 
+from ..conf import DEFAULT_CACHE_MAXSIZE, NovaSettings
 from ..core.tracing import nova_span
 from .backends.memory import MemoryCacheBackend
+from .backends.null import NullCacheBackend
 from .backends.protocol import CacheBackend
 from .dependencies import UncacheableQueryError, query_dependencies
 from .generation import (
@@ -27,6 +30,7 @@ from .generation import (
     GenerationBackend,
     GenerationUnavailableError,
     generation_scope,
+    new_generation,
     validate_generation,
 )
 from .read_contract import DetachedReadBackend
@@ -35,6 +39,7 @@ from .result_snapshot import snapshot_rows
 from .write_contract import DetachedWriteBackend
 
 logger = logging.getLogger(__name__)
+_DEFAULT_QUERY_TTL = 300
 
 
 class _KeyPickler(pickle.Pickler):
@@ -94,7 +99,10 @@ class _QuerySetCacheState:
     lock: RLock = field(default_factory=_rlock_factory)
     model_keys: dict[str, set[str]] = field(default_factory=_model_keys_factory)
     key_models: dict[str, set[str]] = field(default_factory=_key_models_factory)
-    index_limit: int = 1000
+    index_limit: int = DEFAULT_CACHE_MAXSIZE
+    default_ttl: int = _DEFAULT_QUERY_TTL
+    query_namespace: str | None = None
+    local_deadlines: dict[str, float] = field(default_factory=lambda: dict[str, float]())
     scope_keys: dict[str, tuple[str, set[str]]] = field(
         default_factory=lambda: dict[str, tuple[str, set[str]]]()
     )
@@ -110,6 +118,8 @@ class _QuerySetCacheState:
     def __post_init__(self) -> None:
         if isinstance(self.backend, MemoryCacheBackend):
             self.lock, self.memory_keys = self.backend.track_evictions(self)
+        elif isinstance(self.backend, NullCacheBackend):
+            self.lock, self.local_deadlines = self.backend.query_lifetimes()
 
     def reserve(self, snapshot: _KeySnapshot) -> bool:
         """Reserve space while holding the state lock, before publishing or serving a hit."""
@@ -143,6 +153,7 @@ class _QuerySetCacheState:
             self.unregister(key)
 
     def unregister(self, key: str) -> None:
+        self.local_deadlines.pop(key, None)
         for scope in self.key_scopes.pop(key, ()):
             keys = self.scope_keys[scope][1]
             keys.discard(key)
@@ -190,16 +201,16 @@ class QuerySetCache[T: django_models.Model]:
         self,
         backend: CacheBackend | None = None,
         *,
-        ttl: int = 300,
+        ttl: int | None = None,
         _state: _QuerySetCacheState | None = None,
     ) -> None:
-        self._ttl = ttl
         if _state is not None:
             self._state = _state
         elif backend is None:
             self._state = _get_default_state()
         else:
             self._state = _QuerySetCacheState(backend=backend)
+        self._ttl = self._state.default_ttl if ttl is None else ttl
 
     #
     # Internal helpers
@@ -307,6 +318,11 @@ class QuerySetCache[T: django_models.Model]:
         return current == snapshot.generations
 
     def _backend_get(self, snapshot: _KeySnapshot) -> list[Any] | None:
+        deadline = self._state.local_deadlines.get(snapshot.key)
+        if deadline is not None and time.monotonic() >= deadline:
+            self._state.backend.delete(snapshot.key)
+            self._state.unregister(snapshot.key)
+            return None
         try:
             cached = self._state.backend.get(snapshot.key)
         except Exception:
@@ -354,6 +370,9 @@ class QuerySetCache[T: django_models.Model]:
         try:
             payload = snapshot.rows.encode(detached) if snapshot.rows is not None else detached
             backend.set(snapshot.key, payload, ttl=self._ttl)
+            # NullCacheBackend stores values but has no native expiration.
+            if isinstance(backend, NullCacheBackend):
+                self._state.local_deadlines[snapshot.key] = time.monotonic() + self._ttl
         except Exception:
             if not snapshot.generations:
                 raise
@@ -405,6 +424,8 @@ class QuerySetCache[T: django_models.Model]:
             str(getattr(iterable, "__module__", "")),
             str(getattr(iterable, "__qualname__", "")),
         )
+        if self._state.query_namespace is not None:
+            result_shape += (self._state.query_namespace,)
         # Hash full parameter values, not repr() (adapters may truncate repr).
         # The versioned key is 140 ASCII bytes before a backend's own prefix.
         dependencies = query_dependencies(queryset)
@@ -693,6 +714,7 @@ class QuerySetCache[T: django_models.Model]:
             state.key_models.clear()
             state.scope_keys.clear()
             state.key_scopes.clear()
+            state.local_deadlines.clear()
             state.invalidated_keys.clear()
             state.pending_generations.clear()
             state.clear_failed = False
@@ -724,19 +746,49 @@ _default_state: _QuerySetCacheState | None = None
 _default_cache: QuerySetCache[Any] | None = None
 
 
-def _get_default_state() -> _QuerySetCacheState:
-    """
-    Return shared default cache state.
+_default_lock = RLock()
 
-    Lazily creates a memory-backed cache so importing this module
-    never requires external services.
-    """
+
+def _configured_backend(config: NovaSettings) -> CacheBackend:
+    if config.cache_backend == "memory":
+        return MemoryCacheBackend(maxsize=config.cache_maxsize, ttl=config.cache_ttl)
+    if config.cache_backend == "null":
+        return NullCacheBackend()
+    if config.cache_backend == "redis":
+        from .backends.redis import RedisCacheBackend
+
+        return RedisCacheBackend()
+    if config.cache_backend == "memcached":
+        from .backends.memcached import MemcachedCacheBackend
+
+        return MemcachedCacheBackend()
+    if config.cache_backend == "django":
+        from .backends.django_cache import DjangoCacheBackend
+
+        return DjangoCacheBackend()
+    raise ImproperlyConfigured("Unknown NOVA_CACHE_BACKEND")
+
+
+def _get_default_state() -> _QuerySetCacheState:
+    """Apply settings lazily, retaining the historical QuerySet TTL if unset."""
     global _default_state
 
-    if _default_state is None:
-        _default_state = _QuerySetCacheState(backend=MemoryCacheBackend())
+    with _default_lock:
+        if _default_state is None:
+            config = NovaSettings(cache_ttl=_DEFAULT_QUERY_TTL)
+            if type(config.cache_maxsize) is not int or config.cache_maxsize < 0:
+                raise ImproperlyConfigured("NOVA_CACHE_MAXSIZE must be a nonnegative integer")
+            if type(config.cache_ttl) is not int:
+                raise ImproperlyConfigured("NOVA_CACHE_TTL must be an integer number of seconds")
+            _default_state = _QuerySetCacheState(
+                backend=_configured_backend(config),
+                default_ttl=config.cache_ttl,
+                index_limit=config.cache_maxsize,
+                # The Django alias can outlive this process-local invalidation index.
+                query_namespace=new_generation() if config.cache_backend == "django" else None,
+            )
 
-    return _default_state
+        return _default_state
 
 
 def get_default_cache() -> QuerySetCache[Any]:
@@ -745,10 +797,11 @@ def get_default_cache() -> QuerySetCache[Any]:
     """
     global _default_cache
 
-    if _default_cache is None:
-        _default_cache = QuerySetCache(_state=_get_default_state())
+    with _default_lock:
+        if _default_cache is None:
+            _default_cache = QuerySetCache(_state=_get_default_state())
 
-    return _default_cache
+        return _default_cache
 
 
 def reset_default_cache() -> None:
@@ -758,5 +811,6 @@ def reset_default_cache() -> None:
     global _default_cache
     global _default_state
 
-    _default_cache = None
-    _default_state = None
+    with _default_lock:
+        _default_cache = None
+        _default_state = None
