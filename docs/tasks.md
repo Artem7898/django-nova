@@ -121,6 +121,10 @@ cancellation it is `None`, including after a retry. Remove any code that parses
 exception messages. Use the task ID to correlate diagnostics. The handler's
 return value remains application data and can be sensitive.
 
+If a logging handler raises an ordinary exception while reporting a retry or
+final failure, the worker continues processing the queue. The log entry can be
+lost. The retry policy and task status stay unchanged.
+
 ## Обработка ошибок задач
 
 В стандартном бэкенде asyncio отслеживайте повторы по `status` и `attempts`.
@@ -130,6 +134,10 @@ return value remains application data and can be sensitive.
 выполнения или отмены в нём будет `None`, в том числе после повтора. Удалите
 разбор текста исключений и связывайте диагностические записи по ID задачи.
 Результат, который возвращает сам обработчик, может содержать закрытые данные.
+
+Если при записи о повторе или окончательном отказе обработчик журнала
+выбрасывает обычное исключение, воркер продолжает обрабатывать очередь.
+Запись может потеряться. Правила повтора и статус задачи сохраняются.
 
 ## API
 

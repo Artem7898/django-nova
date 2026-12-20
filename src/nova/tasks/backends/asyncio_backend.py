@@ -158,12 +158,13 @@ class AsyncioBackend:
                     _set_attribute(span, "task.status", "RETRYING")
                     _set_attribute(span, "task.attempt", payload.attempts)
 
-                    logger.warning(
-                        "Task %s failed, retrying %d/%d",
-                        payload.task_id,
-                        payload.attempts,
-                        payload.max_retries,
-                    )
+                    with suppress(Exception):
+                        logger.warning(
+                            "Task %s failed, retrying %d/%d",
+                            payload.task_id,
+                            payload.attempts,
+                            payload.max_retries,
+                        )
 
                     await asyncio.sleep(payload.retry_delay)
                     self._queue.put_nowait(payload)
@@ -172,11 +173,12 @@ class AsyncioBackend:
                     result.attempts = payload.attempts + 1
                     _set_attribute(span, "task.status", "FAILED")
                     _set_attribute(span, "task.attempts", payload.attempts + 1)
-                    logger.error(
-                        "Task %s failed permanently after %d attempts",
-                        payload.task_id,
-                        payload.max_retries + 1,
-                    )
+                    with suppress(Exception):
+                        logger.error(
+                            "Task %s failed permanently after %d attempts",
+                            payload.task_id,
+                            payload.max_retries + 1,
+                        )
             else:
                 result.status = "SUCCESS"
                 result.result = res
