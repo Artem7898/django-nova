@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from nova import NovaConfig, NovaModel
 from nova.async_orm import AsyncNovaManager
 from nova.db.router import _lag_tracker
+from nova.query import QueryPlan
 
 
 class AgencySchema(BaseModel):
@@ -129,3 +130,13 @@ def test_existing_custom_prefetch_keeps_its_database(catalog):
     assert row.title == "replica"
     assert row.writer.name == row.writer.agency.name == "default"
     assert custom.queryset.db == "default"
+
+
+@override_settings(DATABASE_ROUTERS=["nova.db.router.NovaDatabaseRouter"])
+def test_non_joined_nested_prefetch_remains_on_explicit_database(catalog):
+    book, _ = catalog
+    query = book.objects.using("replica").apply_plan(QueryPlan(prefetch_related=["writer__agency"]))
+    with CaptureQueriesContext(connection) as wrong_db:
+        (row,) = query.iterator(chunk_size=10)
+        assert row.title == row.writer.name == row.writer.agency.name == "replica"
+    assert not wrong_db.captured_queries

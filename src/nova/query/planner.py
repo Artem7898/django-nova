@@ -314,22 +314,30 @@ def build_query_plan(model_class: type[NovaModel]) -> QueryPlan:
     )
 
 
-def _implicit_join(model: type[Model], path: str, max_depth: int) -> bool:
-    """Unrestricted select_related follows non-null forward links up to max_depth."""
-    parts = path.split("__")
-    if len(parts) > max_depth:
-        return False
-    for part in parts:
-        field = get_model_field(model, part)
+def _implicit_paths(model: type[Model], depth: int, prefix: str = "") -> list[str]:
+    """Expand Django's unrestricted joins before adding named schema paths."""
+    if depth <= 0:
+        return []
+    paths: list[str] = []
+    for relation in model._meta.fields:
         if (
-            field is None
-            or not field.concrete
-            or field.null
-            or getattr(field.remote_field, "parent_link", False)
+            not relation.remote_field
+            or relation.null
+            or getattr(relation.remote_field, "parent_link", False)
         ):
-            return False
-        model = field.related_model
-    return True
+            continue
+        target = relation.related_model
+        if not isinstance(target, type):
+            continue
+        path = prefix + relation.name
+        children = _implicit_paths(target, depth - 1, path + "__")
+        paths.extend(children or [path])
+    return paths
+
+
+def _existing_prefetches(queryset: QuerySet[Any]) -> list[str]:
+    existing: tuple[str | Prefetch[str], ...] = getattr(queryset, "_prefetch_related_lookups", ())
+    return [item if isinstance(item, str) else item.prefetch_to for item in existing]
 
 
 def _prefetch[QS: QuerySet[Any]](queryset: QS, paths: list[str]) -> QS:
@@ -342,8 +350,7 @@ def _prefetch[QS: QuerySet[Any]](queryset: QS, paths: list[str]) -> QS:
 
     # Django applies a Prefetch queryset only to the final path component.
     # Bind each prefix once, leaving lookups supplied by the caller intact.
-    existing: tuple[str | Prefetch[str], ...] = getattr(queryset, "_prefetch_related_lookups", ())
-    supplied = [item if isinstance(item, str) else item.prefetch_to for item in existing]
+    supplied = _existing_prefetches(queryset)
     covered = set(supplied) | _parent_paths(supplied)
     lookups: list[str | Prefetch[str]] = []
     targets: dict[str, type[Model]] = {"": queryset.model}
@@ -372,12 +379,26 @@ def apply_plan[QS: QuerySet[Any]](
 ) -> QS:
     """Apply a QueryPlan while preserving the original QuerySet type."""
     qs = queryset
-    unrestricted = qs.query.select_related is True
-
-    if plan.select_related:
-        qs = qs.select_related(*plan.select_related)
-
+    automatic: list[str] = plan.select_related
     prefetches = list(plan.prefetch_related)
+    if automatic and qs.query.select_related is True:
+        # Named paths replace unrestricted joins. Spell out both sets so a
+        # nullable FK keeps its projection and doesn't force a second query.
+        implicit = _implicit_paths(qs.model, qs.query.max_depth)
+        qs = qs.select_related(None)
+        if implicit:
+            qs = qs.select_related(*implicit)
+        supplied = _existing_prefetches(qs)
+        automatic = []
+        for path in plan.select_related:
+            if any(path == name or path.startswith(name + "__") for name in supplied):
+                prefetches.append(path)
+            else:
+                automatic.append(path)
+
+    original = qs.query.select_related
+    if automatic:
+        qs = qs.select_related(*automatic)
 
     if plan.defer:
         qs = qs.defer(*plan.defer)
@@ -387,24 +408,17 @@ def apply_plan[QS: QuerySet[Any]](
 
     joins = qs.query.select_related
     fields, deferred = qs.query.deferred_loading
+    if fields and automatic != plan.select_related:
+        # A user Prefetch still needs its FK connector on the original row.
+        joins = qs.select_related(*plan.select_related).query.select_related
     if fields and isinstance(joins, dict):
         columns = {_projection_path(qs.model, column) for column in fields}
         _keep_join_columns(qs.model, joins, columns, deferred)
         if columns != fields:
             qs = qs.defer(None).defer(*columns) if deferred else qs.only(*columns)
 
-    if unrestricted and plan.select_related:
-        # Named joins replace Django's unrestricted mode. Restore it after
-        # reconciling projection columns and fetch only paths it won't cover.
-        qs = qs.select_related()
-        prefetches.extend(
-            path
-            for path in plan.select_related
-            if not _implicit_join(qs.model, path, qs.query.max_depth)
-        )
-
-    elif plan.select_related:
-        qs, overflow = _fit_projection(qs, plan.select_related, queryset.query.select_related)
+    if automatic:
+        qs, overflow = _fit_projection(qs, automatic, original)
         prefetches.extend(overflow)
 
     return _prefetch(qs, prefetches)

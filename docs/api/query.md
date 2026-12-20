@@ -41,11 +41,19 @@ Nova читает один столбец, в том числе при дост�
 
 Calling `.auto()` or `.aauto()` after `.select_related()` without arguments
 keeps Django's implicit joins, including relations omitted from the schema.
-Nova prefetches additional schema paths such as nullable foreign keys.
+Nova adds nullable schema foreign keys to the same query where possible.
+Related `only()` and `defer()` projections still apply. A query using only
+joins supports `.iterator()` without arguments. If the plan also uses
+prefetches (for example, collections), Django requires an explicit batch
+size such as `.iterator(chunk_size=100)`.
 
 Если до `.auto()` или `.aauto()` вызвать `.select_related()` без аргументов,
-Django загрузит и обязательные связи, отсутствующие в схеме. Nova отдельно
-загрузит дополнительные пути схемы, например необязательные внешние ключи.
+Django загрузит и обязательные связи, отсутствующие в схеме. По возможности
+Nova добавит в тот же запрос необязательные внешние ключи из схемы.
+Ограничения `only()` и `defer()` для связанных полей сохраняются. Если
+используются только соединения, можно вызвать `.iterator()` без аргументов.
+При дополнительной предзагрузке, например коллекций, Django требует указать
+размер порции данных, например `.iterator(chunk_size=100)`.
 
 ## Database selection
 
@@ -78,16 +86,15 @@ nested `guest`, Nova prefetches `entries__guest`. Reading the guest of every
 entry through `row.entries.all()` then needs no further queries. The same
 rule applies to nested collections. If a reverse collection item references
 its parent, Nova keeps the parent's fields available for that second schema.
-Recursion stops at a repeated ancestor
-schema, and JSON fields remain local columns.
+Recursion stops at a repeated ancestor schema. JSON fields remain local columns.
 
 Если схема содержит `entries: list[EntrySchema]` и каждый элемент описывает
 вложенную связь `guest`, Nova заранее загружает `entries__guest`. При обходе
 `row.entries.all()` обращение к гостю каждого элемента не требует дополнительных
 запросов. Это правило действует и для вложенных коллекций. Если элемент
 обратной связи ссылается на родителя, Nova сохраняет поля родителя для
-вложенной схемы. Повтор схемы
-предка останавливает рекурсию. Содержимое JSON остаётся в одном столбце.
+вложенной схемы. Повтор схемы предка останавливает рекурсию. Содержимое JSON
+остаётся в одном столбце.
 
 ## Reverse collections
 
