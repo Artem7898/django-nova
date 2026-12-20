@@ -89,8 +89,8 @@ Use a database constraint for guarantees across concurrent writers.
 Django's `unique_for_*` checks alone don't create a unique index.
 
 Nova still calls your validation hooks. Call `super()` in overrides to keep
-Django's checks. Standalone validation, foreign key field validation and
-queries written inside application hooks keep their own routing rules.
+Django's checks. Standalone validation and queries written inside application
+hooks keep their own routing rules.
 
 ### Запись в несколько баз данных
 
@@ -108,8 +108,8 @@ queries written inside application hooks keep their own routing rules.
 
 Nova по-прежнему вызывает ваши методы валидации. При переопределении
 вызывайте `super()`, чтобы сохранить проверки Django. Отдельные вызовы
-валидации, проверки полей внешних ключей и запросы в прикладном коде
-сохраняют собственные правила маршрутизации.
+валидации и запросы в прикладном коде сохраняют собственные правила
+маршрутизации.
 
 ## Generated and explicit schemas
 
@@ -325,3 +325,25 @@ different order. Array order and value types still matter. For example,
 порядок ключей объектов, в том числе вложенных. PostgreSQL может вернуть
 ключи `jsonb` в другом порядке. Порядок элементов массива и типы значений
 по-прежнему важны. Например, `[true, 2]` и `[1, 2]` различаются.
+
+## Foreign keys on the write database
+
+For `save()` and `asave()`, Nova checks standard Django `ForeignKey` and
+`OneToOneField` references on the destination database, including `to_field`
+and `limit_choices_to`. Both validation passes of a partial save use the same
+destination. An explicit `using=` overrides the write router.
+
+Custom field overrides of `clean()` or `validate()` keep their own validation
+path. Queries in custom validators and nested schema reads also keep their
+normal routing. Select the database explicitly in application queries when
+they need to follow the write.
+
+При вызове `save()` или `asave()` Nova проверяет стандартные связи Django
+`ForeignKey` и `OneToOneField` в базе записи с учётом `to_field` и
+`limit_choices_to`. При частичном сохранении обе проверки используют одну
+базу. Явный параметр `using=` имеет приоритет перед роутером записи.
+
+Если у поля переопределён метод `clean()` или `validate()`, проверкой
+управляет само поле. Запросы в пользовательских валидаторах и чтение
+данных для вложенных схем сохраняют обычную маршрутизацию. Если запрос
+приложения должен обращаться к базе записи, укажите её явно.
