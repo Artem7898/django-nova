@@ -8,7 +8,7 @@ import pytest
 pytest.importorskip("rest_framework", reason="DRF not installed")
 
 from django.db import models
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, ValidationError, field_validator
 
 from nova import NovaConfig, NovaModel
 from nova.ecosystem.drf import to_drf_serializer
@@ -75,7 +75,10 @@ class TestDRFAutoSerializer:
 
         assert not serializer.is_valid()
         assert "amount" in serializer.errors
-        assert "Amount must be strictly greater than 0" in str(serializer.errors["amount"])
+        with pytest.raises(ValidationError, match="Amount must be strictly greater than 0"):
+            FinancialRecordSchema.model_validate(serializer.initial_data)
+        assert serializer.errors == {"amount": ["Invalid value (value_error)."]}
+        assert serializer.errors["amount"][0].code == "value_error"
 
     def test_missing_required_field_fails(self) -> None:
         """Standard DRF required field validation must still work."""

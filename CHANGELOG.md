@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Встроенные проверки уникальности и ограничений модели используют базу данных, выбранную
   для записи.
 
+- Return safe Pydantic error codes in DRF responses, including partial updates. [N05]
+  Ответы DRF содержат безопасные коды ошибок Pydantic, в том числе при частичном обновлении.
+
 ## [0.7.0] - 2026-12-20
 
 ### Overview

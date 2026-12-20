@@ -63,6 +63,26 @@ errors use `REST_FRAMEWORK["NON_FIELD_ERRORS_KEY"]`, or `non_field_errors` by
 default. Nested Pydantic error locations are grouped under their top-level field.
 `is_valid(raise_exception=True)` supports normal DRF 400 responses.
 
+For Pydantic rejections the adapter now returns fixed messages such as
+`{"amount": ["Invalid value (greater_than)."]}`. Read the standard code from
+`serializer.errors["amount"][0].code` in Python. Custom codes become
+`value_error`. Undeclared locations use the non-field key. Raw messages, input
+and exception chains can expose stored data during PATCH, even for write-only
+fields. Remove any dependency on validator text in your API clients.
+Django and DRF validation errors raised inside the schema also become
+non-field errors with code `value_error`. DRF's own transport checks
+still use DRF messages.
+
+При отказе Pydantic адаптер возвращает безопасное сообщение со стандартным
+кодом, например `{"amount": ["Invalid value (greater_than)."]}`. В Python
+код доступен через `serializer.errors["amount"][0].code`. Нестандартные коды
+заменяются на `value_error`, неизвестные поля попадают в общие ошибки.
+При PATCH исходный текст валидатора может содержать данные из БД, даже
+если поле доступно только для записи. Обновите клиентов, которые разбирали
+этот текст. Если валидатор схемы поднимает ошибку валидации Django или DRF,
+ответ содержит общую ошибку `value_error`. Для собственных проверок
+DRF сохраняет прежние сообщения.
+
 An ORM `NovaValidationError` raised later by `save()` is not automatically
 translated into a DRF exception. Applications must choose how to expose these
 save-time errors. Database exceptions and errors in custom hooks likewise retain

@@ -41,8 +41,10 @@ import collections.abc
 from types import UnionType
 from typing import TYPE_CHECKING, Any, Union, cast, get_args, get_origin
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from pydantic import BaseModel
 from pydantic import ValidationError as PydanticValidationError
+from pydantic_core.core_schema import ErrorType
 
 from nova.typing.django import get_model_pk
 from nova.validation.serialization import schema_input
@@ -252,31 +254,26 @@ def _build_validation_payload(
     return schema_input(schema, payload)
 
 
+_STANDARD_CODES = frozenset(get_args(ErrorType))
+
+
 def _translate_pydantic_errors(
     exc: PydanticValidationError,
+    fields: list[str],
 ) -> dict[str, list[str]]:
-    """
-    Convert Pydantic errors into DRF's transport-level representation.
-
-    The semantic error remains a Pydantic error; this function only adapts
-    it to DRF's error structure.
-    """
+    """Keep only declared field names and standard codes from the merged state."""
+    from rest_framework.exceptions import ErrorDetail
     from rest_framework.settings import api_settings
 
     errors: dict[str, list[str]] = {}
     non_field_key: str = cast(Any, api_settings).NON_FIELD_ERRORS_KEY
-
-    for error in exc.errors():
-        location = error.get("loc", ())
-
-        if not location:
-            field_name = non_field_key
-        else:
-            first = location[0]
-            field_name = non_field_key if first == "__root__" else str(first)
-
-        message = str(error.get("msg", "Validation error"))
-        errors.setdefault(field_name, []).append(message)
+    for error in exc.errors(include_input=False, include_context=False, include_url=False):
+        # Even built-in messages can quote a stored value, e.g. a union tag.
+        location = error["loc"]
+        field_name = location[0] if location and location[0] in fields else non_field_key
+        code = error["type"] if error["type"] in _STANDARD_CODES else "value_error"
+        detail = ErrorDetail(f"Invalid value ({code}).", code=code)
+        errors.setdefault(str(field_name), []).append(detail)
 
     return errors
 
@@ -315,6 +312,9 @@ def to_drf_serializer(model_cls: type[NovaModel]) -> type[Any]:
         This provides early API feedback. Persistence remains governed by
         NovaModel.save().
         """
+        from rest_framework.exceptions import ErrorDetail
+        from rest_framework.settings import api_settings
+
         save_attrs = _apply_create_defaults(self, attrs)
         # Only exclude persistence-only defaults. Explicit input must still
         # pass the schema's extra-field policy.
@@ -331,9 +331,16 @@ def to_drf_serializer(model_cls: type[NovaModel]) -> type[Any]:
                 from_attributes=True,
             )
         except PydanticValidationError as exc:
-            raise serializers_module.ValidationError(_translate_pydantic_errors(exc)) from exc
+            details = _translate_pydantic_errors(exc, serializer_fields)
+        except (DjangoValidationError, serializers_module.ValidationError):
+            # A validator can raise a framework error containing merged values.
+            key = cast(Any, api_settings).NON_FIELD_ERRORS_KEY
+            details = {key: [ErrorDetail("Invalid value (value_error).", code="value_error")]}
+        else:
+            return save_attrs
 
-        return save_attrs
+        # Leave the handler first to detach the raw Pydantic exception.
+        raise serializers_module.ValidationError(details) from None
 
     serializer_name = f"{model_cls.__name__}Serializer"
 

@@ -16,7 +16,7 @@ from django.core.files.storage import InMemoryStorage
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import models
 from django.test import override_settings
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from rest_framework.exceptions import ValidationError as DRFValidationError
 from rest_framework.settings import api_settings
 from rest_framework.test import APIRequestFactory
@@ -341,7 +341,10 @@ def test_cross_field_error_does_not_mutate_instance_or_database(
     data = {"lower": 20} if partial else {**payload, "lower": 20}
     serializer = serializer_cls(invoice, data=data, partial=partial)
     assert not serializer.is_valid()
-    assert "lower must not exceed upper" in str(serializer.errors["non_field_errors"])
+    with pytest.raises(ValidationError, match="lower must not exceed upper"):
+        InvoiceSchema.model_validate({**invoice.to_dict(), **data})
+    assert serializer.errors == {"non_field_errors": ["Invalid value (value_error)."]}
+    assert serializer.errors["non_field_errors"][0].code == "value_error"
     assert invoice.lower == 1
     assert_unchanged(invoice, before)
 
