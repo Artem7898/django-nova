@@ -15,6 +15,8 @@ from nova.redis import client as redis_client
 def backend(request, monkeypatch):
     monkeypatch.setattr(redis_client, "_sync_client", None)
     monkeypatch.setattr(redis_client, "_async_client", None)
+    monkeypatch.setattr(redis_client, "_owned_sync_pool", None)
+    monkeypatch.setattr(redis_client, "_owned_async_pool", None)
     return request.param
 
 

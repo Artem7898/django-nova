@@ -35,6 +35,39 @@ precedence.
 для синхронного и асинхронного кода. Параметр `health_check_interval` в URL
 имеет приоритет.
 
+## Pool ownership and shutdown
+
+After requests have drained, call `close_redis_clients()` for the synchronous
+singleton and `await aclose_redis_clients()` for the asynchronous one, on the
+event loop that used it. Import both from `nova.redis.client`. Each helper
+closes the client and disconnects the shared pool Nova created, even if a
+cache backend still holds the client. Discard those backends at shutdown.
+A later call to a client factory creates a new singleton.
+
+A backend with its own `url=` or `client=` is outside this lifecycle. For
+explicit control, inject a client and close it and any pool you own at
+shutdown. With `set_sync_redis_client()` or `set_async_redis_client()`, Nova
+calls the injected client's close method and respects its pool ownership.
+Replacing or resetting a reference alone does no cleanup. Close the current
+client before replacing it. A failed asynchronous close can be retried.
+
+## Завершение работы и владение пулами
+
+После завершения запросов вызовите `close_redis_clients()` для общего
+синхронного клиента и `await aclose_redis_clients()` для асинхронного,
+в том же цикле событий, где он работал. Обе функции доступны в
+`nova.redis.client`. Каждая закрывает клиент и соединения созданного Nova
+общего пула, даже если бэкенд кэша ещё хранит ссылку на клиент. Завершите
+работу с этими бэкендами. При следующем запросе клиента Nova создаст новый.
+
+Для бэкендов со своим `url=` или `client=` эти функции не применяются.
+Чтобы управлять ресурсами самостоятельно, передайте клиент и в конце работы
+закройте его и принадлежащий вам пул. Для клиента, заданного через
+`set_sync_redis_client()` или `set_async_redis_client()`, Nova вызывает метод
+закрытия клиента. Сам клиент решает, закрывать ли пул. Замена или сброс ссылки
+не закрывает соединения. До замены закройте текущий клиент. При ошибке
+асинхронного закрытия вызов можно повторить.
+
 ## API
 
 ::: nova.redis.client

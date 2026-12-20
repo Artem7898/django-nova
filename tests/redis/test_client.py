@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 import nova.redis.client as redis_client
+from nova.cache.backends.redis import RedisCacheBackend
+from nova.cache.backends.redis_backend import AsyncRedisCacheBackend
 from nova.core.exceptions import NovaCacheError
 
 
@@ -374,3 +376,119 @@ async def test_redis_lifecycle_logs_omit_credentials(monkeypatch, caplog, asynch
         assert marker not in caplog.text
     finally:
         redis_client.reset_redis_clients()
+
+
+def test_shutdown_disconnects_only_the_shared_sync_pool() -> None:
+    shared = RedisCacheBackend()
+    separate = RedisCacheBackend(url="redis://example.invalid/4")
+    external = redis_client.redis.ConnectionPool.from_url("redis://example.invalid/5")
+    injected = redis_client.redis.Redis(connection_pool=external)
+    try:
+        with (
+            patch.object(shared._client.connection_pool, "disconnect") as disconnect,
+            patch.object(separate._client.connection_pool, "disconnect") as separate_disconnect,
+            patch.object(external, "disconnect") as external_disconnect,
+        ):
+            redis_client.close_redis_clients()
+            redis_client.close_redis_clients()
+            disconnect.assert_called_once_with()
+            assert RedisCacheBackend()._client is not shared._client
+            redis_client.close_redis_clients()
+
+            redis_client.set_sync_redis_client(injected)
+            assert RedisCacheBackend()._client is injected
+            redis_client.close_redis_clients()
+            external_disconnect.assert_not_called()
+            separate_disconnect.assert_not_called()
+    finally:
+        separate._client.close()
+        external.disconnect()
+
+
+async def test_shutdown_disconnects_only_the_shared_async_pool() -> None:
+    shared = AsyncRedisCacheBackend()
+    separate = AsyncRedisCacheBackend(url="redis://example.invalid/4")
+    external = redis_client.aioredis.ConnectionPool.from_url("redis://example.invalid/5")
+    injected = redis_client.aioredis.Redis(connection_pool=external)
+    try:
+        with (
+            patch.object(shared._client.connection_pool, "disconnect") as disconnect,
+            patch.object(separate._client.connection_pool, "disconnect") as separate_disconnect,
+            patch.object(external, "disconnect") as external_disconnect,
+        ):
+            await redis_client.aclose_redis_clients()
+            await redis_client.aclose_redis_clients()
+            disconnect.assert_awaited_once_with()
+            assert AsyncRedisCacheBackend()._client is not shared._client
+            await redis_client.aclose_redis_clients()
+
+            redis_client.set_async_redis_client(injected)
+            assert AsyncRedisCacheBackend()._client is injected
+            await redis_client.aclose_redis_clients()
+            external_disconnect.assert_not_called()
+            separate_disconnect.assert_not_called()
+    finally:
+        await separate._client.connection_pool.disconnect()
+        await external.disconnect()
+
+
+def test_sync_disconnect_failure_is_isolated(caplog: pytest.LogCaptureFixture) -> None:
+    client = redis_client.get_redis_client()
+    with patch.object(client.connection_pool, "disconnect", side_effect=OSError("private-marker")):
+        redis_client.close_redis_clients()
+    assert "Error closing Sync Redis client" in caplog.text
+    assert "private-marker" not in caplog.text
+    assert redis_client._sync_client is None
+
+
+async def test_async_disconnect_failure_can_be_retried(caplog: pytest.LogCaptureFixture) -> None:
+    client = redis_client.get_async_redis_client()
+    with patch.object(
+        client.connection_pool, "disconnect", side_effect=[OSError("private-marker"), None]
+    ) as disconnect:
+        with pytest.raises(OSError, match="private-marker"):
+            await redis_client.aclose_redis_clients()
+        assert "private-marker" not in caplog.text
+        assert redis_client.get_async_redis_client() is client
+
+        await redis_client.aclose_redis_clients()
+        assert disconnect.await_count == 2
+        assert redis_client._async_client is None
+
+
+async def test_owned_redis_5_pool_uses_legacy_async_close(monkeypatch: pytest.MonkeyPatch) -> None:
+    pool = SimpleNamespace(disconnect=AsyncMock())
+    client = SimpleNamespace(connection_pool=pool, close=AsyncMock())
+    monkeypatch.setattr(redis_client, "aioredis", SimpleNamespace(Redis=lambda **kwargs: client))
+    monkeypatch.setattr(redis_client, "_get_async_pool", lambda: pool)
+    assert redis_client.get_async_redis_client() is client
+
+    await redis_client.aclose_redis_clients()
+
+    client.close.assert_awaited_once_with()
+    pool.disconnect.assert_awaited_once_with()
+
+
+def test_sync_shutdown_releases_owned_pool_even_if_close_fails() -> None:
+    client = redis_client.get_redis_client()
+    with (
+        patch.object(client, "close", side_effect=OSError("close failed")),
+        patch.object(client.connection_pool, "disconnect") as disconnect,
+    ):
+        redis_client.close_redis_clients()
+        disconnect.assert_called_once_with()
+    assert redis_client._sync_client is None
+
+
+async def test_async_shutdown_keeps_client_replaced_during_disconnect() -> None:
+    client = redis_client.get_async_redis_client()
+    replacement = SimpleNamespace(aclose=AsyncMock())
+
+    async def replace_client() -> None:
+        redis_client.set_async_redis_client(replacement)
+
+    with patch.object(client.connection_pool, "disconnect", side_effect=replace_client):
+        await redis_client.aclose_redis_clients()
+    assert redis_client.get_async_redis_client() is replacement
+    await redis_client.aclose_redis_clients()
+    replacement.aclose.assert_awaited_once_with()
