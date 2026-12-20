@@ -1448,6 +1448,19 @@ Django's database keys and forwards connection options such as <code>sslmode</co
 It also exports the flat <code>NOVA_*</code> keys used by the runtime configuration.
 The nested <code>NOVA</code> mapping and the original database <code>URL</code> remain available for
 compatibility. Per-model validation and task worker startup are separate.</p>
+<p>If an older settings module only copies <code>NOVA</code>, the runtime reads
+<code>NOVA["CACHE_BACKEND"]</code> and <code>NOVA["CACHE_TTL"]</code> as fallbacks.
+Each flat key takes precedence independently, including a TTL of zero.
+Check these two nested values before upgrading. To keep the previous
+defaults, set <code>NOVA_CACHE_BACKEND = "memory"</code> and <code>NOVA_CACHE_TTL = 60</code>
+explicitly. Other settings still require their flat keys.</p>
+<p>Если из результата <code>to_django_settings()</code> вы переносите только словарь
+<code>NOVA</code>, то <code>NovaSettings</code> теперь читает из него <code>CACHE_BACKEND</code> и
+<code>CACHE_TTL</code>. Явные настройки <code>NOVA_CACHE_BACKEND</code> и <code>NOVA_CACHE_TTL</code>
+имеют приоритет каждая по отдельности, в том числе при нулевом TTL.
+Перед обновлением проверьте оба значения в словаре. Чтобы сохранить
+прежние значения по умолчанию, укажите <code>NOVA_CACHE_BACKEND = "memory"</code>
+и <code>NOVA_CACHE_TTL = 60</code>. Остальные параметры задаются отдельными ключами.</p>
 
 
 

@@ -661,6 +661,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#batch-error-format" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Batch error format
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#verification" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1361,6 +1372,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#batch-error-format" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Batch error format
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#verification" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1557,6 +1579,21 @@ remain responsible for their storage configuration and upload policy.</p>
 <li>This adapter does not add database locking between <code>is_valid()</code> and <code>save()</code>.
   Concurrent writes still require appropriate application/DB constraints.</li>
 </ul>
+<h2 id="batch-error-format">Batch error format</h2>
+<p>DRF 3.18 returns errors for invalid items in a dictionary keyed by zero-based
+index. For a valid first item and an invalid second item, read
+<code>serializer.errors[1]</code>. The first item has no entry. JSON object keys are
+strings, so an HTTP client reads <code>"1"</code>. Earlier versions return a list with
+an empty dictionary for each valid item. DRF 3.18 also supports this legacy
+format with <code>REST_FRAMEWORK["LIST_SERIALIZER_ERRORS_AS_DICT"] = False</code>.
+Migrate clients before DRF removes the list option in 3.20.</p>
+<p>В DRF 3.18 ошибки пакетной записи возвращаются в словаре с индексами от нуля.
+Если ошибка только во втором элементе, в Python она доступна по ключу <code>1</code>,
+в JSON по ключу <code>"1"</code>. Для первого элемента ключа нет. Раньше DRF возвращал
+список с пустым словарём для каждого корректного элемента. В DRF 3.18
+прежний формат можно временно включить через
+<code>REST_FRAMEWORK["LIST_SERIALIZER_ERRORS_AS_DICT"] = False</code>.
+Обновите клиенты до перехода на DRF 3.20, где планируется удалить эту опцию.</p>
 <h2 id="verification">Verification</h2>
 <pre><code class="language-bash">uv sync --locked --all-extras --dev
 uv run --locked pytest -q \

@@ -1933,9 +1933,21 @@ or one <code>gc.collect(2)</code>. See <a href="../gc-preparation/">Preparatory 
 adjacent pairs within each profile, the 32-process matrix, full GC accounting
 and zero-based event positions. Preparation stays outside read latency.</p>
 <h2 id="runtime-security-baseline">Runtime security baseline</h2>
-<p>The development lock uses Django 5.2.20 and sqlparse 0.6.1 to pick up security
-fixes. The application installing the wheel resolves its own dependencies.
-Keep those dependencies patched independently of this repository's lock.</p>
+<p>The lock covers Django 5.2.20, sqlparse 0.6.1, optional integrations and
+development tools. CI uses the same uv version as the lock. When upgrading uv,
+check that the pinned setup-uv action includes checksums for that release.
+Run <code>uv sync --locked --all-extras --dev</code> after pulling the changes.
+Use <code>uv audit --locked --no-dev</code> for the runtime including extras and
+<code>uv audit --locked</code> for the full dependency set. An application installing
+the wheel resolves its own dependencies and needs its own security updates.</p>
+<p>В lock-файле зафиксированы Django 5.2.20, sqlparse 0.6.1, дополнительные
+интеграции и инструменты разработки. В CI используется та же версия uv.
+При обновлении uv проверьте наличие контрольных сумм в закреплённой версии
+setup-uv. После обновления репозитория выполните
+<code>uv sync --locked --all-extras --dev</code>. Команда <code>uv audit --locked --no-dev</code>
+проверяет зависимости приложения со всеми дополнениями, а <code>uv audit --locked</code>
+включает инструменты разработки. Приложения, установившие wheel, обновляют
+собственные зависимости отдельно.</p>
 <p>The local status, badge and type-check hooks use <code>uv run --locked</code>. Keep a
 fresh coverage report for the status checks. Root-level profiler output,
 the local pytest log, the directory listing and <code>bench-models-v3.json</code> are

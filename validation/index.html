@@ -507,6 +507,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Generated and explicit schemas">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#migrating-duration-and-integer-fields-to-070" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Migrating duration and integer fields to 0.7.0
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#070" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Переход на 0.7.0 для длительностей и целых чисел
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1336,6 +1364,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Generated and explicit schemas">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#migrating-duration-and-integer-fields-to-070" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Migrating duration and integer fields to 0.7.0
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#070" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Переход на 0.7.0 для длительностей и целых чисел
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1438,6 +1494,57 @@ validation and configured encoder determine whether a value can be saved.</p>
 <p><code>auto_now</code> and <code>auto_now_add</code> fields are optional before persistence; Django sets
 their values during save. An explicit <code>pydantic_schema</code> controls its own required
 fields and defaults. Nova does not rewrite that schema from Django metadata.</p>
+<h3 id="migrating-duration-and-integer-fields-to-070">Migrating duration and integer fields to 0.7.0</h3>
+<p>Generated schemas now use <code>datetime.timedelta</code> for Django <code>DurationField</code>,
+including a duration inside <code>TypedField</code>. They use <code>int</code> for wrapped Django
+integer fields, including the small, big and positive variants. Other wrapped
+field types keep the <code>Any</code> fallback. Explicit schemas are unchanged.</p>
+<ol>
+<li>Check values supplied to <code>to_pydantic()</code> and to saves with strict validation.
+   For example, the duration <code>"PT1M30S"</code> becomes a 90-second <code>timedelta</code> and
+   <code>"0042"</code> becomes the integer <code>42</code>. Duration strings follow Django's format.
+   For example, <code>"-1 day, 23:59:00"</code> represents minus one minute. Send a
+   <code>timedelta</code> or a Django-compatible string for a duration. Invalid input
+   raises <code>NovaValidationError</code>.</li>
+<li>Prefer native Python values in writes. Calling <code>to_pydantic()</code> leaves the
+   instance unchanged. Django still validates the field on save, including
+   positivity and range checks. No database migration is required.</li>
+<li>If an integration must keep raw values during the transition, declare
+   an explicit schema covering all fields you want to expose. Use <code>Any</code> only
+   where pass-through is intentional. The example below preserves the two
+   original values. Attach it to the model with
+   <code>_nova_config = NovaConfig(pydantic_schema=LegacyInterval)</code>.</li>
+</ol>
+<pre><code class="language-python">from typing import Any
+
+from pydantic import BaseModel
+
+from nova import NovaConfig
+
+
+class LegacyInterval(BaseModel):
+    elapsed: Any
+    count: Any
+</code></pre>
+<h3 id="070">Переход на 0.7.0 для длительностей и целых чисел</h3>
+<p>В автоматически созданной схеме <code>DurationField</code>, в том числе внутри
+<code>TypedField</code>, теперь получает тип <code>datetime.timedelta</code>. Для целочисленных
+полей в <code>TypedField</code>, включая варианты small, big и positive, используется
+<code>int</code>. У остальных обёрнутых полей сохраняется <code>Any</code>. Явные схемы не меняются.</p>
+<ol>
+<li>Проверьте входные данные для <code>to_pydantic()</code> и сохранения со строгой
+   валидацией. Например, <code>"PT1M30S"</code> преобразуется в <code>timedelta</code> на 90 секунд,
+   а <code>"0042"</code> в число <code>42</code>. Передавайте длительность как <code>timedelta</code> или строку
+   в формате Django. Например, <code>"-1 day, 23:59:00"</code> означает минус одну минуту.
+   Недопустимые значения вызывают <code>NovaValidationError</code>.</li>
+<li>Для записи передавайте значения Python нужного типа. Вызов <code>to_pydantic()</code>
+   оставляет исходный объект без изменений. При сохранении Django проверяет
+   ограничения полей, включая диапазон и знак. Миграция базы данных не требуется.</li>
+<li>Если на время перехода нужно сохранить исходные значения, перечислите
+   все необходимые поля в явной схеме. Укажите <code>Any</code> только для тех полей,
+   которые нужно передавать без преобразования. Для примера выше добавьте
+   в модель <code>_nova_config = NovaConfig(pydantic_schema=LegacyInterval)</code>.</li>
+</ol>
 <h2 id="serialization-boundary">Serialization boundary</h2>
 <p><code>to_dict()</code> selects attributes using the configured schema, or a generated scalar
 schema. <code>to_pydantic()</code> validates that dictionary against the selected schema.</p>
