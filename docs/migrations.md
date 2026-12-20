@@ -162,3 +162,17 @@ The lag monitor must refresh `nova:replica_lag` in Redis using
 `report_replica_lag(milliseconds)`. After the configured check interval, an
 expired, missing, invalid or excessive lag measurement sends reads to the
 primary, including reads with a replica-bound instance hint.
+
+### Settings during application startup
+
+Django Nova refreshes its shared settings when Django initializes the Nova app.
+Importing cache helpers or the database router before Django loads the settings
+module no longer pins default database aliases or disables the Redis system check.
+Configure the databases and run `django.setup()` before accessing the ORM.
+
+### Настройки при запуске приложения
+
+При инициализации приложения Nova обновляет общие настройки на месте.
+Импорт функций кэша или маршрутизатора до загрузки настроек Django больше
+не закрепляет стандартные имена БД и не отключает системную проверку Redis.
+До обращения к ORM настройте базы данных и выполните `django.setup()`.

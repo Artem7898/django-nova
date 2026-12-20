@@ -11,6 +11,12 @@ class NovaAppConfig(AppConfig):
     verbose_name = "Django Nova"
 
     def ready(self) -> None:
+        # Early imports can precede settings.configure(). The router may
+        # already hold a reference to this instance, so update it in place.
+        from nova.conf import nova_settings
+
+        nova_settings.load_django_settings()
+
         # 1. Register System Checks (Fail-Fast mechanism)
         import nova.core.checks  # type: ignore # noqa: F401
 
