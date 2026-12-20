@@ -77,6 +77,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Apply input aliases to nested model data and partial updates. [N20]
   Вложенные схемы и частичные обновления учитывают входные псевдонимы.
 
+- Apply the supplied Redis URL when constructing synchronous and asynchronous clients. [N31]
+  При создании синхронных и асинхронных клиентов Redis используется явно заданный URL.
+
 ## [0.7.0] - 2026-12-20
 
 ### Overview

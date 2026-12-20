@@ -78,8 +78,13 @@ class RedisCacheBackend(CacheBackend):
         if url is not None:
             logger.warning(
                 "Passing 'url' to RedisCacheBackend is deprecated. "
-                "Use dependency injection instead."
+                "The supplied URL selects its own pool unless 'client' is provided. "
+                "Prefer an explicit client."
             )
+            if client is None:
+                from ...redis.client import client_from_url
+
+                client = client_from_url(url)
 
         if client is None:
             from ...redis.client import get_redis_client

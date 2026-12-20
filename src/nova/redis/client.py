@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import inspect
 import logging
+from collections.abc import Callable
 from typing import Any
+from urllib.parse import unquote, urlsplit
 
-from nova.conf import nova_settings
+from nova.conf import NovaSettings
 from nova.core.exceptions import NovaCacheError
 
 logger = logging.getLogger(__name__)
@@ -33,6 +35,35 @@ redis: Any = _redis_module
 aioredis: Any = _aioredis_module
 
 
+def _from_url(
+    factory: Callable[..., Any], url: object, config: NovaSettings, **options: Any
+) -> Any:
+    """Apply the same URL validation and error boundary to all Redis pools."""
+    try:
+        if not isinstance(url, str):
+            raise TypeError("Expected a Redis URL")
+        parsed = urlsplit(url)
+        # A zero port would silently select the default port in redis-py.
+        if parsed.scheme in {"redis", "rediss"} and parsed.port == 0:
+            raise ValueError("Invalid Redis port")
+        # redis-py silently falls back to DB 0 for a nonnumeric database path.
+        if parsed.scheme in {"redis", "rediss"} and parsed.path not in ("", "/"):
+            database = unquote(parsed.path.removeprefix("/"))
+            if not database.isascii() or not database.isdecimal():
+                raise ValueError("Invalid Redis database")
+        return factory(
+            url,
+            max_connections=config.redis_max_connections,
+            socket_timeout=config.redis_socket_timeout,
+            socket_connect_timeout=config.redis_socket_connect_timeout,
+            **options,
+        )
+    except (TypeError, ValueError, OSError):
+        # Parser errors can contain credentials. Detach the original exception.
+        pass
+    raise NovaCacheError("Cannot initialize Redis client from the supplied URL.") from None
+
+
 def _get_sync_pool() -> Any:
     """Create a synchronous Redis connection pool from Nova settings."""
     if redis is None:
@@ -40,13 +71,14 @@ def _get_sync_pool() -> Any:
             "Redis package is not installed. Install it via: pip install 'django-nova[redis]'"
         )
 
-    return redis.ConnectionPool.from_url(
-        nova_settings.redis_url,
-        max_connections=nova_settings.redis_max_connections,
-        socket_timeout=nova_settings.redis_socket_timeout,
-        socket_connect_timeout=nova_settings.redis_socket_connect_timeout,
-        retry_on_timeout=nova_settings.redis_retry_on_timeout,
-        health_check_interval=nova_settings.redis_health_check_interval,
+    # Django may have been configured after the first import of nova.conf.
+    config = NovaSettings()
+    return _from_url(
+        redis.ConnectionPool.from_url,
+        config.redis_url,
+        config,
+        retry_on_timeout=config.redis_retry_on_timeout,
+        health_check_interval=config.redis_health_check_interval,
     )
 
 
@@ -57,12 +89,26 @@ def _get_async_pool() -> Any:
             "Async redis package is not installed. Install it via: pip install 'django-nova[redis]'"
         )
 
-    return aioredis.ConnectionPool.from_url(
-        nova_settings.redis_url,
-        max_connections=nova_settings.redis_max_connections,
-        socket_timeout=nova_settings.redis_socket_timeout,
-        socket_connect_timeout=nova_settings.redis_socket_connect_timeout,
-        retry_on_timeout=nova_settings.redis_retry_on_timeout,
+    config = NovaSettings()
+    return _from_url(
+        aioredis.ConnectionPool.from_url,
+        config.redis_url,
+        config,
+        retry_on_timeout=config.redis_retry_on_timeout,
+    )
+
+
+def client_from_url(url: str, *, asynchronous: bool = False) -> Any:
+    """Create an independent lazy client without changing the process-wide pool."""
+    module = aioredis if asynchronous else redis
+    if module is None:
+        raise NovaCacheError("Redis support requires django-nova[redis].")
+    config = NovaSettings()
+    return _from_url(
+        module.Redis.from_url,
+        url,
+        config,
+        health_check_interval=config.redis_health_check_interval,
     )
 
 

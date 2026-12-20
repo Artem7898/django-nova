@@ -224,6 +224,44 @@ ORM-кэш использует отдельные ключи. Он сохран
 Ограничьте права доступа. Писатель может подменить значения, изменить метаданные
 или исчерпать ресурсы. Не используйте кэш для подтверждения личности или прав.
 
+### Choosing a Redis database
+
+Check calls to `RedisCacheBackend(url=...)` and `AsyncRedisCacheBackend(url=...)`
+before upgrading. Older versions ignored the deprecated argument. It now
+selects an independent pool for that URL. If both are supplied, `client`
+takes precedence. With neither, the backend uses Nova's shared client.
+For a custom address, create the client explicitly and keep it for the
+application lifetime. Set `url` from trusted configuration.
+
+The shared pool reads `NOVA_REDIS_URL` when it is created. Restart workers
+after changing that setting. Check the port and database before deployment.
+A zero port or a nonnumeric database path in a Redis URL now raises
+`NovaCacheError`. The error omits the URL to protect credentials.
+
+```python
+from redis import Redis
+from redis.asyncio import Redis as AsyncRedis
+from nova.cache.backends.redis import RedisCacheBackend
+from nova.cache.backends.redis_backend import AsyncRedisCacheBackend
+
+sync_cache = RedisCacheBackend(client=Redis.from_url(url))
+async_cache = AsyncRedisCacheBackend(client=AsyncRedis.from_url(url))
+```
+
+### Выбор базы Redis
+
+Перед обновлением проверьте вызовы `RedisCacheBackend(url=...)` и
+`AsyncRedisCacheBackend(url=...)`. Раньше устаревший аргумент игнорировался.
+Теперь он задаёт адрес и базу для отдельного пула. Если указаны оба
+аргумента, приоритет имеет `client`. Без аргументов используется общий клиент
+Nova. Для своего адреса явно создайте клиент на время работы приложения,
+как в примере выше. Получайте `url` из доверенной конфигурации.
+
+Общий пул читает `NOVA_REDIS_URL` при создании. После изменения настройки
+перезапустите воркеры. До развёртывания проверьте порт и номер базы.
+Нулевой порт или нечисловой номер базы в пути Redis URL теперь вызывают
+`NovaCacheError`. Сообщение об ошибке не содержит адреса с учётными данными.
+
 ## Clearing a shared cache
 
 Redis and async Redis now use the default prefix `nova:cache` for cache data and
