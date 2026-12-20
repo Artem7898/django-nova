@@ -5,6 +5,7 @@ from __future__ import annotations
 from types import UnionType
 from typing import Any, Union, get_args, get_origin
 
+from django.core.exceptions import ObjectDoesNotExist
 from django.db import models
 from pydantic import BaseModel
 
@@ -63,7 +64,17 @@ def _model_to_dict(
 
         if field.is_relation and nested_schema is not None:
             # Access the object only when the selected schema needs it.
-            related = getattr(instance, field.name)
+            try:
+                related = getattr(instance, field.name)
+            except ObjectDoesNotExist:
+                # An empty required FK raises on descriptor access. Let the
+                # schema validate absence, but propagate failures resolving a key.
+                if (
+                    not isinstance(field, models.ForeignKey)
+                    or getattr(instance, field.attname) is not None
+                ):
+                    raise
+                related = None
 
             if related is None:
                 result[field.name] = None

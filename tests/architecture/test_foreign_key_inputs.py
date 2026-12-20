@@ -92,3 +92,69 @@ def test_undeclared_extras_and_nested_values_cannot_supply_a_reference(reference
     assert record.from_pydantic(Extra(owner=42)).owner_id == 7
     with pytest.raises(NovaValidationError):
         record.from_pydantic(Nested(owner=HiddenReference(owner=42)))
+
+
+@pytest.fixture
+def nested_models():
+    class Person(BaseModel):
+        name: str
+
+    class EntrySchema(BaseModel):
+        owner: Person
+        reviewer: Person | None
+
+    with isolate_apps():
+
+        class Author(NovaModel):
+            name = models.CharField(max_length=60)
+
+            class Meta:
+                app_label = "reference_inputs"
+
+        class Entry(NovaModel):
+            owner = models.ForeignKey(Author, on_delete=models.CASCADE)
+            reviewer = models.ForeignKey(
+                Author, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+            )
+            _nova_config = NovaConfig(pydantic_schema=EntrySchema)
+
+            class Meta:
+                app_label = "reference_inputs"
+
+        yield Author, Entry
+
+
+@pytest.mark.parametrize("operation", ["to_pydantic", "save"])
+def test_absent_required_nested_reference_is_a_validation_error(nested_models, operation):
+    _, entry = nested_models
+    item = entry()
+    with pytest.raises(NovaValidationError) as error:
+        getattr(item, operation)()
+    assert "owner" in error.value.details
+
+
+def test_nested_reference_preserves_an_assigned_unsaved_object(nested_models):
+    author, entry = nested_models
+    item = entry(owner=author(name="Ada"))
+    assert item.owner_id is None
+    assert item.to_dict() == {"owner": {"name": "Ada"}, "reviewer": None}
+    assert item.to_pydantic().owner.name == "Ada"
+
+
+@pytest.mark.django_db
+def test_nested_reference_propagates_a_database_failure(nested_models):
+    # No table exists for this isolated model.
+    from django.db import DatabaseError
+
+    _, entry = nested_models
+    with pytest.raises(DatabaseError):
+        entry(owner_id=42).to_pydantic()
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_nested_reference_propagates_async_access_failure(nested_models):
+    from django.core.exceptions import SynchronousOnlyOperation
+
+    _, entry = nested_models
+    with pytest.raises(SynchronousOnlyOperation):
+        entry(owner_id=42).to_pydantic()

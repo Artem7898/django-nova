@@ -58,6 +58,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Support foreign key storage names in projected ORM paths. [N14]
   Пути выборки учитывают имена атрибутов внешних ключей.
 
+- Report missing required relationships through the validation API. [N15]
+  Отсутствие обязательной связи обрабатывается как ошибка валидации.
+
 ## [0.7.0] - 2026-12-20
 
 ### Overview

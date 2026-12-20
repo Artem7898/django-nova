@@ -204,6 +204,16 @@ That may execute SQL if the relation was not loaded. Do not assume that nested
 serialization is safe in an async context without preparing its data. Nested
 M2M and reverse-relation payloads are not implied by the scalar API.
 
+When a required nested reference is missing, `to_pydantic()` and a strict
+`save()` report `NovaValidationError` if the schema requires an object.
+A database failure while fetching a supplied key or a
+`SynchronousOnlyOperation` still propagates to the caller.
+
+Если вложенная схема требует объект, а связь не задана, `to_pydantic()`
+и `save()` со строгой проверкой вызывают `NovaValidationError`.
+При чтении по заданному ключу ошибки БД и `SynchronousOnlyOperation`
+передаются вызывающему коду без изменений.
+
 `from_pydantic()` accepts scalar foreign keys under their Django field name,
 including nullable references and `to_field` values. Nova assigns the storage
 attribute (for example, `owner_id`) without fetching the related row. Nested
