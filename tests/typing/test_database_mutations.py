@@ -1,14 +1,16 @@
 """Exercise destination-specific validation through Django's public model hooks."""
 
+from contextlib import nullcontext
 from datetime import date
 
 import pytest
+from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
 from django.db import connection, models
 from django.test.utils import isolate_apps
 
 from nova import NovaModel
-from nova.validation.database import validation_database
+from nova.validation.database import clean_field, validation_database
 
 pytestmark = pytest.mark.django_db
 
@@ -166,3 +168,48 @@ if hasattr(models, "CompositePrimaryKey"):
         with validation_database(item, "default"), pytest.raises(ValidationError) as error:
             item.validate_unique()
         assert error.value.error_dict["token"][0].code == "unique"
+
+
+@pytest.mark.parametrize("alias", [None, "default"])
+@isolate_apps()
+def test_field_hooks_receive_original_model_and_value(alias):
+    class CustomKey(models.ForeignKey):
+        def clean(self, value, model_instance):
+            return value, model_instance
+
+    class CustomText(models.CharField):
+        def clean(self, value, model_instance):
+            return value, model_instance
+
+    class Invoice(models.Model):
+        target = CustomKey("self", on_delete=models.CASCADE)
+        label = CustomText(max_length=20)
+
+        class Meta:
+            app_label = "tests"
+
+    invoice = Invoice()
+    with validation_database(invoice, alias) if alias else nullcontext():
+        for field, value in [("target", 42), ("label", "paid")]:
+            cleaned, source = clean_field(invoice, Invoice._meta.get_field(field), value)
+            assert source is invoice
+            assert cleaned == value
+
+
+@isolate_apps()
+def test_invalid_reference_preserves_validation_code_and_custom_field_message():
+    class Invoice(models.Model):
+        target = models.ForeignKey(
+            ContentType,
+            on_delete=models.CASCADE,
+            error_messages={"invalid": "Unknown invoice category"},
+        )
+
+        class Meta:
+            app_label = "tests"
+
+    invoice = Invoice()
+    with validation_database(invoice, "default"), pytest.raises(ValidationError) as error:
+        clean_field(invoice, Invoice._meta.get_field("target"), -1)
+    assert error.value.code == "invalid"
+    assert error.value.messages == ["Unknown invoice category"]
