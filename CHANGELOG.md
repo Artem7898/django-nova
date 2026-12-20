@@ -40,6 +40,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Split wide automatic joins into smaller queries. [N08]
   Слишком широкие автоматические соединения разбиваются на несколько запросов.
 
+- Isolate synchronous wrappers and their coroutines on every attempt. [N09]
+  Синхронная обёртка и её корутина выполняются в отдельном контексте каждой попытки.
+
 ## [0.7.0] - 2026-12-20
 
 ### Overview

@@ -57,6 +57,10 @@ class _TaskPayload:
     retry_delay: float = 1.0
     attempts: int = 0
 
+    async def invoke(self) -> Any:
+        """Run even the synchronous part of a wrapper in the attempt's task."""
+        return await self.func(*self.args, **self.kwargs)
+
 
 class AsyncioBackend:
     """Executes tasks using a local asyncio queue, supporting retries and delays."""
@@ -143,7 +147,7 @@ class AsyncioBackend:
         with nova_span("nova.task.execute", task_id=payload.task_id, task_name=task_name) as span:
             start_exec = time.perf_counter()
             try:
-                res = await asyncio.create_task(payload.func(*payload.args, **payload.kwargs))
+                res = await asyncio.create_task(payload.invoke())
             except Exception as exc:
                 result.error = _task_error_category(exc)
                 if payload.attempts < payload.max_retries:

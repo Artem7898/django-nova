@@ -55,8 +55,16 @@ attributes cannot trigger a retry, kill a worker or hide an accepted task ID.
 Handlers should still be idempotent when using retries, because a handler can
 raise after performing an external side effect.
 
-Each worker starts with an empty Python context. Each attempt runs in its own
-task. Pass any needed [request metadata](context.md) explicitly in the payload.
+Each worker starts with an empty Python context. Each attempt calls the handler
+and awaits its coroutine in a separate task. A synchronous wrapper can set a
+`ContextVar` for that coroutine. Retries and other jobs do not inherit the
+binding. Pass any needed [request metadata](context.md) explicitly in the payload.
+
+Каждый воркер начинает работу с пустым контекстом Python. Для каждой попытки
+отдельная задача вызывает обработчик и ожидает его корутину. Корутине доступны
+значения `ContextVar`, заданные синхронной обёрткой. Повторные попытки и другие
+задания их не наследуют. Передавайте нужные [данные запроса](context.md)
+явно в аргументах.
 
 The event in this example is process-local synchronization. It is not a durable
 completion protocol. The default backend does not provide persistence across
