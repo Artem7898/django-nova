@@ -179,6 +179,12 @@ once to each instance. Rebuilding a model from its cached fields could apply
 the same conversion twice. Local memory snapshots and projections that return
 only values remain eligible for caching.
 
+Remote ORM snapshots now use `nova:rows:v2` and separate result keys. Expect
+a cold cache for models and named rows. If Django shares an instance across
+rows on a prefetch path, a cache hit preserves that shared reference within
+the result. Equal primary keys alone do not merge objects. Each read builds
+a fresh graph, so edits remain local to the caller.
+
 Restrict cache access. A writer can still forge data, alter metadata or exhaust
 resources. Never use cached data as proof of identity or authorization.
 
@@ -220,6 +226,13 @@ ORM-кэш использует отдельные ключи. Он сохран
 Восстановление модели из кэшированных полей могло бы повторить преобразование.
 Локальные копии в памяти и запросы, возвращающие только значения полей,
 по-прежнему можно кэшировать.
+
+Удалённые снимки ORM теперь используют формат `nova:rows:v2` и отдельные ключи.
+При первом чтении моделей и именованных кортежей кэш заполнится заново.
+Если при предварительной загрузке Django использует один экземпляр для
+нескольких строк одной связи, чтение из кэша сохраняет общую ссылку внутри
+результата. Само по себе совпадение ключей не объединяет объекты.
+Каждое чтение создаёт независимый набор объектов.
 
 Ограничьте права доступа. Писатель может подменить значения, изменить метаданные
 или исчерпать ресурсы. Не используйте кэш для подтверждения личности или прав.

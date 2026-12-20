@@ -92,16 +92,19 @@ def test_remote_queryset_rebuilds_rows_from_local_schema(transactional_db, remot
     assert cache.get(query) is None
 
 
-def test_remote_queryset_rejects_forged_schema_and_wrong_row_width(transactional_db, remote_pair):
+@pytest.mark.parametrize("version", ["nova:rows:v1", "nova:rows:v2"])
+def test_remote_queryset_rejects_forged_schema_and_wrong_row_width(
+    transactional_db, remote_pair, version
+):
     backend, _ = remote_pair
     query = CachedItem.objects.all()
     cache = QuerySetCache(backend=backend)
     key = cache._generate_key(query)[0]
     for payload in (
         [{"__class__": "untrusted"}],
-        ("nova:rows:v1", ("__class__",), [("untrusted",)]),
+        (version, ("__class__",), [("untrusted",)]),
         (
-            "nova:rows:v1",
+            version,
             (CachedItem._meta.label_lower, ("id", "name", "value"), (), ()),
             [(1, "short")],
         ),
@@ -270,3 +273,51 @@ def test_remote_prefetch_retains_implicitly_loaded_foreign_key(remote_pair, rela
             assert row.author_id == relations.author.pk
             assert row.author.name == "author-old"
         assert len(queries) == 0
+
+
+@pytest.mark.parametrize("plan", ["prefetch", "nested", "mixed", "joined"])
+def test_remote_hit_preserves_shared_prefetch_objects_per_read(remote_pair, relations, plan):
+    backend, make = remote_pair
+    second = relations.Article.objects.create(title="second", author=relations.author)
+    relations.Comment.objects.create(article=second, text="second-comment")
+    articles = relations.Article.objects.order_by("pk")
+    comments = relations.Comment.objects.order_by("pk")
+    query = {
+        "prefetch": articles.prefetch_related("author__profile"),
+        "nested": comments.prefetch_related("article__author__profile"),
+        "mixed": comments.select_related("article").prefetch_related("article__author__profile"),
+        "joined": articles.select_related("author__profile"),
+    }[plan]
+
+    def authors(rows):
+        return [row.article.author if plan in ("nested", "mixed") else row.author for row in rows]
+
+    expected = authors(QuerySetCache(backend=backend).get_or_set(query))
+    assert (expected[0] is expected[1]) is (plan != "joined")
+    peer = QuerySetCache(backend=make())
+    with CaptureQueriesContext(connection) as queries:
+        left, right = authors(peer.get(query))
+        assert (left is right) is (expected[0] is expected[1])
+        assert (left.profile is right.profile) is (expected[0].profile is expected[1].profile)
+        assert left.profile.author is left
+        left.name = "changed"
+        if plan != "joined":
+            assert right.name == "changed"
+        fresh = authors(peer.get(query))
+        assert fresh[0] is not left
+        assert fresh[0].name == "author-old"
+    assert len(queries) == 0
+
+
+@pytest.mark.parametrize("reference", [-1, 0, 1, True])
+def test_remote_reference_requires_an_earlier_row_of_the_same_plan(
+    remote_pair, relations, reference
+):
+    backend, _ = remote_pair
+    cache = QuerySetCache(backend=backend)
+    query = relations.Article.objects.prefetch_related("author")
+    cache.get_or_set(query)
+    key = cache._generate_key(query)[0]
+    version, schema, [article] = backend.get(key)
+    backend.set(key, (version, schema, [(*article[:-1], reference)]))
+    assert cache.get(query) is None

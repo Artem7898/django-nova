@@ -444,7 +444,7 @@ class QuerySetCache[T: django_models.Model]:
         if getattr(self._state.backend, "requires_data_rows", False) is True:
             rows = remote_rows(queryset, compiler)
             # Keep the new wire format separate during a rolling deployment.
-            result_shape += ("data-v1",)
+            result_shape += ("data-v2" if rows is not None else "data-v1",)
         generations = self._read_generations(tuple(sorted(scopes)))
         digest = _query_digest((full_name, sql, params, result_shape, prefetches, generations))
         key = f"{_database_prefix(db)}{digest}"

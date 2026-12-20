@@ -19,7 +19,8 @@ from django.db.models.utils import create_namedtuple_class
 
 from .dependencies import UncacheableQueryError, relation_field
 
-_VERSION = "nova:rows:v1"
+_VERSION = "nova:rows:v2"
+type _EncodedRow = tuple[Any, ...] | int
 
 
 def _columns(row: Any, width: int) -> tuple[Any, ...]:
@@ -47,23 +48,34 @@ class _Model:
         nested = tuple((name, child.schema()) for name, (_, child) in self.relations.items())
         return self.model._meta.label_lower, self.fields, self.annotations, nested
 
-    def encode(self, row: Any) -> tuple[Any, ...]:
+    def encode(self, row: Any, seen: dict[tuple[int, int], int]) -> _EncodedRow:
+        # Retain sharing within a relation path without merging distinct SQL
+        # instances with equal primary keys. Only traversal offsets go on wire.
+        identity = (id(self), id(row))
+        if identity in seen:
+            return seen[identity]
+        seen[identity] = len(seen)
         # Never trigger a deferred descriptor or store private model state.
         values = [row.__dict__[name] for name in self.fields + self.annotations]
         for name, (relation, child) in self.relations.items():
             if relation.one_to_many or relation.many_to_many:
                 related = row._prefetched_objects_cache[_cache_name(relation, name)]
-                values.append([child.encode(item) for item in related._result_cache])
+                values.append([child.encode(item, seen) for item in related._result_cache])
             else:
                 obj = relation.get_cached_value(row)
-                values.append(None if obj is None else child.encode(obj))
+                values.append(None if obj is None else child.encode(obj, seen))
         return tuple(values)
 
-    def decode(self, row: Any, db: str) -> Any:
+    def decode(self, row: Any, db: str, seen: list[tuple[_Model, Any]]) -> Any:
+        if type(row) is int:
+            if not 0 <= row < len(seen) or seen[row][0] is not self:
+                raise ValueError("Invalid cached row reference")
+            return seen[row][1]
         count = len(self.fields)
         end = count + len(self.annotations)
         values = _columns(row, end + len(self.relations))
         instance = self.model.from_db(db, self.fields, values[:count])
+        seen.append((self, instance))
         for name, value in zip(self.annotations, values[count:end], strict=True):
             setattr(instance, name, value)
         for name, data in zip(self.relations, values[end:], strict=True):
@@ -71,7 +83,7 @@ class _Model:
             if relation.one_to_many or relation.many_to_many:
                 if type(data) is not list:
                     raise ValueError("Invalid prefetched rows")
-                items = [child.decode(item, db) for item in cast("list[Any]", data)]
+                items = [child.decode(item, db, seen) for item in cast("list[Any]", data)]
                 if relation.one_to_many:
                     for item in items:
                         relation.field.set_cached_value(item, instance)
@@ -82,7 +94,7 @@ class _Model:
                 cache = instance.__dict__.setdefault("_prefetched_objects_cache", {})
                 cache[_cache_name(relation, name)] = related
             else:
-                obj = None if data is None else child.decode(data, db)
+                obj = None if data is None else child.decode(data, db, seen)
                 relation.set_cached_value(instance, obj)
                 if obj is not None and relation.one_to_one:
                     relation.remote_field.set_cached_value(obj, instance)
@@ -115,10 +127,11 @@ class RemoteRows:
     model: _Model | None = None
     names: tuple[str, ...] = ()
 
-    def encode(self, rows: list[Any]) -> tuple[str, tuple[Any, ...], list[tuple[Any, ...]]]:
+    def encode(self, rows: list[Any]) -> tuple[str, tuple[Any, ...], list[_EncodedRow]]:
         if self.model is None:
             return _VERSION, self.names, [tuple(row) for row in rows]
-        return _VERSION, self.model.schema(), [self.model.encode(row) for row in rows]
+        seen: dict[tuple[int, int], int] = {}
+        return _VERSION, self.model.schema(), [self.model.encode(row, seen) for row in rows]
 
     def decode(self, payload: Any) -> list[Any] | None:
         try:
@@ -132,7 +145,8 @@ class RemoteRows:
                 row_type = create_namedtuple_class(*self.names)
                 return [row_type._make(_columns(row, len(self.names))) for row in rows]
             if schema == self.model.schema():
-                return [self.model.decode(row, self.db) for row in rows]
+                seen: list[tuple[_Model, Any]] = []
+                return [self.model.decode(row, self.db, seen) for row in rows]
         except ValueError:
             return None
         return None
