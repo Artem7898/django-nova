@@ -4,14 +4,14 @@ from types import SimpleNamespace
 
 import pytest
 from django.db import connections, models
-from django.db.models.sql.compiler import SQLCompiler
 from django.test.utils import isolate_apps
 
 from nova.query import planner
+from tests.query.projection import bounded_projection
 
 
 @isolate_apps()
-def test_partial_join_search_is_bounded_and_keeps_the_largest_safe_prefix(monkeypatch):
+def test_partial_join_search_is_bounded_and_keeps_the_largest_safe_prefix():
     class Target(models.Model):
         class Meta:
             app_label = "tests"
@@ -22,18 +22,8 @@ def test_partial_join_search_is_bounded_and_keeps_the_largest_safe_prefix(monkey
     fields["Meta"] = type("Meta", (), {"app_label": "tests"})
     wide = type("Wide", (models.Model,), fields)
     requested = wide.objects.select_related(*reversed(paths))
-    compile_select = SQLCompiler.pre_sql_setup
-    probes = 0
-
-    def bounded_compile(compiler, *args, **kwargs):
-        nonlocal probes
-        probes += 1
-        # One probe for the original query, followed by a binary search.
-        assert probes <= 1 + len(paths).bit_length(), "SQL projection search failed to converge"
-        return compile_select(compiler, *args, **kwargs)
-
-    monkeypatch.setattr(SQLCompiler, "pre_sql_setup", bounded_compile)
-    fitted, overflow = planner._fit_projection(requested, paths[::-1], False)
+    with bounded_projection(len(paths)):
+        fitted, overflow = planner._fit_projection(requested, paths[::-1], False)
     assert set(fitted.query.select_related) == set(paths[:63])
     assert set(overflow) == set(paths[63:])
     assert set(requested.query.select_related) == set(paths)
@@ -62,7 +52,8 @@ def test_projection_respects_the_selected_database_column_limit(vendor, limit, e
     try:
         annotations = {f"extra{i}": models.Value(1) for i in range(limit + excess - 3)}
         requested = Parent.objects.using(alias).annotate(**annotations).select_related("target")
-        fitted, overflow = planner._fit_projection(requested, ["target"], False)
+        with bounded_projection(1):
+            fitted, overflow = planner._fit_projection(requested, ["target"], False)
         assert overflow == (["target"] if excess else [])
         assert bool(fitted.query.select_related) is (not excess)
         assert fitted.db == alias

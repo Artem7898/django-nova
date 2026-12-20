@@ -10,6 +10,7 @@ from pydantic import create_model
 
 from nova import NovaConfig, NovaModel
 from nova.async_orm import AsyncNovaManager
+from tests.query.projection import bounded_projection
 
 
 @pytest.mark.django_db(transaction=True)
@@ -47,7 +48,8 @@ def test_wide_sibling_tree_keeps_every_branch(depth, django_assert_num_queries):
                 ]
             )
 
-        query = Person.objects.filter(pk=mother.pk).auto()
+        with bounded_projection(63):
+            query = Person.objects.filter(pk=mother.pk).auto()
         row = query.get()
         assert str(query.query).count(" JOIN ") <= 63
         if depth == 5:
@@ -127,7 +129,7 @@ def test_budget_counts_physical_tables_and_selected_columns(inherited, django_as
                 assert leaf.name == "0"
 
         original = Branch.objects.filter(pk=node.pk)
-        with django_assert_num_queries(0):
+        with django_assert_num_queries(0), bounded_projection(63):
             query = original.auto()
         row = query.get()
         assert str(query.query).count(" JOIN ") <= 63
@@ -205,7 +207,7 @@ def test_ordering_join_counts_toward_table_limit(ordering, django_assert_num_que
             for index in range(63):
                 assert [getattr(row, f"label_{index}").name for row in rows] == expected
 
-        with django_assert_num_queries(0):
+        with django_assert_num_queries(0), bounded_projection(63):
             query = ordered(Labels.objects).auto()
         rows = list(query)
         assert str(query.query).count(" JOIN ") == 63
