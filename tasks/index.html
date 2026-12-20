@@ -1745,8 +1745,15 @@ draining accepted work. You can await <code>stop()</code> again to observe compl
 attributes cannot trigger a retry, kill a worker or hide an accepted task ID.
 Handlers should still be idempotent when using retries, because a handler can
 raise after performing an external side effect.</p>
-<p>Each worker starts with an empty Python context. Each attempt runs in its own
-task. Pass any needed <a href="../context/">request metadata</a> explicitly in the payload.</p>
+<p>Each worker starts with an empty Python context. Each attempt calls the handler
+and awaits its coroutine in a separate task. A synchronous wrapper can set a
+<code>ContextVar</code> for that coroutine. Retries and other jobs do not inherit the
+binding. Pass any needed <a href="../context/">request metadata</a> explicitly in the payload.</p>
+<p>Каждый воркер начинает работу с пустым контекстом Python. Для каждой попытки
+отдельная задача вызывает обработчик и ожидает его корутину. Корутине доступны
+значения <code>ContextVar</code>, заданные синхронной обёрткой. Повторные попытки и другие
+задания их не наследуют. Передавайте нужные <a href="../context/">данные запроса</a>
+явно в аргументах.</p>
 <p>The event in this example is process-local synchronization. It is not a durable
 completion protocol. The default backend does not provide persistence across
 process restarts; shutdown, retries, and failure handling must match your
@@ -1788,6 +1795,10 @@ finite lifetime when constructing the engine. Set any option to <code>None</code
 that limit independently. To restore the previous behavior for your own engine,
 use <code>NovaTaskEngine(max_pending=None, max_results=None, result_ttl=None)</code>.
 Unlimited queues and results can exhaust memory.</p>
+<p>An idle worker releases its references to the previous job's arguments and
+result before waiting for more work. Its completion callback starts with an
+empty context. A result can still keep its inputs alive until eviction if the
+handler returns them. Application references can outlive the result TTL.</p>
 <h2 id="_1">Лимиты очереди и результатов</h2>
 <p>Раньше все три ограничения были отключены. Теперь для каждого экземпляра
 <code>AsyncioBackend</code>, в том числе в стандартном <code>NovaTaskEngine</code>, действуют лимиты.</p>
@@ -1824,6 +1835,11 @@ Unlimited queues and results can exhaust memory.</p>
 отдельно значением <code>None</code>. Чтобы вернуть прежнее поведение для своего экземпляра,
 используйте <code>NovaTaskEngine(max_pending=None, max_results=None, result_ttl=None)</code>.
 Без ограничений очередь и результаты могут исчерпать память.</p>
+<p>Перед ожиданием следующего задания воркер освобождает свои ссылки на аргументы
+и результат предыдущего. Функция завершения воркера получает пустой контекст.
+Если обработчик вернул входные данные, они могут храниться вместе с результатом
+до его удаления. Приложение может сохранять собственные ссылки и после истечения
+срока хранения.</p>
 <h2 id="handling-task-failures">Handling task failures</h2>
 <p>For the built-in asyncio backend, use <code>status</code> and <code>attempts</code> to track retries.
 During <code>RETRYING</code> and <code>FAILED</code>, <code>TaskResult.error</code> contains one category from
@@ -1832,6 +1848,9 @@ During <code>RETRYING</code> and <code>FAILED</code>, <code>TaskResult.error</co
 cancellation it is <code>None</code>, including after a retry. Remove any code that parses
 exception messages. Use the task ID to correlate diagnostics. The handler's
 return value remains application data and can be sensitive.</p>
+<p>If a logging handler raises an ordinary exception while reporting a retry or
+final failure, the worker continues processing the queue. The log entry can be
+lost. The retry policy and task status stay unchanged.</p>
 <h2 id="_2">Обработка ошибок задач</h2>
 <p>В стандартном бэкенде asyncio отслеживайте повторы по <code>status</code> и <code>attempts</code>.
 В состояниях <code>RETRYING</code> и <code>FAILED</code> поле <code>TaskResult.error</code> содержит одну из
@@ -1840,6 +1859,9 @@ return value remains application data and can be sensitive.</p>
 выполнения или отмены в нём будет <code>None</code>, в том числе после повтора. Удалите
 разбор текста исключений и связывайте диагностические записи по ID задачи.
 Результат, который возвращает сам обработчик, может содержать закрытые данные.</p>
+<p>Если при записи о повторе или окончательном отказе обработчик журнала
+выбрасывает обычное исключение, воркер продолжает обрабатывать очередь.
+Запись может потеряться. Правила повтора и статус задачи сохраняются.</p>
 <h2 id="api">API</h2>
 
 

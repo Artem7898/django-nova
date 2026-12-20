@@ -1440,6 +1440,10 @@ uv add 'django-nova[fastapi]'
 uv add 'django-nova[graphql]'
 uv add 'django-nova[observability]'
 </code></pre>
+<p>For the <a href="../caching/#remote-cache-migration">Memcached example</a>, install
+<code>pymemcache</code> alongside Django Nova with <code>uv add django-nova pymemcache</code>.</p>
+<p>Для работы с Memcached установите клиент отдельно командой
+<code>uv add django-nova pymemcache</code>.</p>
 <p>Installing an extra supplies dependencies; it does not configure a service,
 start a worker, or confirm an adapter's runtime stability.</p>
 <p>Extend the existing Django settings with Nova and your application:</p>

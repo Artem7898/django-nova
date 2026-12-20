@@ -568,6 +568,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Enable and connect">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#migrating-default-caches" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Migrating default caches
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Переход на новые настройки кэша
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -593,13 +621,41 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#_1" class="md-nav__link">
+  <a href="#_2" class="md-nav__link">
     <span class="md-ellipsis">
       
         Переход на новый формат удалённого кэша
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Переход на новый формат удалённого кэша">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#choosing-a-redis-database" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Choosing a Redis database
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#redis" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Выбор базы Redis
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -1402,6 +1458,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Enable and connect">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#migrating-default-caches" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Migrating default caches
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Переход на новые настройки кэша
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1427,13 +1511,41 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#_1" class="md-nav__link">
+  <a href="#_2" class="md-nav__link">
     <span class="md-ellipsis">
       
         Переход на новый формат удалённого кэша
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Переход на новый формат удалённого кэша">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#choosing-a-redis-database" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Choosing a Redis database
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#redis" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Выбор базы Redis
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -1527,11 +1639,55 @@ release.</p>
 <p>Set <code>cache_enabled=True</code> in the model's <code>NovaConfig</code>. Nova's app configuration
 connects invalidation for enabled models at Django startup. The default
 <code>QuerySetCache</code> and <code>get_default_cache()</code> share the default process-local state.</p>
-<p>The instance filling a cache miss sets the lifetime of that entry with its
-<code>ttl</code> argument (default 300 seconds), even when sharing the default backend.
-This explicit TTL overrides the memory backend's own default. A hit by another
-instance keeps the original deadline. Use separate backends if readers need
-different freshness guarantees.</p>
+<h3 id="migrating-default-caches">Migrating default caches</h3>
+<p>Before upgrading, check the Django settings below. Both <code>get_default_cache()</code>
+and <code>QuerySetCache()</code> now apply them when initializing the shared cache.
+Restart every reader and writer after changing settings.</p>
+<pre><code class="language-python">NOVA_CACHE_BACKEND = &quot;memory&quot;
+NOVA_CACHE_TTL = 300
+NOVA_CACHE_MAXSIZE = 1000
+</code></pre>
+<p>These values preserve the previous QuerySet defaults. A flat setting overrides
+the corresponding legacy <code>NOVA["CACHE_BACKEND"]</code> or <code>NOVA["CACHE_TTL"]</code>.
+The limit controls memory entries or the local dependency index for other
+backends. The TTL is in seconds. The instance filling a miss can override it
+with <code>QuerySetCache(ttl=30)</code>. A hit keeps its initial deadline. An explicitly
+supplied backend uses its own state and a 300-second QuerySet TTL unless overridden.</p>
+<p>Supported names are <code>memory</code>, <code>null</code>, <code>redis</code>, <code>memcached</code> and <code>django</code>.
+The null backend stores data locally. QuerySetCache wrappers sharing one null
+backend share the deadline set by the wrapper that filled each entry.
+Redis uses <code>NOVA_REDIS_URL</code>. Memcached uses its default local server.
+The Django adapter delegates serialization and clearing to the default Django
+cache. Use an isolated, trusted store for that adapter. Supply a backend
+explicitly for custom servers or namespaces.</p>
+<p>With <code>NOVA_CACHE_BACKEND = "django"</code>, QuerySet invalidation is process-local.
+Each initialization of the default cache uses a fresh result namespace.
+Resetting the default leaves unrelated alias entries intact. Old results
+expire according to their TTL. For cross-process invalidation use the native
+Redis or Memcached backend.</p>
+<h3 id="_1">Переход на новые настройки кэша</h3>
+<p>До обновления проверьте настройки Django из примера выше. Теперь
+<code>get_default_cache()</code> и <code>QuerySetCache()</code> применяют их при создании общего
+кэша. После изменения настроек перезапустите всех читателей и писателей.
+Значения из примера сохраняют прежнее поведение QuerySet. Явные настройки
+имеют приоритет над <code>NOVA["CACHE_BACKEND"]</code> и <code>NOVA["CACHE_TTL"]</code>.
+Лимит ограничивает число записей в памяти или размер локального индекса
+остальных бэкендов. Срок задаётся в секундах. <code>QuerySetCache(ttl=30)</code>
+переопределяет срок новых записей. При попадании срок остаётся прежним.
+С явно переданным бэкендом используется отдельное состояние и срок 300 секунд,
+если не указан другой.</p>
+<p>Поддерживаются <code>memory</code>, <code>null</code>, <code>redis</code>, <code>memcached</code> и <code>django</code>.
+Бэкенд null хранит данные локально. Все экземпляры QuerySetCache с одним
+бэкендом null используют срок, заданный при записи результата.
+Redis использует <code>NOVA_REDIS_URL</code>. Memcached подключается к стандартному
+локальному серверу. Адаптер Django делегирует сериализацию и очистку
+стандартному кэшу Django. Для него используйте изолированное доверенное
+хранилище. Для других адресов или пространств ключей задайте бэкенд явно.</p>
+<p>При <code>NOVA_CACHE_BACKEND = "django"</code> инвалидация QuerySet действует в рамках
+одного процесса. При каждом создании кэша по умолчанию Nova выбирает новое
+пространство ключей. Сброс кэша по умолчанию сохраняет посторонние записи.
+Старые результаты остаются до истечения TTL. Для инвалидации между процессами
+используйте встроенный бэкенд Redis или Memcached.</p>
 <p>For a custom backend, create a cache at application startup and connect
 invalidation to that same cache in every reader and writer process:</p>
 <pre><code class="language-python">from nova.cache.invalidation import connect_invalidation
@@ -1562,6 +1718,16 @@ through tables. Save/delete signals and supported M2M manager changes invalidate
 those scopes. Query plans whose dependencies cannot be determined use uncached
 execution; custom <code>Prefetch</code>, raw SQL, subqueries, and routing can cross that
 boundary. Review <code>nova.cache.dependencies</code> when introducing a new query shape.</p>
+<p>For multi-table inheritance, each model loaded along a supported prefetch path
+also depends on its concrete ancestors. If <code>Edition</code> inherits <code>title</code> from
+<code>Publication</code>, saving a <code>Publication</code> invalidates cached
+<code>Shelf.objects.prefetch_related("edition")</code> results after commit. A rollback
+preserves the cached results.</p>
+<p>При многотабличном наследовании для каждой модели в поддерживаемом пути
+<code>prefetch_related()</code> кэш учитывает и таблицы её предков. Если <code>Edition</code>
+наследует поле <code>title</code> от <code>Publication</code>, то после фиксации изменений
+<code>Publication</code> кэш сбрасывает результаты <code>Shelf.objects.prefetch_related("edition")</code>.
+При откате транзакции результаты остаются в кэше.</p>
 <p>Selected annotations bypass the cache because identical SQL can produce different
 Python values through Django's output field converters. The only exception is a
 plain <code>Value</code> with an uncustomized <code>JSONField</code>. Result keys use namespace
@@ -1590,6 +1756,12 @@ bytes are cache misses. The decoder never falls back to pickle.</p>
    only as an explicit, temporary opt-in for an isolated legacy deployment
    where every writer is trusted to execute Python code.</li>
 </ol>
+<p>Install the clients before running the example. The <code>cache</code> extra supplies
+the Redis client. For Memcached install <code>pymemcache</code> separately.</p>
+<p>Перед запуском примера установите клиенты. В набор <code>cache</code> входит клиент
+Redis. Для Memcached отдельно установите <code>pymemcache</code>.</p>
+<pre><code class="language-bash">uv add 'django-nova[cache]' pymemcache
+</code></pre>
 <pre><code class="language-python">from nova.cache.backends.memcached import MemcachedCacheBackend
 from nova.cache.backends.redis import RedisCacheBackend
 from nova.cache.queryset_cache import QuerySetCache
@@ -1606,10 +1778,21 @@ through <code>QuerySetCache</code>. A raw backend read returns data without hydr
 Wrappers should forward the backend's <code>requires_data_rows</code> property. Queries with
 <code>FilteredRelation</code>, managers bound to a parent instance, and prefetches combined
 with <code>only()</code> or <code>defer()</code> use the database to preserve Django's relation state.
-Unsupported field values also bypass caching. Local memory snapshots are unchanged.</p>
+Unsupported field values also bypass caching.</p>
+<p>If any model loaded by the query overrides or inherits a custom <code>from_db()</code>,
+the default remote cache bypasses the entire query. This includes nested
+<code>select_related()</code> and <code>prefetch_related()</code> paths. Django applies the loader
+once to each instance. Rebuilding a model from its cached fields could apply
+the same conversion twice. Local memory snapshots and projections that return
+only values remain eligible for caching.</p>
+<p>Remote ORM snapshots now use <code>nova:rows:v2</code> and separate result keys. Expect
+a cold cache for models and named rows. If Django shares an instance across
+rows on a prefetch path, a cache hit preserves that shared reference within
+the result. Equal primary keys alone do not merge objects. Each read builds
+a fresh graph, so edits remain local to the caller.</p>
 <p>Restrict cache access. A writer can still forge data, alter metadata or exhaust
 resources. Never use cached data as proof of identity or authorization.</p>
-<h2 id="_1">Переход на новый формат удалённого кэша</h2>
+<h2 id="_2">Переход на новый формат удалённого кэша</h2>
 <p>Redis, асинхронный Redis и Memcached по умолчанию используют <code>SafeSerializer</code>.
 Формат <code>nova:safe:v1:</code> хранит JSON с метками для кортежей, байтов, конечных
 <code>Decimal</code>, UUID, дат, времени и интервалов. Поддерживаются также обычные
@@ -1637,10 +1820,52 @@ resources. Never use cached data as proof of identity or authorization.</p>
 <code>requires_data_rows</code>. Для запросов с <code>FilteredRelation</code>, менеджеров
 с привязанным родительским объектом и сочетания <code>prefetch_related()</code> с <code>only()</code>
 или <code>defer()</code> Nova обращается к БД, чтобы сохранить состояние связей Django.
-Неподдерживаемые значения полей также не кэшируются. Локальные копии в памяти
-работают по-прежнему.</p>
+Неподдерживаемые значения полей также не кэшируются.</p>
+<p>Если хотя бы одна загружаемая модель переопределяет <code>from_db()</code> или наследует
+пользовательскую реализацию этого метода, Nova обходит стандартный удалённый
+кэш для всего запроса. Это относится и к вложенным связям в <code>select_related()</code>
+и <code>prefetch_related()</code>. Django применяет метод один раз к каждому экземпляру.
+Восстановление модели из кэшированных полей могло бы повторить преобразование.
+Локальные копии в памяти и запросы, возвращающие только значения полей,
+по-прежнему можно кэшировать.</p>
+<p>Удалённые снимки ORM теперь используют формат <code>nova:rows:v2</code> и отдельные ключи.
+При первом чтении моделей и именованных кортежей кэш заполнится заново.
+Если при предварительной загрузке Django использует один экземпляр для
+нескольких строк одной связи, чтение из кэша сохраняет общую ссылку внутри
+результата. Само по себе совпадение ключей не объединяет объекты.
+Каждое чтение создаёт независимый набор объектов.</p>
 <p>Ограничьте права доступа. Писатель может подменить значения, изменить метаданные
 или исчерпать ресурсы. Не используйте кэш для подтверждения личности или прав.</p>
+<h3 id="choosing-a-redis-database">Choosing a Redis database</h3>
+<p>Check calls to <code>RedisCacheBackend(url=...)</code> and <code>AsyncRedisCacheBackend(url=...)</code>
+before upgrading. Older versions ignored the deprecated argument. It now
+selects an independent pool for that URL. If both are supplied, <code>client</code>
+takes precedence. With neither, the backend uses Nova's shared client.
+For a custom address, create the client explicitly and keep it for the
+application lifetime. Set <code>url</code> from trusted configuration.</p>
+<p>The shared pool reads <code>NOVA_REDIS_URL</code> when it is created. Restart workers
+after changing that setting. Check the port and database before deployment.
+A zero port or a nonnumeric database path in a Redis URL now raises
+<code>NovaCacheError</code>. The error omits the URL to protect credentials.</p>
+<pre><code class="language-python">from redis import Redis
+from redis.asyncio import Redis as AsyncRedis
+from nova.cache.backends.redis import RedisCacheBackend
+from nova.cache.backends.redis_backend import AsyncRedisCacheBackend
+
+sync_cache = RedisCacheBackend(client=Redis.from_url(url))
+async_cache = AsyncRedisCacheBackend(client=AsyncRedis.from_url(url))
+</code></pre>
+<h3 id="redis">Выбор базы Redis</h3>
+<p>Перед обновлением проверьте вызовы <code>RedisCacheBackend(url=...)</code> и
+<code>AsyncRedisCacheBackend(url=...)</code>. Раньше устаревший аргумент игнорировался.
+Теперь он задаёт адрес и базу для отдельного пула. Если указаны оба
+аргумента, приоритет имеет <code>client</code>. Без аргументов используется общий клиент
+Nova. Для своего адреса явно создайте клиент на время работы приложения,
+как в примере выше. Получайте <code>url</code> из доверенной конфигурации.</p>
+<p>Общий пул читает <code>NOVA_REDIS_URL</code> при создании. После изменения настройки
+перезапустите воркеры. До развёртывания проверьте порт и номер базы.
+Нулевой порт или нечисловой номер базы в пути Redis URL теперь вызывают
+<code>NovaCacheError</code>. Сообщение об ошибке не содержит адреса с учётными данными.</p>
 <h2 id="clearing-a-shared-cache">Clearing a shared cache</h2>
 <p>Redis and async Redis now use the default prefix <code>nova:cache</code> for cache data and
 generation keys. Upgrade readers and writers together. Existing entries under
@@ -1678,7 +1903,19 @@ raises <code>NovaCacheError</code>. Only an explicit
 <h2 id="failures-and-object-ownership">Failures and object ownership</h2>
 <p>The built-in memory backend removes reverse-index entries when cache values
 expire or are evicted. Expiry is lazy. Failed deletes stay indexed for retry.
-Other backends may evict entries independently of the local dependency index.</p>
+For other backends, the local dependency index retains at most 1,000 result
+keys by default. A miss drops the matching entry. Observing a changed shared
+generation drops all entries for the old token. At capacity, the oldest entry
+leaves the index. For backends without shared generations, Nova first deletes
+the cached value and skips new entries if deletion fails. A nonpositive
+<code>QuerySetCache</code> TTL prevents new fills, including on the null backend.</p>
+<p>Для бэкендов, кроме встроенного кэша в памяти, локальный индекс зависимостей
+по умолчанию хранит до 1 000 ключей. Промах удаляет запись из индекса.
+При обнаружении смены поколения Nova удаляет записи с прежним токеном.
+При достижении лимита из индекса выбывает старейшая запись. Если бэкенд
+не поддерживает общие поколения, Nova сначала удаляет само значение.
+При ошибке удаления новые записи не добавляются. При неположительном TTL
+<code>QuerySetCache</code> не записывает новые результаты даже для бэкенда null.</p>
 <p>Generation metadata must be available before shared results can be trusted.
 Metadata loss and failed operations are handled conservatively, but cache
 invalidation cannot guarantee immediate notification to remote processes during

@@ -526,6 +526,34 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#writes-across-databases" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Writes across databases
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Writes across databases">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Запись в несколько баз данных
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#generated-and-explicit-schemas" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -553,6 +581,17 @@
     <span class="md-ellipsis">
       
         Переход на 0.7.0 для длительностей и целых чисел
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#typedfield-migration-metadata" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TypedField migration metadata
       
     </span>
   </a>
@@ -1383,6 +1422,34 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#writes-across-databases" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Writes across databases
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Writes across databases">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Запись в несколько баз данных
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#generated-and-explicit-schemas" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1410,6 +1477,17 @@
     <span class="md-ellipsis">
       
         Переход на 0.7.0 для длительностей и целых чисел
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#typedfield-migration-metadata" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TypedField migration metadata
       
     </span>
   </a>
@@ -1505,15 +1583,63 @@ write database, using <code>SELECT FOR UPDATE</code> where supported. Nova valid
 A clean hook that changes this projected row requires a full save. Validators
 and clean hooks should be free of side effects because they can run twice.
 Use database constraints to guard invariants across writers and save hooks.</p>
+<p>This includes changes made in place to a nested JSON object or array. If
+<code>clean()</code> copies a quantity into a JSON snapshot, save both fields together
+or use a full save. A rejected partial update leaves the stored row unchanged.</p>
+<p>Проверка учитывает изменения внутри вложенных объектов и массивов JSON.
+Если <code>clean()</code> копирует количество в JSON, сохраняйте оба поля вместе
+или выполните полное сохранение. При отказе в частичном обновлении строка
+в базе данных останется без изменений.</p>
 <p><code>QuerySet.update()</code>,
 <code>bulk_create()</code>, and <code>bulk_update()</code> bypass model <code>save()</code> and its validation.
 Directly calling <code>clean()</code> also omits the preceding field-conversion stage.</p>
+<h2 id="writes-across-databases">Writes across databases</h2>
+<p>For <code>save()</code> and <code>asave()</code>, Nova runs Django's <code>unique</code>, <code>unique_together</code>,
+<code>unique_for_date</code>, <code>unique_for_month</code>, <code>unique_for_year</code> and model constraint
+checks on the write database. An explicit <code>using=</code> takes precedence over the
+write router. Both checks of a partial save use that database. For example,
+<code>invoice.save(using="billing", update_fields=["number"])</code> checks uniqueness
+in <code>billing</code> even when the read router would select a replica.</p>
+<p>Check existing data on each database when upgrading. Earlier versions could
+miss a duplicate in the destination or reject a value used only elsewhere.
+Use a database constraint for guarantees across concurrent writers.
+Django's <code>unique_for_*</code> checks alone don't create a unique index.</p>
+<p>Nova still calls your validation hooks. Call <code>super()</code> in overrides to keep
+Django's checks. Standalone validation, foreign key field validation and
+queries written inside application hooks keep their own routing rules.</p>
+<h3 id="_1">Запись в несколько баз данных</h3>
+<p>При вызове <code>save()</code> или <code>asave()</code> Nova проверяет <code>unique</code>, <code>unique_together</code>,
+<code>unique_for_date</code>, <code>unique_for_month</code>, <code>unique_for_year</code> и ограничения модели
+в базе записи. Явный параметр <code>using=</code> имеет приоритет перед роутером записи.
+Обе проверки при частичном сохранении используют эту же базу. Например,
+<code>invoice.save(using="billing", update_fields=["number"])</code> проверит уникальность
+в <code>billing</code>, даже если роутер чтения обычно выбирает реплику.</p>
+<p>При обновлении проверьте данные в каждой базе. Раньше проверка могла
+пропустить дубликат в целевой базе или отклонить значение, занятое только
+в другой базе. Для защиты от одновременных записей нужны ограничения БД.
+Проверки <code>unique_for_*</code> сами по себе не создают уникального индекса.</p>
+<p>Nova по-прежнему вызывает ваши методы валидации. При переопределении
+вызывайте <code>super()</code>, чтобы сохранить проверки Django. Отдельные вызовы
+валидации, проверки полей внешних ключей и запросы в прикладном коде
+сохраняют собственные правила маршрутизации.</p>
 <h2 id="generated-and-explicit-schemas">Generated and explicit schemas</h2>
 <p>The field compiler resolves supported Django types through their class hierarchy.
 Unknown fields use <code>Any</code>, which preserves values without a specialized Pydantic
 type check. Nullable fields, generated timestamps, primary keys, defaults, and
 Decimal digit constraints are handled separately. Callable defaults are retained
 as factories rather than evaluated while compiling a schema.</p>
+<p>When a generated schema fills in a Django field default, it validates the
+value just as it would an explicit input. For example,
+<code>schema.model_validate({})</code> converts a duration default of <code>"PT1M30S"</code> to
+a 90-second <code>timedelta</code>. Invalid defaults can now raise Pydantic's
+<code>ValidationError</code>. Each missing field invokes its factory once. Supplied
+fields skip their factories, and defaulted fields stay out of <code>model_fields_set</code>.</p>
+<p>При подстановке значения Django по умолчанию автосхема проверяет его по тем
+же правилам, что и явный ввод. Например, <code>schema.model_validate({})</code>
+преобразует длительность <code>"PT1M30S"</code> в <code>timedelta</code> на 90 секунд. Некорректное
+значение по умолчанию теперь может вызвать <code>ValidationError</code> Pydantic.
+Фабрика вызывается один раз для пропущенного поля и не вызывается при явном
+вводе. Поля с подставленными значениями не попадают в <code>model_fields_set</code>.</p>
 <p>A generated <code>JSONField</code> schema accepts objects, arrays, strings, numbers and
 booleans. Top-level <code>None</code> requires <code>null=True</code> on a regular JSON field. JSON
 values nested in arrays or objects can still contain null. Django's field
@@ -1572,6 +1698,13 @@ class LegacyInterval(BaseModel):
    которые нужно передавать без преобразования. Для примера выше добавьте
    в модель <code>_nova_config = NovaConfig(pydantic_schema=LegacyInterval)</code>.</li>
 </ol>
+<h3 id="typedfield-migration-metadata">TypedField migration metadata</h3>
+<p>The first item returned by <code>TypedField.deconstruct()</code> is the Django field
+name (<code>str | None</code>). An unnamed field or its unbound clone returns <code>None</code>.
+After Django assigns a name, that item is a string.</p>
+<p>Первый элемент результата <code>TypedField.deconstruct()</code> содержит имя поля
+Django (<code>str | None</code>). У поля без имени и его непривязанной копии это
+<code>None</code>. Когда Django назначает имя, поле возвращает строку.</p>
 <h2 id="serialization-boundary">Serialization boundary</h2>
 <p><code>to_dict()</code> selects attributes using the configured schema, or a generated scalar
 schema. <code>to_pydantic()</code> validates that dictionary against the selected schema.</p>
@@ -1591,10 +1724,50 @@ schema. <code>to_pydantic()</code> validates that dictionary against the selecte
 That may execute SQL if the relation was not loaded. Do not assume that nested
 serialization is safe in an async context without preparing its data. Nested
 M2M and reverse-relation payloads are not implied by the scalar API.</p>
+<p>String validation aliases apply at every level of a supported nested
+foreign-key schema. For example, <code>name: str = Field(validation_alias="by")</code>
+inside the owner schema uses <code>by</code> during Pydantic validation. <code>to_dict()</code>
+keeps <code>owner.name</code>. DRF can validate the existing owner during a partial
+update or accept a new reference by key.</p>
+<p>Nova remaps names inside foreign-key projections only. A <code>JSONField</code> passes
+its keys unchanged to Pydantic, which applies its own alias and extra-field
+rules. The depth limit on model relationships does not apply to JSON objects.</p>
+<p>Строковые псевдонимы входных полей действуют на каждом уровне вложенных
+схем внешних ключей. Если у поля <code>name</code> в схеме владельца задан
+<code>Field(validation_alias="by")</code>, при проверке Pydantic получит ключ <code>by</code>,
+а в <code>to_dict()</code> сохранится <code>owner.name</code>. При частичном обновлении DRF
+может проверить прежнего владельца или принять ключ нового.</p>
+<p>Nova заменяет имена во вложенных словарях только для внешних ключей.
+Ключи <code>JSONField</code> передаются в Pydantic без изменений. Псевдонимы и лишние
+поля обрабатывает сама схема. Ограничение глубины связей моделей на JSON
+не распространяется.</p>
+<p>When a required nested reference is missing, <code>to_pydantic()</code> and a strict
+<code>save()</code> report <code>NovaValidationError</code> if the schema requires an object.
+A database failure while fetching a supplied key or a
+<code>SynchronousOnlyOperation</code> still propagates to the caller.</p>
+<p>Если вложенная схема требует объект, а связь не задана, <code>to_pydantic()</code>
+и <code>save()</code> со строгой проверкой вызывают <code>NovaValidationError</code>.
+При чтении по заданному ключу ошибки БД и <code>SynchronousOnlyOperation</code>
+передаются вызывающему коду без изменений.</p>
 <p><code>from_pydantic()</code> accepts scalar foreign keys under their Django field name,
 including nullable references and <code>to_field</code> values. Nova assigns the storage
 attribute (for example, <code>owner_id</code>) without fetching the related row. Nested
 writes need an explicit application mapping.</p>
+<p>For foreign keys, <code>from_pydantic()</code> reads explicitly supplied, declared
+fields by their canonical names. An omitted reference keeps the Django
+default. An explicit <code>None</code> clears a nullable reference. Output settings such
+as <code>Field(exclude=True)</code>, serialization aliases and field serializers do not
+hide or rewrite a supplied key during this conversion. Control which keys
+can be written through the input schema. If a DTO used an output alias
+to turn <code>owner_id</code> into <code>owner</code>, declare the Django name as the schema field
+and accept the old input with <code>owner: int = Field(validation_alias="owner_id")</code>.</p>
+<p>Для внешних ключей <code>from_pydantic()</code> берёт явно переданные значения объявленных
+полей по их исходным именам. При пропуске связи действует значение Django
+по умолчанию. Явный <code>None</code> очищает связь, если поле допускает NULL.
+<code>Field(exclude=True)</code>, псевдонимы и преобразования при выводе не изменяют
+переданный ключ. Задавайте доступные для записи связи во входной схеме.
+Если DTO переименовывал <code>owner_id</code> в <code>owner</code> при выводе, используйте имя поля
+Django и принимайте старый ключ через <code>owner: int = Field(validation_alias="owner_id")</code>.</p>
 <p>See the <a href="../api/validation/">validation API</a> for signatures.</p>
 
 

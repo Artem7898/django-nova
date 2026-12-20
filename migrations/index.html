@@ -784,6 +784,34 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#upgrading-existing-tables-and-indexes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Upgrading existing tables and indexes
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Upgrading existing tables and indexes">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Обновление существующих таблиц и индексов
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#database-routing" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1322,6 +1350,34 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#upgrading-existing-tables-and-indexes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Upgrading existing tables and indexes
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Upgrading existing tables and indexes">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Обновление существующих таблиц и индексов
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#database-routing" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1406,6 +1462,62 @@ state and use a corrective migration if needed. See the
 using a migration on application data. A successful SQLite test does not verify
 PostgreSQL locking behavior.</p>
 <p>See the <a href="../api/db/">database API</a>.</p>
+<h2 id="upgrading-existing-tables-and-indexes">Upgrading existing tables and indexes</h2>
+<p>For an older <code>TypedField(models.PositiveIntegerField())</code> table, inspect the
+actual checks before upgrading. Installing Nova leaves missing checks absent.
+An explicit <code>AddConstraint</code> for a named nonnegative check can raise
+<code>IntegrityError</code> if negative rows remain. Repair them according to your data
+policy first. Rehearse reversal on a copy. Removing the named check can leave
+an implicit check after SQLite rebuilds the table, while PostgreSQL can return
+to having no check. Inspect the resulting schema on both paths.</p>
+<p>Older <code>CreateIndexConcurrently</code> migrations emitted unquoted identifiers, so
+PostgreSQL stored <code>ArticleIDX</code> as <code>articleidx</code>. Before upgrading, check
+<code>pg_indexes</code> for both spellings and verify the schema, table, columns and
+ownership. Confirm that the table and column names match their stored case.
+Avoid concurrent DDL during migration and rollback.</p>
+<p>On live PostgreSQL, Django migration execution checks both spellings of a
+plain ASCII index name. Explicitly quoted names are exact. Nova reuses a
+single matching plain B-tree index, drops that index on reversal and preserves
+case on a fresh creation. A conflicting definition, an invalid index or both
+spellings together stop the migration for manual review. An identical index
+created outside Nova cannot be distinguished by its definition. Review it
+before rollback. Static SQL from <code>sqlmigrate</code>, <code>.sql</code> or <code>.reverse_sql</code> uses
+the quoted name and cannot perform this catalog check.</p>
+<p><code>CreateIndexConcurrently</code> accepts the <code>RunSQL</code> options <code>state_operations</code>,
+<code>hints</code> and <code>elidable</code> in that order or by keyword. Django's migration writer
+now preserves them. Check older generated files against the intended model
+state and router decisions. An upgrade cannot restore options missing from
+a saved file. Review the loaded migration, including <code>atomic = False</code>, before
+deployment. Reconcile any drift in applied migrations with a new migration.</p>
+<h3 id="_1">Обновление существующих таблиц и индексов</h3>
+<p>Проверьте ограничения старых таблиц с <code>TypedField(models.PositiveIntegerField())</code>.
+Установка Nova сама по себе не добавляет отсутствующий <code>CHECK</code>. Отрицательные
+значения могут вызвать <code>IntegrityError</code> при добавлении именованного ограничения
+через <code>AddConstraint</code>. Сначала исправьте данные по правилам приложения.
+Проверьте откат на копии базы. После удаления именованного ограничения
+в SQLite может остаться неявная проверка из-за пересоздания таблицы, а в
+PostgreSQL таблица может снова оказаться без проверки. Сверьте итоговую схему.</p>
+<p>Раньше <code>CreateIndexConcurrently</code> передавал имена без кавычек, и PostgreSQL
+сохранял <code>ArticleIDX</code> как <code>articleidx</code>. Перед обновлением найдите оба варианта
+в <code>pg_indexes</code>, проверьте схему, таблицу, состав индекса и его принадлежность
+миграции. Сверьте регистр имён таблицы и столбцов с каталогом. Исключите
+параллельные изменения схемы во время применения и отката миграции.</p>
+<p>При выполнении миграции Django в PostgreSQL Nova проверяет оба варианта
+простого имени индекса из символов ASCII. Для имён в явных кавычках поиск
+точный. Если найден один подходящий обычный B-tree индекс, миграция
+использует его, при откате удаляет, а при новом создании сохраняет регистр.
+Если определение отличается, индекс недействителен или найдены оба имени,
+миграция останавливается для ручной проверки. По определению невозможно
+отличить идентичный индекс, созданный вручную. Проверьте его до отката.
+Статический SQL из <code>sqlmigrate</code>, <code>.sql</code> и <code>.reverse_sql</code> использует имя в
+кавычках без сверки с каталогом.</p>
+<p>В <code>CreateIndexConcurrently</code> можно передать параметры <code>RunSQL</code> по имени или
+по порядку — <code>state_operations</code>, <code>hints</code>, <code>elidable</code>. Django теперь сохраняет
+их при генерации файла миграции. Сверьте старые файлы с ожидаемым состоянием
+моделей и решениями роутеров. Обновление библиотеки не восстановит пропущенные
+параметры в файлах. До развёртывания загрузите миграцию и проверьте параметры,
+включая <code>atomic = False</code>. Если миграция уже применена, исправьте расхождения
+отдельной миграцией.</p>
 <h2 id="database-routing">Database routing</h2>
 <p><code>nova.db.router.NovaDatabaseRouter</code> accepts Django's relation and migration
 hints, including historical models. It leaves both decisions to subsequent

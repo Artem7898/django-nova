@@ -1647,11 +1647,19 @@ a claim that every module is checked with unrestricted strict typing.</p>
 <p>CI runs SQLite on Python 3.12 and 3.13 and checks formatting with Ruff.
 A separate Python 3.12 job runs the isolated example with the lowest resolvable
 direct runtime dependencies. That job checks compatibility only. Use the locked
-environment for normal development and the latest security patches for deployment.
-The PostgreSQL job requires at least one test and no skips. To repeat its skip
-check locally, add <code>--junitxml=test-results.xml</code> to the service test command
-and run <code>uv run --locked python scripts/check_service_tests.py test-results.xml</code>
-after pytest succeeds.</p>
+environment for normal development and the latest security patches for deployment.</p>
+<p>The PostgreSQL job collects the full suite again using the same Django settings.
+It compares every test class and name in JUnit, including parameter IDs and
+repeated cases. A filtered run, duplicate in place of a missing test, failure or
+skip fails this check. The same command verifies <code>STATUS.md</code> and the README
+badge against the service run's <code>coverage.xml</code>. Refresh both from a complete
+service run when coverage changes.</p>
+<p>В задании PostgreSQL проверка повторно собирает весь набор тестов с теми же
+настройками Django. Состав отчёта JUnit должен совпасть по именам классов,
+тестов, параметрам и числу повторений. Выборочный запуск, замена пропущенного
+теста дубликатом, ошибки и пропуски не проходят проверку. Эта же команда
+сверяет <code>STATUS.md</code> и бейдж README с файлом <code>coverage.xml</code>. При изменении
+покрытия обновляйте оба файла по результатам полного прогона с сервисами.</p>
 <h2 id="full-service-run-and-coverage">Full service run and coverage</h2>
 <p>The development checkout uses PostgreSQL on <code>55432</code>, Redis on <code>56379</code>, and
 Memcached on <code>51211</code>. The following command needs both compose files and the
@@ -1664,11 +1672,12 @@ development dependencies, including <code>psycopg</code>, <code>redis</code>, an
   uv run --locked pytest -q -rs \
   --ds=tests.example_project.settings_postgres \
   -W error::pytest.PytestWarning \
-  --tb=short \
+  --tb=short --junitxml=test-results.xml \
   --cov=src/nova \
   --cov-branch \
   --cov-report=term-missing \
   --cov-report=xml:coverage.xml \
+&amp;&amp; uv run --locked python scripts/check_service_tests.py test-results.xml \
 &amp;&amp; git diff --check
 </code></pre>
 <p>Use the disposable test services for this command. Prefixing a command with
