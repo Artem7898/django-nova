@@ -79,7 +79,7 @@ def test_drf_guide_creates_and_patches_an_invoice(tmp_path):
     )
 
 
-def test_remote_cache_example_has_its_optional_clients(tmp_path):
+def _run_cache_example(tmp_path, snippet, commands):
     import shlex
     import tomllib
 
@@ -87,23 +87,15 @@ def test_remote_cache_example_has_its_optional_clients(tmp_path):
 
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
     available = {Requirement(spec).name for spec in project["dependencies"]}
-    # Start with the published cache extra, without the development dependencies.
-    available.update(Requirement(spec).name for spec in project["optional-dependencies"]["cache"])
-    for snippet in examples("docs/caching.md"):
-        if "memcached_cache = QuerySetCache" in snippet:
-            break
-        for line in snippet.splitlines():
-            if line.startswith("uv add "):
-                for argument in shlex.split(line)[2:]:
-                    package = Requirement(argument)
-                    available.add(package.name)
-                    for extra in package.extras:
-                        available.update(
-                            Requirement(spec).name
-                            for spec in project["optional-dependencies"][extra]
-                        )
-    else:
-        raise AssertionError("Missing remote cache example")
+    for command in commands:
+        for argument in shlex.split(command)[2:]:
+            package = Requirement(argument)
+            available.add(package.name)
+            if package.name == "django-nova":
+                for extra in package.extras:
+                    available.update(
+                        Requirement(spec).name for spec in project["optional-dependencies"][extra]
+                    )
 
     (tmp_path / "settings.py").write_text("SECRET_KEY = 'test'\n")
     # Hide clients available only through the development dependency group.
@@ -121,3 +113,25 @@ def test_remote_cache_example_has_its_optional_clients(tmp_path):
         + "\nassert memcached_cache._state.backend.backend_name == 'memcached'"
         + "\nassert redis_cache._state.backend.backend_name == 'redis'",
     )
+
+
+def test_remote_cache_example_has_its_optional_clients(tmp_path):
+    commands = ["uv add django-nova[cache]"]
+    for snippet in examples("docs/caching.md"):
+        if "memcached_cache = QuerySetCache" in snippet:
+            _run_cache_example(tmp_path, snippet, commands)
+            return
+        commands.extend(line for line in snippet.splitlines() if line.startswith("uv add "))
+    raise AssertionError("Missing remote cache example")
+
+
+def test_installation_command_supports_combined_cache_example(tmp_path):
+    """Run the linked example with only the extras in the installation guide."""
+    guide = (ROOT / "docs/installation.md").read_text(encoding="utf-8")
+    commands = re.findall(r"`(uv add [^`\n]*pymemcache[^`\n]*)`", guide)
+    assert commands
+    snippet = next(
+        code for code in examples("docs/caching.md") if "memcached_cache = QuerySetCache" in code
+    )
+    for command in set(commands):
+        _run_cache_example(tmp_path, snippet, [command])

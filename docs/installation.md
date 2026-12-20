@@ -39,11 +39,14 @@ uv add 'django-nova[graphql]'
 uv add 'django-nova[observability]'
 ```
 
-For the [Memcached example](caching.md#remote-cache-migration), install
-`pymemcache` alongside Django Nova with `uv add django-nova pymemcache`.
+For the [combined Redis and Memcached example](caching.md#remote-cache-migration),
+install both clients with `uv add 'django-nova[cache]' pymemcache`. The `cache`
+extra supplies the Redis client. Memcached alone only needs `pymemcache` alongside Nova.
 
-Для работы с Memcached установите клиент отдельно командой
-`uv add django-nova pymemcache`.
+Для [примера с Redis и Memcached](caching.md#remote-cache-migration) установите
+оба клиента командой `uv add 'django-nova[cache]' pymemcache`. Набор `cache`
+устанавливает клиент Redis. Если нужен только Memcached, к Nova достаточно
+добавить `pymemcache`.
 
 Installing an extra supplies dependencies; it does not configure a service,
 start a worker, or confirm an adapter's runtime stability.
