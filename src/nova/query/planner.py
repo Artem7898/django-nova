@@ -288,6 +288,29 @@ def _keep_prefetch_columns(model: type[Model], paths: list[str], deferred: list[
     return deferred
 
 
+def _keep_matching_keys(
+    relation: Any,
+    columns: set[str],
+    deferred: bool,
+    *,
+    prefix: str = "",
+    target: bool = False,
+) -> None:
+    """Preserve Django's matching columns on either side of a prefetched FK."""
+    forward = getattr(relation, "field", relation)
+    if not (forward.many_to_one or forward.one_to_one):
+        return
+    source_keys, target_keys = forward.local_related_fields, forward.foreign_related_fields
+    if relation is not forward:
+        source_keys, target_keys = target_keys, source_keys
+    for key in target_keys if target else source_keys:
+        aliases = {prefix + key.name, prefix + key.attname}
+        if deferred:
+            columns.difference_update(aliases)
+        elif not key.primary_key and aliases.isdisjoint(columns):
+            columns.add(prefix + key.name)
+
+
 def _keep_prefetch_keys(
     model: type[Model],
     paths: list[str],
@@ -314,14 +337,7 @@ def _keep_prefetch_keys(
 
             # A lazy lookup of a deferred to_field can be routed to a
             # different database before Django matches the related rows.
-            forward = getattr(relation, "field", None)
-            if relation.one_to_many and forward is not None:
-                for key in forward.foreign_related_fields:
-                    aliases = {prefix + key.name, prefix + key.attname}
-                    if deferred:
-                        columns.difference_update(aliases)
-                    elif not key.primary_key and aliases.isdisjoint(columns):
-                        columns.add(prefix + key.name)
+            _keep_matching_keys(relation, columns, deferred, prefix=prefix)
             break
 
 
@@ -392,7 +408,9 @@ def _prefetch[QS: QuerySet[Any]](queryset: QS, paths: list[str]) -> QS:
         return queryset
     alias: str | None = getattr(queryset, "_db", None)
     supplied = _existing_prefetches(queryset)
-    if not router.routers or (alias is None and not supplied):
+    fields, deferred = queryset.query.deferred_loading
+    nested_fields = {column for column in fields if "__" in column}
+    if not nested_fields and (not router.routers or (alias is None and not supplied)):
         return queryset.prefetch_related(*paths)
 
     # Django applies a Prefetch queryset only to the final path component.
@@ -431,13 +449,23 @@ def _prefetch[QS: QuerySet[Any]](queryset: QS, paths: list[str]) -> QS:
         database = aliases.setdefault(path, aliases[parent])
         if path in covered:
             continue
-        if database is None:
+        prefix = path + "__"
+        projection = {key[len(prefix) :] for key in nested_fields if key.startswith(prefix)}
+        if database is None and not projection:
             if path in requests:
                 generated[path] = path
             continue
         many = field.one_to_many or field.many_to_many
         manager = target._default_manager if many else target._base_manager
-        generated[path] = Prefetch(path, queryset=manager.using(database))
+        related = manager.using(database) if database is not None else manager.all()
+        if projection:
+            # A branch moved out of select_related no longer inherits the
+            # root query's projection. Apply it on the generated query only.
+            _keep_matching_keys(field, projection, deferred, target=True)
+            children = [key[len(prefix) :] for key in requests if key.startswith(prefix)]
+            _keep_prefetch_keys(target, children, False, projection, deferred)
+            related = related.defer(*projection) if deferred else related.only(*projection)
+        generated[path] = Prefetch(path, queryset=related)
 
     # A nested user lookup would otherwise fetch its unbound ancestors
     # first. Preserve user ordering (including to_attr dependencies).

@@ -222,3 +222,75 @@ def test_ordering_join_counts_toward_table_limit(ordering, django_assert_num_que
         with connection.schema_editor() as ddl:
             ddl.delete_model(Labels)
             ddl.delete_model(Label)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("filtered", [False, True], ids=["schema-limit", "sql-limit"])
+@isolate_apps()
+def test_overflow_retains_foreign_keys_and_related_projections(filtered, django_assert_num_queries):
+    count = 63 if filtered else 64
+    paths = [f"label_{i:02}" for i in range(count)]
+    leaf = create_model("LabelSchema", name=(str, ...))
+    schema = create_model("LabelsSchema", **{key: (leaf, ...) for key in paths})
+
+    class Label(NovaModel):
+        name = models.CharField(max_length=32)
+        code = models.CharField(max_length=32, unique=True)
+        extra = models.TextField()
+
+        class Meta:
+            app_label = "tests"
+
+    class Labels(NovaModel):
+        _nova_config = NovaConfig(pydantic_schema=schema)
+        async_objects = AsyncNovaManager()
+
+        class Meta:
+            app_label = "tests"
+
+    for key in [*paths, "other"]:
+        Labels.add_to_class(
+            key,
+            models.ForeignKey(Label, to_field="code", on_delete=models.CASCADE, related_name="+"),
+        )
+
+    def query(manager, method):
+        qs = manager.filter(other__name="A") if filtered else manager.all()
+        if method == "defer":
+            return qs.defer(paths[-1] + "__extra")
+        if method == "only":
+            return qs.only(paths[-1] + "_id__name")
+        return qs.only("id")
+
+    def check(rows, method):
+        assert len(rows) == 3
+        for row in rows:
+            label = getattr(row, paths[-1])
+            assert label.name == "A"
+            assert label.get_deferred_fields() == (set() if method == "id" else {"extra"})
+            assert getattr(row.to_pydantic(), paths[-1]).name == "A"
+
+    async def read(method):
+        check(await query(Labels.async_objects, method).aauto().alist(), method)
+
+    with connection.schema_editor() as ddl:
+        ddl.create_model(Label)
+        ddl.create_model(Labels)
+    try:
+        (label,) = Label.objects.bulk_create([Label(name="A", code="key", extra="large")])
+        Labels.objects.bulk_create(
+            [Labels(other=label, **dict.fromkeys(paths, label)) for _ in range(3)]
+        )
+        for method in ("id", "only", "defer"):
+            with django_assert_num_queries(0), bounded_projection(63):
+                planned = query(Labels.objects, method).auto()
+            with django_assert_num_queries(2):
+                rows = list(planned)
+            with django_assert_num_queries(0):
+                check(rows, method)
+            with django_assert_num_queries(2):
+                async_to_sync(read)(method)
+    finally:
+        with connection.schema_editor() as ddl:
+            ddl.delete_model(Labels)
+            ddl.delete_model(Label)
