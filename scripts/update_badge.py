@@ -17,8 +17,16 @@ def get_new_readme_content() -> str | None:
         return None
 
     root = ET.parse(COVERAGE_XML).getroot()
-    line_rate = float(root.get("line-rate", "0"))
-    percent = int(line_rate * 100)
+    # Use the same counters as STATUS.md. A rounded line-rate can change the
+    # last displayed digit. Older reports may provide only the rate.
+    if "lines-valid" in root.attrib and "lines-covered" in root.attrib:
+        total = int(root.attrib["lines-valid"])
+        covered = int(root.attrib["lines-covered"])
+        if total <= 0 or not 0 <= covered <= total:
+            raise ValueError("Invalid coverage line counts.")
+        percent = covered / total * 100
+    else:
+        percent = float(root.get("line-rate", "0")) * 100
 
     if percent >= 90:
         color = "brightgreen"
@@ -29,7 +37,7 @@ def get_new_readme_content() -> str | None:
     else:
         color = "red"
 
-    badge_url = f"https://img.shields.io/badge/coverage-{percent}%-{color}.svg"
+    badge_url = f"https://img.shields.io/badge/coverage-{percent:.1f}%25-{color}.svg"
 
     content = README.read_text(encoding="utf-8")
 
