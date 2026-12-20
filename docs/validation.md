@@ -297,3 +297,21 @@ and accept the old input with `owner: int = Field(validation_alias="owner_id")`.
 Django и принимайте старый ключ через `owner: int = Field(validation_alias="owner_id")`.
 
 See the [validation API](api/validation.md) for signatures.
+
+## Mutable values in partial saves
+
+Nova checks the proposed row using independent copies of mutable fields,
+including PostgreSQL arrays. For files it compares the stored names without
+opening the files. If `clean()` updates an array element or a file name from
+another field, include both fields in `update_fields` or use a full save.
+If a custom value cannot be copied safely, use a full save. A failed partial
+save leaves the database unchanged. The initial validation can still change
+the instance in memory.
+
+При частичном сохранении Nova проверяет строку на независимых копиях
+изменяемых значений, включая массивы PostgreSQL. Для файлов Nova сравнивает
+имена без чтения содержимого. Если `clean()` меняет элемент массива или имя
+файла на основе другого поля, включите оба поля в `update_fields` или сохраните
+объект целиком. Если значение пользовательского поля нельзя безопасно
+скопировать, используйте полное сохранение. При отказе в частичной записи
+строка в базе не изменится. Первая проверка может изменить объект в памяти.
