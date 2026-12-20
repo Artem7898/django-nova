@@ -96,3 +96,42 @@ def test_unsafe_copy_requires_full_save(raises):
     assert ListMirror.objects.values_list("quantity", "data").get() == (1, [1])
     item.save()
     assert ListMirror.objects.values_list("quantity", "data").get() == (2, [2])
+
+
+class JsonMirror(NovaModel):
+    quantity = models.IntegerField()
+    data = models.JSONField()
+
+    class Meta:
+        app_label = "tests"
+
+
+def test_partial_save_accepts_reordered_json_objects(monkeypatch):
+    initial = {"x": 2, "longkey": [{"a": False, "123": 4}]}
+    item = JsonMirror.objects.create(quantity=1, data=initial)
+
+    def reorder(self):
+        # JSON encodes the integer key as "123" before comparing the two objects.
+        self.data = {"longkey": [{123: 4, "a": False}], "x": 2}
+
+    monkeypatch.setattr(JsonMirror, "clean", reorder)
+    item.quantity = 2
+    item.save(update_fields=["quantity"])
+    item.save(update_fields=["data"])
+    item.refresh_from_db()
+    assert (item.quantity, item.data) == (2, initial)
+
+
+@pytest.mark.parametrize("replacement", [[2, 1], [True, 2], ["1", 2]])
+def test_partial_save_rejects_json_array_or_type_change(monkeypatch, replacement):
+    item = JsonMirror.objects.create(quantity=1, data={"items": [1, 2]})
+
+    def change(self):
+        self.data["items"] = replacement
+
+    monkeypatch.setattr(JsonMirror, "clean", change)
+    item.quantity = 2
+    with pytest.raises(NovaValidationError, match="requires a full save"):
+        item.save(update_fields=["quantity"])
+    item.refresh_from_db()
+    assert (item.quantity, item.data) == (1, {"items": [1, 2]})

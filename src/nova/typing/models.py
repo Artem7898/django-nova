@@ -237,9 +237,11 @@ class NovaModel(database.ValidationModel):
             name = field.attname
             value = getattr(self, name)
             if field.get_internal_type() == "JSONField":
-                # Compare encoded keys and values (True and 1 compare equal in Python).
+                # Normalize keys with the field encoder before sorting (keys may have
+                # mixed Python types). Compare JSON text to distinguish true from 1.
                 output = _json_field(field, self._meta.db_table)
-                value = json.dumps(value, cls=output.encoder)
+                encoded = json.dumps(value, cls=output.encoder)
+                value = json.dumps(json.loads(encoded), sort_keys=True)
             else:
                 value = _copy_partial_value(field, self._meta.db_table, value)
             values[name] = value

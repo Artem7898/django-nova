@@ -315,3 +315,13 @@ the instance in memory.
 объект целиком. Если значение пользовательского поля нельзя безопасно
 скопировать, используйте полное сохранение. При отказе в частичной записи
 строка в базе не изменится. Первая проверка может изменить объект в памяти.
+
+For `JSONField`, Nova compares the encoded values independently of object key
+order, including nested objects. PostgreSQL can return `jsonb` keys in a
+different order. Array order and value types still matter. For example,
+`[true, 2]` and `[1, 2]` are different.
+
+Для `JSONField` Nova сравнивает значения после кодирования и не учитывает
+порядок ключей объектов, в том числе вложенных. PostgreSQL может вернуть
+ключи `jsonb` в другом порядке. Порядок элементов массива и типы значений
+по-прежнему важны. Например, `[true, 2]` и `[1, 2]` различаются.
