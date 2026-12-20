@@ -216,7 +216,20 @@ raises `NovaCacheError`. Only an explicit
 
 The built-in memory backend removes reverse-index entries when cache values
 expire or are evicted. Expiry is lazy. Failed deletes stay indexed for retry.
-Other backends may evict entries independently of the local dependency index.
+For other backends, the local dependency index retains at most 1,000 result
+keys by default. A miss drops the matching entry. Observing a changed shared
+generation drops all entries for the old token. At capacity, the oldest entry
+leaves the index. For backends without shared generations, Nova first deletes
+the cached value and skips new entries if deletion fails. A nonpositive
+`QuerySetCache` TTL prevents new fills, including on the null backend.
+
+Для бэкендов, кроме встроенного кэша в памяти, локальный индекс зависимостей
+по умолчанию хранит до 1 000 ключей. Промах удаляет запись из индекса.
+При обнаружении смены поколения Nova удаляет записи с прежним токеном.
+При достижении лимита из индекса выбывает старейшая запись. Если бэкенд
+не поддерживает общие поколения, Nova сначала удаляет само значение.
+При ошибке удаления новые записи не добавляются. При неположительном TTL
+`QuerySetCache` не записывает новые результаты даже для бэкенда null.
 
 Generation metadata must be available before shared results can be trusted.
 Metadata loss and failed operations are handled conservatively, but cache

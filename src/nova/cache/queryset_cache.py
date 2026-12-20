@@ -94,6 +94,13 @@ class _QuerySetCacheState:
     lock: RLock = field(default_factory=_rlock_factory)
     model_keys: dict[str, set[str]] = field(default_factory=_model_keys_factory)
     key_models: dict[str, set[str]] = field(default_factory=_key_models_factory)
+    index_limit: int = 1000
+    scope_keys: dict[str, tuple[str, set[str]]] = field(
+        default_factory=lambda: dict[str, tuple[str, set[str]]]()
+    )
+    key_scopes: dict[str, tuple[str, ...]] = field(
+        default_factory=lambda: dict[str, tuple[str, ...]]()
+    )
     generation: int = 0
     invalidated_keys: set[str] = field(default_factory=_invalidated_keys_factory)
     clear_failed: bool = False
@@ -104,12 +111,43 @@ class _QuerySetCacheState:
         if isinstance(self.backend, MemoryCacheBackend):
             self.lock, self.memory_keys = self.backend.track_evictions(self)
 
+    def reserve(self, snapshot: _KeySnapshot) -> bool:
+        """Reserve space while holding the state lock, before publishing or serving a hit."""
+        if self.memory_keys is not None or snapshot.key in self.key_models:
+            return True
+        if self.index_limit <= 0:
+            return False
+        if len(self.key_models) >= self.index_limit:
+            oldest = next(iter(self.key_models))
+            if not snapshot.generations:
+                # Without shared tokens an unindexed value could survive invalidation.
+                try:
+                    self.backend.delete(oldest)
+                except Exception:
+                    logger.warning("Cannot evict cache entry; bypassing new key")
+                    return False
+            self.unregister(oldest)
+        return True
+
+    def observe(self, generations: tuple[tuple[str, str], ...]) -> None:
+        """A changed token makes every result under its old value unreachable."""
+        for scope, token in generations:
+            previous = self.scope_keys.get(scope)
+            if previous is not None and previous[0] != token:
+                for key in tuple(previous[1]):
+                    self.unregister(key)
+
     def evict(self, key: str) -> None:
         # Keep failed deletions retryable until the backend confirms removal.
         if key not in self.invalidated_keys:
             self.unregister(key)
 
     def unregister(self, key: str) -> None:
+        for scope in self.key_scopes.pop(key, ()):
+            keys = self.scope_keys[scope][1]
+            keys.discard(key)
+            if not keys:
+                del self.scope_keys[scope]
         for name in self.key_models.pop(key, set()):
             bucket = self.model_keys.get(name)
             if bucket is not None:
@@ -248,10 +286,11 @@ class QuerySetCache[T: django_models.Model]:
                     tokens = backend.get_generations(scopes)
                     if set(tokens) != set(scopes):
                         raise GenerationUnavailableError("Incomplete shared generation snapshot")
-                    return tuple((scope, validate_generation(tokens[scope])) for scope in scopes)
-                return tuple(
-                    (scope, validate_generation(backend.get_generation(scope))) for scope in scopes
-                )
+                else:
+                    tokens = {scope: backend.get_generation(scope) for scope in scopes}
+                generations = tuple((scope, validate_generation(tokens[scope])) for scope in scopes)
+                state.observe(generations)
+                return generations
             except Exception as exc:
                 raise GenerationUnavailableError(
                     "Shared generation unavailable; bypassing cache"
@@ -276,6 +315,7 @@ class QuerySetCache[T: django_models.Model]:
             logger.warning("Shared cache read failed; treating as a miss")
             return None
         if cached is None:
+            self._state.evict(snapshot.key)
             return None
         try:
             if snapshot.rows is not None:
@@ -415,8 +455,9 @@ class QuerySetCache[T: django_models.Model]:
             return db.in_atomic_block or not db.get_autocommit()
         return False
 
-    def _register_key(self, key: str, names: frozenset[str]) -> None:
+    def _register_key(self, snapshot: _KeySnapshot) -> None:
         state = self._state
+        key, names = snapshot.key, snapshot.names
 
         with state.lock:
             if state.memory_keys is not None and key not in state.memory_keys:
@@ -425,6 +466,10 @@ class QuerySetCache[T: django_models.Model]:
                 state.model_keys.setdefault(name, set()).add(key)
 
             state.key_models.setdefault(key, set()).update(names)
+            if snapshot.generations:
+                state.key_scopes[key] = tuple(scope for scope, _ in snapshot.generations)
+                for scope, token in snapshot.generations:
+                    state.scope_keys.setdefault(scope, (token, set()))[1].add(key)
 
     #
     # Public API
@@ -445,15 +490,19 @@ class QuerySetCache[T: django_models.Model]:
         except GenerationUnavailableError:
             logger.warning("Shared generation unavailable; bypassing cache")
             return None
-        key, short_name, names = snapshot.key, snapshot.short_name, snapshot.names
+        key, short_name = snapshot.key, snapshot.short_name
 
         with nova_span("nova.cache.lookup", model=short_name) as span:
             with state.lock:
                 cached: Any = None
                 if not state.clear_failed and key not in state.invalidated_keys:
                     cached = self._backend_get(snapshot)
-                    if cached is not None and self._generations_match(snapshot):
-                        self._register_key(key, names)
+                    if (
+                        cached is not None
+                        and self._generations_match(snapshot)
+                        and state.reserve(snapshot)
+                    ):
+                        self._register_key(snapshot)
                     else:
                         cached = None
 
@@ -484,15 +533,19 @@ class QuerySetCache[T: django_models.Model]:
         except GenerationUnavailableError:
             logger.warning("Shared generation unavailable; bypassing cache")
             return list(queryset)
-        key, short_name, names = snapshot.key, snapshot.short_name, snapshot.names
+        key, short_name = snapshot.key, snapshot.short_name
 
         with nova_span("nova.cache.lookup", model=short_name) as span:
             with state.lock:
                 cached: Any = None
                 if not state.clear_failed and key not in state.invalidated_keys:
                     cached = self._backend_get(snapshot)
-                    if cached is not None and self._generations_match(snapshot):
-                        self._register_key(key, names)
+                    if (
+                        cached is not None
+                        and self._generations_match(snapshot)
+                        and state.reserve(snapshot)
+                    ):
+                        self._register_key(snapshot)
                     else:
                         cached = None
                 generation = state.generation
@@ -517,10 +570,12 @@ class QuerySetCache[T: django_models.Model]:
                     generation == state.generation
                     and not state.clear_failed
                     and not self._transactional_query(queryset)
+                    and self._ttl > 0
                     and self._generations_match(snapshot)
+                    and state.reserve(snapshot)
                     and self._backend_set(snapshot, result)
                 ):
-                    self._register_key(key, names)
+                    self._register_key(snapshot)
                     state.invalidated_keys.discard(key)
 
             if span:
@@ -636,6 +691,8 @@ class QuerySetCache[T: django_models.Model]:
 
             state.model_keys.clear()
             state.key_models.clear()
+            state.scope_keys.clear()
+            state.key_scopes.clear()
             state.invalidated_keys.clear()
             state.pending_generations.clear()
             state.clear_failed = False

@@ -61,6 +61,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Report missing required relationships through the validation API. [N15]
   Отсутствие обязательной связи обрабатывается как ошибка валидации.
 
+- Limit cache tracking metadata and discard expired or superseded keys. [N16]
+  Ограничен размер служебного индекса кэша, устаревшие ключи исключаются из учёта.
+
 ## [0.7.0] - 2026-12-20
 
 ### Overview
