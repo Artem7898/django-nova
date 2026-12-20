@@ -71,7 +71,6 @@ def connect_invalidation(
                 logger.warning(
                     "Cache invalidation failed for %s",
                     full_name,
-                    exc_info=True,
                 )
                 return
 

@@ -46,6 +46,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Omit raw primary keys and untrusted exception names from diagnostics. [N10]
   Из диагностики исключены значения первичных ключей и произвольные имена исключений.
 
+- Hide Redis client messages from public cache errors and warning logs. [N11]
+  Сообщения клиента Redis больше не попадают в публичные ошибки кэша и журналы предупреждений.
+
 ## [0.7.0] - 2026-12-20
 
 ### Overview

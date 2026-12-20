@@ -263,7 +263,7 @@ class QuerySetCache[T: django_models.Model]:
         try:
             current = self._read_generations(tuple(scope for scope, _ in snapshot.generations))
         except GenerationUnavailableError:
-            logger.warning("Shared generation unavailable; bypassing cache", exc_info=True)
+            logger.warning("Shared generation unavailable; bypassing cache")
             return False
         return current == snapshot.generations
 
@@ -273,7 +273,7 @@ class QuerySetCache[T: django_models.Model]:
         except Exception:
             if not snapshot.generations:
                 raise
-            logger.warning("Shared cache read failed; treating as a miss", exc_info=True)
+            logger.warning("Shared cache read failed; treating as a miss")
             return None
         if cached is None:
             return None
@@ -287,7 +287,7 @@ class QuerySetCache[T: django_models.Model]:
                 return cast("list[Any]", cached)
             return snapshot_rows(cached)
         except Exception:
-            logger.warning("Cache result snapshot failed; treating as a miss", exc_info=True)
+            logger.warning("Cache result snapshot failed; treating as a miss")
             return None
 
     def _backend_set(self, snapshot: _KeySnapshot, result: list[Any]) -> bool:
@@ -299,7 +299,6 @@ class QuerySetCache[T: django_models.Model]:
         except Exception:
             logger.warning(
                 "Cache write ownership unavailable; using a defensive snapshot",
-                exc_info=True,
             )
             stores_detached = False
         if stores_detached:
@@ -310,7 +309,6 @@ class QuerySetCache[T: django_models.Model]:
             except Exception:
                 logger.warning(
                     "Cache result snapshot failed; returning database result without publication",
-                    exc_info=True,
                 )
                 return False
         try:
@@ -319,7 +317,7 @@ class QuerySetCache[T: django_models.Model]:
         except Exception:
             if not snapshot.generations:
                 raise
-            logger.warning("Shared cache write failed; returning database result", exc_info=True)
+            logger.warning("Shared cache write failed; returning database result")
             return False
         return True
 
@@ -445,7 +443,7 @@ class QuerySetCache[T: django_models.Model]:
         except UncacheableQueryError:
             return None
         except GenerationUnavailableError:
-            logger.warning("Shared generation unavailable; bypassing cache", exc_info=True)
+            logger.warning("Shared generation unavailable; bypassing cache")
             return None
         key, short_name, names = snapshot.key, snapshot.short_name, snapshot.names
 
@@ -484,7 +482,7 @@ class QuerySetCache[T: django_models.Model]:
         except UncacheableQueryError:
             return list(queryset)
         except GenerationUnavailableError:
-            logger.warning("Shared generation unavailable; bypassing cache", exc_info=True)
+            logger.warning("Shared generation unavailable; bypassing cache")
             return list(queryset)
         key, short_name, names = snapshot.key, snapshot.short_name, snapshot.names
 
@@ -564,7 +562,6 @@ class QuerySetCache[T: django_models.Model]:
                         logger.error(
                             "Shared cache generation rotation failed; remote readers may "
                             "retain stale data until retry or expiry",
-                            exc_info=True,
                         )
                     else:
                         state.pending_generations.discard(scope)
@@ -597,11 +594,7 @@ class QuerySetCache[T: django_models.Model]:
                         if state.backend.delete(key):
                             deleted += 1
                     except Exception:
-                        logger.warning(
-                            "Failed to delete cache key %s during model invalidation",
-                            key,
-                            exc_info=True,
-                        )
+                        logger.warning("Failed to delete cache key during model invalidation")
                     else:
                         # False also confirms that the key is already absent.
                         state.unregister(key)
@@ -638,7 +631,6 @@ class QuerySetCache[T: django_models.Model]:
                 state.clear_failed = True
                 logger.warning(
                     "Failed to clear cache backend",
-                    exc_info=True,
                 )
                 return
 

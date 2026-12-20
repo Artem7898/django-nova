@@ -122,14 +122,17 @@ async def invoke(backend, operation):
 
 
 @pytest.mark.parametrize("operation", OPERATIONS)
-async def test_connection_error_preserves_cause(operation):
+async def test_connection_error_omits_raw_cause(operation):
     server = fakeredis.FakeServer()
     client = fakeredis.FakeAsyncRedis(server=server)
     try:
         server.connected = False
+        with pytest.raises(RedisConnectionError):
+            await client.ping()
         with pytest.raises(NovaCacheError) as caught:
             await invoke(AsyncRedisCacheBackend(client=client), operation)
-        assert isinstance(caught.value.__cause__, RedisConnectionError)
+        assert caught.value.__cause__ is caught.value.__context__ is None
+        assert "Redis backend operation failed." in str(caught.value)
     finally:
         await client.aclose()
 

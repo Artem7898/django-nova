@@ -243,7 +243,12 @@ def test_applied_rotation_with_lost_reply_is_reported_and_retry_is_fresh(replay_
     case.transport.arm(case.metadata, "lose-reply")
     with pytest.raises(GenerationUnavailableError) as raised:
         case.backend.rotate_generation(SCOPE)
-    assert isinstance(raised.value.__cause__, OSError)
+    if case.kind == "redis":
+        assert raised.value.__cause__ is raised.value.__context__ is None
+        assert "acknowledgement lost" not in str(raised.value)
+    else:
+        assert isinstance(raised.value.__cause__, OSError)
+    assert case.transport.applications == 1
     applied = case.peer.get_generation(SCOPE)
     assert applied != old
     assert case.reader.get(QueryStub()) is None
@@ -258,7 +263,12 @@ def test_applied_initialization_with_lost_reply_is_not_returned_as_success(repla
     case.transport.arm(case.metadata, "lose-reply")
     with pytest.raises(GenerationUnavailableError) as raised:
         case.backend.get_generation(SCOPE)
-    assert isinstance(raised.value.__cause__, OSError)
+    if case.kind == "redis":
+        assert raised.value.__cause__ is raised.value.__context__ is None
+        assert "acknowledgement lost" not in str(raised.value)
+    else:
+        assert isinstance(raised.value.__cause__, OSError)
+    assert case.transport.applications == 1
     # Once a fresh read confirms it, this token is usable: no eviction or
     # intervening rotation occurred, and no old command was replayed.
     applied = case.peer.get_generation(SCOPE)

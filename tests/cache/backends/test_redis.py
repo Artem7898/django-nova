@@ -179,14 +179,17 @@ def invoke(backend: RedisCacheBackend, operation: str) -> object:
 
 
 @pytest.mark.parametrize("operation", OPERATIONS)
-def test_connection_failure_is_wrapped_with_cause(operation: str) -> None:
+def test_connection_failure_is_wrapped_without_payload(operation: str) -> None:
     server = fakeredis.FakeServer()
     with fakeredis.FakeRedis(server=server) as client:
         backend = RedisCacheBackend(client=client)
         server.connected = False
+        with pytest.raises(RedisConnectionError):
+            client.ping()
         with pytest.raises(NovaCacheError) as caught:
             invoke(backend, operation)
-        assert isinstance(caught.value.__cause__, RedisConnectionError)
+        assert caught.value.__cause__ is caught.value.__context__ is None
+        assert "Redis backend operation failed." in str(caught.value)
 
 
 @pytest.mark.parametrize("operation", OPERATIONS)

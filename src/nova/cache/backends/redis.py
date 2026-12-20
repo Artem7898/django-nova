@@ -5,8 +5,9 @@ Redis cache backend.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import timedelta
+from functools import wraps
 from typing import Any, Final, cast
 
 from ...core.exceptions import NovaCacheError
@@ -38,6 +39,20 @@ else:
     RedisError = _RedisError
 
 REDIS_AVAILABLE: Final[bool] = _redis_available
+
+
+def _redis_operation[**P, R](method: Callable[P, R]) -> Callable[P, R]:
+    """Translate transport errors outside the handler to detach the sensitive context."""
+
+    @wraps(method)
+    def guarded(*args: P.args, **kwargs: P.kwargs) -> R:
+        try:
+            return method(*args, **kwargs)
+        except (RedisError, OSError):
+            pass
+        raise NovaCacheError("Redis backend operation failed.") from None
+
+    return guarded
 
 
 class RedisCacheBackend(CacheBackend):
@@ -120,10 +135,11 @@ class RedisCacheBackend(CacheBackend):
                 # token is unique. Never overwrite a concurrent invalidation.
                 writer.write(key, new_generation().encode("ascii"), only_if_absent=True)
             raise GenerationUnavailableError("Shared cache generation disappeared repeatedly")
-        except Exception as exc:
-            if isinstance(exc, GenerationUnavailableError):
-                raise
-            raise GenerationUnavailableError("Cannot read Redis cache generation") from exc
+        except GenerationUnavailableError:
+            raise
+        except Exception:
+            pass
+        raise GenerationUnavailableError("Cannot read Redis cache generation") from None
 
     def get_generations(self, scopes: tuple[str, ...]) -> dict[str, str]:
         """Read warm metadata in one MGET; safely initialize only missing keys."""
@@ -155,10 +171,11 @@ class RedisCacheBackend(CacheBackend):
                     # WRONGTYPE without overwriting that corrupt metadata.
                     tokens[scope] = self.get_generation(scope)
             return tokens
-        except Exception as exc:
-            if isinstance(exc, GenerationUnavailableError):
-                raise
-            raise GenerationUnavailableError("Cannot read Redis cache generations") from exc
+        except GenerationUnavailableError:
+            raise
+        except Exception:
+            pass
+        raise GenerationUnavailableError("Cannot read Redis cache generations") from None
 
     def rotate_generation(self, scope: str) -> str:
         """Install a fresh token even if this process knows no query keys."""
@@ -173,11 +190,12 @@ class RedisCacheBackend(CacheBackend):
                 is not True
             ):
                 raise GenerationUnavailableError("Redis did not acknowledge generation rotation")
-        except Exception as exc:
-            if isinstance(exc, GenerationUnavailableError):
-                raise
-            raise GenerationUnavailableError("Cannot rotate Redis cache generation") from exc
-        return token
+            return token
+        except GenerationUnavailableError:
+            raise
+        except Exception:
+            pass
+        raise GenerationUnavailableError("Cannot rotate Redis cache generation") from None
 
     def _get_generation_writer(self) -> GenerationWriter:
         if self._generation_writer is None:
@@ -207,146 +225,115 @@ class RedisCacheBackend(CacheBackend):
         except InvalidCachePayloadError:
             return default
 
-    def _handle_redis_error(self, exc: Exception) -> None:
-        raise NovaCacheError(f"Redis backend operation failed: {exc}") from exc
-
     #
     # Core operations
     #
 
+    @_redis_operation
     def get(self, key: str, default: Any | None = None) -> Any | None:
-        try:
-            raw = self._client.get(self._make_key(key))
+        raw = self._client.get(self._make_key(key))
 
-            if raw is None:
-                return default
+        if raw is None:
+            return default
 
-            return self._deserialize(raw, default)
-        except Exception as e:
-            if REDIS_AVAILABLE and isinstance(e, RedisError):
-                self._handle_redis_error(e)
-            raise e
+        return self._deserialize(raw, default)
 
+    @_redis_operation
     def set(self, key: str, value: Any, *, ttl: TTL = None) -> None:
-        try:
-            ms = self._ttl_ms(ttl)
-            redis_key = self._make_key(key)
-            if ms is not None and ms <= 0:
-                self._client.delete(redis_key)
-                return
-            payload = self._serialize(value)
+        ms = self._ttl_ms(ttl)
+        redis_key = self._make_key(key)
+        if ms is not None and ms <= 0:
+            self._client.delete(redis_key)
+            return
+        payload = self._serialize(value)
 
-            if ms is None:
-                self._client.set(redis_key, payload)
-            else:
-                self._client.set(redis_key, payload, px=max(ms, 1))
-        except Exception as e:
-            if REDIS_AVAILABLE and isinstance(e, RedisError):
-                self._handle_redis_error(e)
-            raise e
+        if ms is None:
+            self._client.set(redis_key, payload)
+        else:
+            self._client.set(redis_key, payload, px=max(ms, 1))
 
+    @_redis_operation
     def delete(self, key: str) -> bool:
-        try:
-            return bool(self._client.delete(self._make_key(key)))
-        except Exception as e:
-            if REDIS_AVAILABLE and isinstance(e, RedisError):
-                self._handle_redis_error(e)
-            raise e
+        return bool(self._client.delete(self._make_key(key)))
 
+    @_redis_operation
     def clear(self) -> None:
-        try:
-            if not self._key_prefix:
-                raise NovaCacheError("Cannot clear Redis safely without a key_prefix.")
+        if not self._key_prefix:
+            raise NovaCacheError("Cannot clear Redis safely without a key_prefix.")
 
-            # SCAN MATCH interprets Redis glob syntax. The namespace is
-            # literal; only the final wildcard should match arbitrary keys.
-            escaped_prefix = "".join(
-                "\\" + char if char in "\\*?[]" else char for char in self._key_prefix
+        # SCAN MATCH interprets Redis glob syntax. The namespace is
+        # literal; only the final wildcard should match arbitrary keys.
+        escaped_prefix = "".join(
+            "\\" + char if char in "\\*?[]" else char for char in self._key_prefix
+        )
+        pattern = f"{escaped_prefix}:*"
+        cursor = 0
+
+        while True:
+            results = self._client.scan(
+                cursor=cursor,
+                match=pattern,
+                count=100,
             )
-            pattern = f"{escaped_prefix}:*"
-            cursor = 0
 
-            while True:
-                results = self._client.scan(
-                    cursor=cursor,
-                    match=pattern,
-                    count=100,
-                )
+            if not results or len(results) < 2:
+                break
 
-                if not results or len(results) < 2:
-                    break
+            cursor, keys = results[0], results[1]
 
-                cursor, keys = results[0], results[1]
+            if keys:
+                self._client.delete(*keys)
 
-                if keys:
-                    self._client.delete(*keys)
-
-                if int(cursor) == 0:
-                    break
-        except Exception as e:
-            if REDIS_AVAILABLE and isinstance(e, RedisError):
-                self._handle_redis_error(e)
-            raise e
+            if int(cursor) == 0:
+                break
 
     #
     # Bulk operations
     #
 
+    @_redis_operation
     def get_many(self, keys: list[str]) -> Mapping[str, Any]:
-        try:
-            if not keys:
-                return {}
+        if not keys:
+            return {}
 
-            prefixed_keys = [self._make_key(key) for key in keys]
-            raw_values = self._client.mget(prefixed_keys)
+        prefixed_keys = [self._make_key(key) for key in keys]
+        raw_values = self._client.mget(prefixed_keys)
 
-            return {
-                key: self._deserialize(raw) if raw is not None else None
-                for key, raw in zip(keys, raw_values, strict=True)
-            }
-        except Exception as e:
-            if REDIS_AVAILABLE and isinstance(e, RedisError):
-                self._handle_redis_error(e)
-            raise e
+        return {
+            key: self._deserialize(raw) if raw is not None else None
+            for key, raw in zip(keys, raw_values, strict=True)
+        }
 
+    @_redis_operation
     def set_many(self, values: Mapping[str, Any], *, ttl: TTL = None) -> None:
-        try:
-            if not values:
-                return
+        if not values:
+            return
 
-            ms = self._ttl_ms(ttl)
-            if ms is not None and ms <= 0:
-                self._client.delete(*(self._make_key(key) for key in values))
-                return
+        ms = self._ttl_ms(ttl)
+        if ms is not None and ms <= 0:
+            self._client.delete(*(self._make_key(key) for key in values))
+            return
 
-            with self._client.pipeline(transaction=False) as pipe:
-                for key, value in values.items():
-                    payload = self._serialize(value)
-                    redis_key = self._make_key(key)
+        with self._client.pipeline(transaction=False) as pipe:
+            for key, value in values.items():
+                payload = self._serialize(value)
+                redis_key = self._make_key(key)
 
-                    if ms is None:
-                        pipe.set(redis_key, payload)
-                    else:
-                        pipe.set(redis_key, payload, px=max(ms, 1))
+                if ms is None:
+                    pipe.set(redis_key, payload)
+                else:
+                    pipe.set(redis_key, payload, px=max(ms, 1))
 
-                pipe.execute()
-        except Exception as e:
-            if REDIS_AVAILABLE and isinstance(e, RedisError):
-                self._handle_redis_error(e)
-            raise e
+            pipe.execute()
 
+    @_redis_operation
     def delete_many(self, keys: list[str]) -> int:
-        try:
-            if not keys:
-                return 0
+        if not keys:
+            return 0
 
-            prefixed_keys = [self._make_key(key) for key in keys]
+        prefixed_keys = [self._make_key(key) for key in keys]
 
-            return int(self._client.delete(*prefixed_keys))
-        except Exception as e:
-            if REDIS_AVAILABLE and isinstance(e, RedisError):
-                self._handle_redis_error(e)
-            raise e
+        return int(self._client.delete(*prefixed_keys))
 
     #
     # Introspection

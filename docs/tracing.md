@@ -82,3 +82,31 @@ values to untrusted clients or exporters.
 Nova, используйте поля и коды из `details`. Исходные сообщения валидаторов,
 атрибуты приложения, локальные
 переменные из стека и результаты обработчиков могут содержать закрытые данные.
+
+## Migrating Redis error handling
+
+Catch `NovaCacheError` for Redis cache operations. Synchronous and asynchronous
+commands now translate `RedisError` and `OSError` into fixed messages and
+discard the client exception chain. Failed Redis generation reads or rotations
+still raise `GenerationUnavailableError`. Stop parsing client messages or
+checking `__cause__` for retry decisions. A lost reply does not prove that a
+write failed. Keep generation writes single-attempt.
+
+QuerySet cache and invalidation logs identify failed operations without
+attaching client tracebacks. Monitor those events by operation. If you need
+additional diagnostics, use access-controlled client instrumentation that
+redacts connection strings and payloads.
+
+## Переход на новую обработку ошибок Redis
+
+При операциях с кэшем Redis перехватывайте `NovaCacheError`. Оба клиента
+заменяют `RedisError` и `OSError` фиксированными сообщениями и исключают
+цепочку ошибок клиента. Для сбоев чтения и смены поколения кэша сохраняется
+`GenerationUnavailableError`. Уберите разбор текста ошибок и проверки
+`__cause__` при выборе политики повторов. При потере ответа запись могла
+состояться. Не повторяйте отдельную команду записи поколения.
+
+В журналах QuerySet-кэша и инвалидации отслеживайте вид операции. Эти
+сообщения больше не включают стек вызовов клиента. Дополнительную
+диагностику клиента собирайте с ограниченным доступом, удаляя адреса
+подключения и данные операций.
