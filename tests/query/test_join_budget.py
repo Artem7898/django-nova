@@ -71,3 +71,89 @@ def test_wide_sibling_tree_keeps_every_branch(depth, django_assert_num_queries):
     finally:
         with connection.schema_editor() as ddl:
             ddl.delete_model(Person)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("inherited", [True, False], ids=["parent-tables", "wide-columns"])
+@isolate_apps()
+def test_budget_counts_physical_tables_and_selected_columns(inherited, django_assert_num_queries):
+    schema = create_model("Leaf", name=(str, ...))
+    for level in range(5):
+        schema = create_model(
+            f"Branch{level}",
+            name=(str, ...),
+            left=(schema | None, None),
+            right=(schema | None, None),
+        )
+
+    class Stem(NovaModel):
+        name = models.CharField(max_length=40)
+
+        class Meta:
+            app_label = "tests"
+            abstract = not inherited
+
+    class Branch(Stem):
+        left = models.ForeignKey(
+            "self", null=True, blank=True, on_delete=models.CASCADE, related_name="+"
+        )
+        right = models.ForeignKey(
+            "self", null=True, blank=True, on_delete=models.CASCADE, related_name="+"
+        )
+        _nova_config = NovaConfig(pydantic_schema=schema)
+        async_objects = AsyncNovaManager()
+
+        class Meta:
+            app_label = "tests"
+
+    if not inherited:
+        for index in range(29):
+            Branch.add_to_class(f"column_{index}", models.IntegerField(default=0))
+    with connection.schema_editor() as ddl:
+        if inherited:
+            ddl.create_model(Stem)
+        ddl.create_model(Branch)
+    try:
+        node = None
+        for level in range(6):
+            node = Branch.objects.create(name=str(level), left=node, right=node)
+
+        def verify(row):
+            tree = row.to_pydantic()
+            for path in product(("left", "right"), repeat=5):
+                leaf = tree
+                for side in path:
+                    leaf = getattr(leaf, side)
+                assert leaf.name == "0"
+
+        original = Branch.objects.filter(pk=node.pk)
+        with django_assert_num_queries(0):
+            query = original.auto()
+        row = query.get()
+        assert str(query.query).count(" JOIN ") <= 63
+        assert len(query.query.clone().get_compiler(query.db).get_select()[0]) <= 2000
+        assert query._prefetch_related_lookups
+        assert not original.query.select_related
+        with django_assert_num_queries(0):
+            verify(row)
+
+        if not inherited:
+            # The same wide model fits in one query under a narrow projection.
+            columns = [
+                "__".join((*path, "name"))
+                for depth in range(6)
+                for path in product(("left", "right"), repeat=depth)
+            ]
+            with django_assert_num_queries(1):
+                verify(original.only(*columns).auto().get())
+
+        async def load_and_check():
+            (fresh,) = await Branch.async_objects.filter(pk=node.pk).aauto().alist()
+            verify(fresh)
+
+        async_to_sync(load_and_check)()
+    finally:
+        with connection.schema_editor() as ddl:
+            ddl.delete_model(Branch)
+            if inherited:
+                ddl.delete_model(Stem)

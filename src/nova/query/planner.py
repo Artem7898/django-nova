@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
-from django.db import router
+from django.db import DEFAULT_DB_ALIAS, connections, router
 from django.db.models import Prefetch
 from pydantic import BaseModel
 
@@ -175,6 +175,63 @@ def _split_wide_joins(paths: list[str]) -> tuple[list[str], list[str]]:
     return _remove_redundant_paths(list(selected)), overflow
 
 
+def _join_size(model: type[Model], joins: dict[str, Any]) -> tuple[int, int]:
+    """Upper bound before projections, including concrete parent models."""
+    tables = 1 + len(model._meta.get_parent_list())
+    columns = len(model._meta.concrete_fields)
+    for name, children in joins.items():
+        field = get_model_field(model, name)
+        if field is not None and field.related_model is not None:
+            nested_tables, nested_columns = _join_size(field.related_model, children)
+            tables += nested_tables
+            columns += nested_columns
+    return tables, columns
+
+
+def _fit_projection[QS: QuerySet[Any]](
+    queryset: QS, paths: list[str], original: dict[str, Any] | bool
+) -> tuple[QS, list[str]]:
+    """Move excess automatic paths to prefetch without discarding existing joins."""
+    query = queryset.query
+    if not isinstance(query.select_related, dict):
+        return queryset, []
+    # Keep common plans cheap. Only compile a copy when the full projection
+    # could overflow. Compilation adds table aliases to the query object.
+    tables, columns = _join_size(queryset.model, query.select_related)
+    tables += max(0, query.count_active_tables() - 1)
+    columns += len(query.annotation_select) + len(query.extra_select)
+    if tables <= 64 and columns <= 1664:
+        return queryset, []
+
+    alias = getattr(queryset, "_db", None) or DEFAULT_DB_ALIAS
+    column_limit = 1664 if connections[alias].vendor == "postgresql" else 2000
+
+    def fits(candidate: QS) -> bool:
+        clone = candidate.query.clone()
+        selected, _, _ = clone.get_compiler(using=alias).get_select()
+        return clone.count_active_tables() <= 64 and len(selected) <= column_limit
+
+    if fits(queryset):
+        return queryset, []
+
+    # The caller's joins are fixed. Search for the largest breadth-first
+    # prefix that fits, preserving the already reconciled FK projections.
+    base = queryset.select_related(None)
+    base.query.select_related = original
+    ordered = sorted(set(paths) | _parent_paths(paths), key=lambda path: (path.count("__"), path))
+    low, high = 0, len(ordered)
+    best = base
+    while low + 1 < high:
+        middle = (low + high) // 2
+        candidate = base.select_related(*ordered[:middle])
+        if fits(candidate):
+            low, best = middle, candidate
+        else:
+            high = middle
+    selected = set(ordered[:low])
+    return best, [path for path in paths if path not in selected]
+
+
 def analyze_schema_for_relations(
     schema: type[BaseModel],
     exclude: tuple[str, ...] = (),
@@ -328,6 +385,10 @@ def apply_plan[QS: QuerySet[Any]](
             for path in plan.select_related
             if not _implicit_join(qs.model, path, qs.query.max_depth)
         )
+
+    elif plan.select_related:
+        qs, overflow = _fit_projection(qs, plan.select_related, queryset.query.select_related)
+        prefetches.extend(overflow)
 
     return _prefetch(qs, prefetches)
 

@@ -2,16 +2,20 @@
 
 ## Wide relation trees
 
-SQLite allows up to 64 tables in a join. Automatic plans use at most 63
-relationship joins, counting shared prefixes once. Both `.auto()` and `.aauto()`
-load the remaining branches with `prefetch_related()`. Wide schemas can therefore
-require several queries. Allow for any additional joins from your own queryset.
+SQLite allows 64 tables per join and normally up to 2,000 result columns.
+When a plan could exceed those limits, Nova checks the SQL projection on a
+copy of the query. This counts parent tables from multi-table inheritance and
+respects `only()` and `defer()`. On PostgreSQL the column budget is 1,664.
+Both `.auto()` and `.aauto()` move excess branches to `prefetch_related()`.
+Explicit joins remain in place. Keep your own query within the database limits.
 
-SQLite допускает до 64 таблиц в одном соединении. Автоматический план
-использует до 63 соединений по связям, считая общие части путей один раз.
-Методы `.auto()` и `.aauto()` загружают остальные ветви через `prefetch_related()`.
-Для широких схем может потребоваться несколько запросов. Учитывайте также
-дополнительные соединения, заданные в самом QuerySet.
+SQLite допускает 64 таблицы в одном соединении и обычно до 2 000 столбцов
+результата. Если план может превысить эти ограничения, Nova проверяет выборку
+на копии запроса. При этом учитываются родительские таблицы при многотабличном
+наследовании и выбор полей через `only()` и `defer()`. Для PostgreSQL предел
+составляет 1 664 столбца. Методы `.auto()` и `.aauto()` загружают остальные
+ветви через `prefetch_related()`. Явно заданные соединения сохраняются.
+Убедитесь, что ваш исходный запрос укладывается в ограничения базы данных.
 
 ## Projecting related fields
 
