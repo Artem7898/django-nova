@@ -15,6 +15,8 @@ Read the [adoption record](adoption.md) for source evidence and the pinned Nova
 revision, and the [Batch Validation & Approval Contract](batch-validation-approval.md)
 for the next planned validation workstream.
 
+[Upgrade from 0.6.6 to 0.7.0 · Переход с 0.6.6 на 0.7.0](upgrade-0.7.md)
+
 ## Start here
 
 1. [Install Nova and configure Django](installation.md).
