@@ -25,6 +25,15 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def _task_name(func: TaskFunc) -> str:
+    """Read optional user metadata only at submission, outside the worker."""
+    with suppress(Exception):
+        name = getattr(func, "__name__", None)
+        if type(name) is str and name:
+            return name
+    return "unknown"
+
+
 def _task_error_category(exc: Exception) -> str:
     """Avoid rendering user exceptions or disclosing dynamic class names."""
     for category in (TimeoutError, OSError, ValueError, TypeError, LookupError, RuntimeError):
@@ -83,6 +92,7 @@ class _TaskPayload:
     """Internal structure to pass task metadata through the queue."""
 
     task_id: str
+    task_name: str
     func: TaskFunc
     args: tuple[Any, ...]
     kwargs: dict[str, Any]
@@ -182,9 +192,9 @@ class AsyncioBackend:
         if result.started_at is None:
             result.started_at = datetime.now(UTC)
 
-        task_name = getattr(payload.func, "__name__", "unknown")
-
-        with nova_span("nova.task.execute", task_id=payload.task_id, task_name=task_name) as span:
+        with nova_span(
+            "nova.task.execute", task_id=payload.task_id, task_name=payload.task_name
+        ) as span:
             start_exec = time.perf_counter()
             try:
                 res = await asyncio.create_task(payload.invoke())
@@ -289,6 +299,7 @@ class AsyncioBackend:
         max_retries = _retry_count(max_retries)
         delay = _delay_seconds("delay", delay)
         retry_delay = _delay_seconds("retry_delay", retry_delay)
+        task_name = _task_name(func)
         self._prune_results()
         # Count accepted jobs, including those between attempts. A bounded
         # queue alone can fill before a retry is ready to rejoin it.
@@ -296,13 +307,12 @@ class AsyncioBackend:
             raise asyncio.QueueFull
         task_id = uuid.uuid4().hex
 
-        task_name = getattr(func, "__name__", "unknown")
-
         with nova_span("nova.task.submit", task_name=task_name) as span:
             self._results[task_id] = TaskResult(id=task_id)
 
             payload = _TaskPayload(
                 task_id=task_id,
+                task_name=task_name,
                 func=func,
                 args=args,
                 kwargs=kwargs,

@@ -163,6 +163,11 @@ cancellation it is `None`, including after a retry. Remove any code that parses
 exception messages. Use the task ID to correlate diagnostics. The handler's
 return value remains application data and can be sensitive.
 
+For tracing, the asyncio backend reads the callable's `__name__` once on
+submission and reuses it on all attempts. A missing or invalid name or an
+ordinary exception during lookup gives the trace name `unknown`. The task
+can still run.
+
 If a logging handler raises an ordinary exception while reporting a retry or
 final failure, the worker continues processing the queue. The log entry can be
 lost. The retry policy and task status stay unchanged.
@@ -176,6 +181,11 @@ lost. The retry policy and task status stay unchanged.
 выполнения или отмены в нём будет `None`, в том числе после повтора. Удалите
 разбор текста исключений и связывайте диагностические записи по ID задачи.
 Результат, который возвращает сам обработчик, может содержать закрытые данные.
+
+Для трассировки бэкенд asyncio читает `__name__` обработчика один раз при
+отправке и использует это имя для всех попыток. Если имя отсутствует,
+некорректно или при чтении возникло обычное исключение, в трассировку попадёт
+`unknown`. Задание по-прежнему выполняется.
 
 Если при записи о повторе или окончательном отказе обработчик журнала
 выбрасывает обычное исключение, воркер продолжает обрабатывать очередь.
