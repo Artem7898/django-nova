@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## [0.7.1] - 2026-12-20
+
+### Overview
+
+Django Nova 0.7.1 fixes partial saves, validation on multiple databases,
+remote ORM caching and query planning. Before deploying, check your Redis
+connection settings and how your clients handle validation errors. See the
+[upgrade guide](docs/upgrade-0.7.1.md).
+
+В Django Nova 0.7.1 исправлены частичное сохранение, валидация при работе
+с несколькими базами данных, удалённый кэш ORM и планирование запросов.
+Перед обновлением проверьте настройки Redis и обработку ошибок валидации
+в клиентах. См. [инструкцию по переходу](docs/upgrade-0.7.1.md).
+
 ### Fixed
 
 - Reject a partial save when cleaning the proposed row changes a nested JSON value in
@@ -823,6 +837,7 @@ None - fully backward compatible.
 
 [0.6.3]: https://github.com/Artem7898/django-nova/compare/v0.6.2...v0.6.3
 [0.6.4]: https://github.com/Artem7898/django-nova/compare/v0.6.3...v0.6.4
+[0.7.1]: https://github.com/Artem7898/django-nova/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/Artem7898/django-nova/compare/v0.6.6...v0.7.0
 [0.6.6]: https://github.com/Artem7898/django-nova/compare/v0.6.5...v0.6.6
 [0.6.5]: https://github.com/Artem7898/django-nova/compare/v0.6.4...v0.6.5

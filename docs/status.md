@@ -13,14 +13,15 @@ SQLite run may execute different sets of tests.
 Use the [verification guide](testing.md) to refresh the report and interpret skips.
 Keep the source revision, command, dependency versions, and coverage XML together.
 
-The 0.7.0 release checks used CPython 3.12 with PostgreSQL, Redis and
-Memcached. **2705 tests passed** with no failures or skips. Line coverage
-is **91.39%** (4074 of 4458 lines). The combined line and branch
-coverage is **88.89%**.
+The 0.7.1 release checks used CPython 3.12 with PostgreSQL, Redis and
+Memcached. **2,906 tests passed** with no failures or skips. Coverage reached
+**92.60%** of lines (4,465 of 4,822) and **83.83%** of branches (1,363 of
+1,626). Combined coverage was **90.38%**.
 
-При проверке версии 0.7.0 на CPython 3.12 с PostgreSQL, Redis и Memcached
-успешно выполнилось **2705 тестов**. Ошибок и пропусков нет. Покрытие строк
-составило **91.39%**, общее покрытие строк и ветвей — **88.89%**.
+При проверке версии 0.7.1 на CPython 3.12 с PostgreSQL, Redis и Memcached
+прошли **2 906 тестов** без ошибок и пропусков. Покрытие строк составило
+**92,60%** (4 465 из 4 822), ветвей — **83,83%** (1 363 из 1 626).
+Общее покрытие составило **90,38%**.
 
 To reproduce the snapshot, start the three services and run the
 [full verification commands](testing.md). These commands also check the
