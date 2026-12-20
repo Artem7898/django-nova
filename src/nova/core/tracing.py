@@ -64,7 +64,7 @@ def get_tracer(name: str = "nova") -> Tracer | None:
         return None
 
     # Resolve the switch at call time, including for previously decorated functions.
-    if settings.configured and not getattr(settings, "NOVA_TRACING_ENABLED", True):
+    if not settings.configured or not getattr(settings, "NOVA_TRACING_ENABLED", True):
         return None
 
     try:

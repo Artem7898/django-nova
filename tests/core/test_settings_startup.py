@@ -71,3 +71,55 @@ with patch("redis.Redis.ping", side_effect=ConnectionError("offline")) as ping:
         [sys.executable, "-c", script], env=env, capture_output=True, text=True, timeout=45
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_early_cache_handles_refresh_and_tracing_waits_for_settings():
+    script = """
+from unittest.mock import patch
+import django
+from django.conf import settings
+from django.test import override_settings
+from nova import get_default_cache
+from nova.cache.queryset_cache import QuerySetCache
+from nova.cache.backends.memory import MemoryCacheBackend
+from nova.core import tracing
+
+early = get_default_cache()
+peer = QuerySetCache(ttl=11)
+explicit = QuerySetCache(backend=MemoryCacheBackend())
+initial = early._state
+assert initial is peer._state
+assert initial.backend.backend_name == 'memory'
+with patch.object(tracing.trace, 'get_tracer') as acquire:
+    assert tracing.get_tracer('startup') is None
+    acquire.assert_not_called()
+    assert not settings.configured
+    settings.configure(
+        SECRET_KEY='isolated',
+        INSTALLED_APPS=['django.contrib.contenttypes', 'nova'],
+        NOVA_CACHE_BACKEND='null',
+        NOVA_CACHE_TTL=77,
+        NOVA_CACHE_MAXSIZE=9,
+        NOVA_TRACING_ENABLED=False,
+    )
+    django.setup()
+    assert tracing.get_tracer('disabled') is None
+    acquire.assert_not_called()
+    with override_settings(NOVA_TRACING_ENABLED=True):
+        assert tracing.get_tracer('enabled') is acquire.return_value
+    acquire.assert_called_once_with('enabled')
+
+assert early._state is not initial
+assert early._state.backend.backend_name == 'null'
+assert early._state.index_limit == 9
+assert early._ttl == 77
+assert peer._ttl == 11
+assert peer._state is early._state is get_default_cache()._state is QuerySetCache()._state
+assert explicit._state.backend.backend_name == 'memory'
+"""
+    env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[2] / "src"))
+    env.pop("DJANGO_SETTINGS_MODULE", None)
+    result = subprocess.run(
+        [sys.executable, "-c", script], env=env, capture_output=True, text=True, timeout=45
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
