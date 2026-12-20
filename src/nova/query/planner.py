@@ -129,26 +129,36 @@ def _validate_relations_exist(
             )
 
 
+def _parent_paths(paths: list[str]) -> set[str]:
+    """Return the intermediate joins shared by one or more paths."""
+    parents: set[str] = set()
+    for path in paths:
+        parent = path.rpartition("__")[0]
+        while parent and parent not in parents:
+            parents.add(parent)
+            parent = parent.rpartition("__")[0]
+    return parents
+
+
 def _remove_redundant_paths(paths: list[str]) -> list[str]:
-    """
-    Remove redundant relation paths.
+    """A deeper path already establishes each of its parent joins."""
+    return sorted(set(paths) - _parent_paths(paths))
 
-    For example:
 
-        author
-        author__profile
+def _split_wide_joins(paths: list[str]) -> tuple[list[str], list[str]]:
+    # SQLite allows 64 tables including the root. Count distinct prefixes,
+    # since selecting a single deep path may require several joins.
+    budget = 63
+    joins = set(paths) | _parent_paths(paths)
+    if len(joins) <= budget:
+        return paths, []
 
-    keeps only ``author__profile``.
-
-    The deeper path already establishes the parent relation.
-    """
-    unique_paths = sorted(set(paths))
-
-    return [
-        path
-        for path in unique_paths
-        if not any(path != other and other.startswith(f"{path}__") for other in unique_paths)
-    ]
+    # Join shallow levels first. Django reuses already loaded prefixes when
+    # prefetching the remaining paths, including siblings of the same type.
+    ordered = sorted(joins, key=lambda path: (path.count("__"), path))
+    selected = set(ordered[:budget])
+    overflow = [path for path in paths if path not in selected]
+    return _remove_redundant_paths(list(selected)), overflow
 
 
 def analyze_schema_for_relations(
@@ -204,9 +214,10 @@ def build_query_plan(model_class: type[NovaModel]) -> QueryPlan:
         schema=schema,
     )
 
+    selected, overflow = _split_wide_joins(hints["select"])
     return QueryPlan(
-        select_related=sorted(hints["select"]),
-        prefetch_related=sorted(hints["prefetch"]),
+        select_related=selected,
+        prefetch_related=sorted([*hints["prefetch"], *overflow]),
         defer=deferred,
     )
 

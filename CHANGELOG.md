@@ -37,6 +37,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keep the outcome of a save independent of telemetry failures. [N07]
   Сбой записи атрибутов трассировки не меняет результат сохранения.
 
+- Split wide automatic joins into smaller queries. [N08]
+  Слишком широкие автоматические соединения разбиваются на несколько запросов.
+
 ## [0.7.0] - 2026-12-20
 
 ### Overview
