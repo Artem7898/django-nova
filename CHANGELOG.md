@@ -98,6 +98,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Restore shared references within a prefetched result read from a remote cache. [N26]
   Связанные объекты сохраняют общие ссылки внутри результата, загруженного из удалённого кэша.
 
+- Create the articles application before registering it in the quick start. [N27]
+  В инструкции быстрого старта приложение articles создаётся до регистрации.
+
 ## [0.7.0] - 2026-12-20
 
 ### Overview
