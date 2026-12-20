@@ -101,6 +101,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Create the articles application before registering it in the quick start. [N27]
   В инструкции быстрого старта приложение articles создаётся до регистрации.
 
+- Separate the DRF model and serializer modules in the invoice example. [N28]
+  В примере DRF модель и сериализатор размещены в отдельных модулях.
+
 ## [0.7.0] - 2026-12-20
 
 ### Overview

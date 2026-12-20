@@ -4,7 +4,14 @@ Install the `drf` extra and initialize Django before importing application
 models. `to_drf_serializer()` returns a DRF `ModelSerializer` subclass for a
 `NovaModel` with an explicit Pydantic schema in `_nova_config`.
 
+Create the `invoices` app and register it in `INSTALLED_APPS`. Keep the
+model and its schema together in `invoices/models.py`.
+
+Сначала создайте приложение `invoices` и добавьте его в `INSTALLED_APPS`.
+Поместите модель и схему в файл `invoices/models.py`.
+
 ```python
+# invoices/models.py
 from decimal import Decimal
 from typing import Literal
 
@@ -12,7 +19,6 @@ from django.db import models
 from pydantic import BaseModel, Field
 
 from nova import NovaConfig, NovaModel
-from nova.ecosystem import to_drf_serializer
 
 
 class InvoiceSchema(BaseModel):
@@ -27,15 +33,35 @@ class Invoice(NovaModel):
     currency = models.CharField(max_length=3, default="USD")
 
     _nova_config = NovaConfig(pydantic_schema=InvoiceSchema)
+```
 
+Build the serializer in a separate module after Django loads its models.
+Do not import it from `models.py`.
+
+Создавайте сериализатор в отдельном модуле после загрузки моделей Django.
+Импорт сериализатора в `models.py` может вызвать `AppRegistryNotReady`.
+
+```python
+# invoices/serializers.py
+from nova.ecosystem import to_drf_serializer
+
+from .models import Invoice
 
 InvoiceSerializer = to_drf_serializer(Invoice)
 ```
 
-Define the model in an installed Django application and apply its migration.
-Then use the serializer directly or assign it as a viewset's `serializer_class`:
+Apply the migrations and run the example in the Django shell.
+Выполните миграции и запустите пример в оболочке Django.
+
+```bash
+uv run python manage.py makemigrations invoices
+uv run python manage.py migrate
+uv run python manage.py shell
+```
 
 ```python
+from invoices.serializers import InvoiceSerializer
+
 serializer = InvoiceSerializer(data={"title": "Invoice", "amount": "12.50"})
 serializer.is_valid(raise_exception=True)
 invoice = serializer.save()

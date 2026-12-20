@@ -49,3 +49,31 @@ def test_readme_bootstraps_articles_in_documented_order(tmp_path):
         "import django; django.setup(); from django.apps import apps; "
         "assert apps.get_model('articles', 'Article')._meta.get_field('title')",
     )
+
+
+def test_drf_guide_creates_and_patches_an_invoice(tmp_path):
+    app = tmp_path / "invoices"
+    app.mkdir()
+    (app / "__init__.py").touch()
+    (tmp_path / "settings.py").write_text(
+        "SECRET_KEY = 'test'\n"
+        "INSTALLED_APPS = ['django.contrib.contenttypes', 'nova', 'invoices']\n"
+        "DATABASES = {'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}}\n"
+    )
+    snippets = examples("docs/drf.md")
+    model = next(code for code in snippets if "class Invoice(" in code)
+    (app / "models.py").write_text(model)
+    for code in snippets:
+        if code.startswith("# invoices/serializers.py"):
+            (app / "serializers.py").write_text(code)
+    usage = next(code for code in snippets if "invoice = patch.save()" in code)
+    run_project(
+        tmp_path,
+        "-c",
+        "import django\ndjango.setup()\n"
+        "from django.db import connection\n"
+        "from invoices.models import Invoice\n"
+        "with connection.schema_editor() as editor:\n    editor.create_model(Invoice)\n"
+        + usage
+        + "\nassert str(Invoice.objects.get().amount) == '20.00'\n",
+    )
