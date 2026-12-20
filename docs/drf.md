@@ -205,6 +205,22 @@ payload. `validated_data` retains the original uploaded file, including its
 contents, for Django storage. Storage can alter the final name; applications
 remain responsible for their storage configuration and upload policy.
 
+When a foreign key accepts both a scalar and a nested model, for example
+`int | OwnerDetails`, DRF validates the stored key, just as model validation
+does. Use a nested model alone (optionally nullable) to require its fields.
+If you copy a related instance by changing its key, explicitly reassign the
+relation or reload the referencing instance. Nested validation rejects a
+cached object whose key disagrees with the stored reference, including
+during a partial request that omits the relation.
+
+Если внешний ключ допускает скаляр и вложенную модель, например
+`int | OwnerDetails`, DRF проверяет значение ключа так же, как модель.
+Чтобы проверять поля связанного объекта, оставьте вложенную модель,
+при необходимости разрешив `None`. Если создали копию связанной записи
+сменой ключа, назначьте связь заново или перечитайте ссылающийся объект.
+При несовпадении ключей вложенная проверка отклонит объект из памяти,
+в том числе при частичном запросе без поля связи.
+
 ## Boundaries
 
 - Automatic writable nested objects, many-to-many write semantics, relationship

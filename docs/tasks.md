@@ -54,6 +54,18 @@ always treat all three names as scheduling options.
 или один лишь `**kwargs` сохраняет действие настройки. При прямом вызове
 `engine.submit()` все три имени всегда управляют планированием.
 
+A decorated handler can receive `self` and `func` through `**kwargs`.
+When Python cannot inspect a callable's signature, `delay`, `max_retries`
+and `retry_delay` remain scheduling options. Set `max_concurrent` to a
+positive integer. The asyncio backend rejects booleans and floats at
+construction, before any job can be accepted.
+
+Обработчик с декоратором может получить `self` и `func` через `**kwargs`.
+Если Python не может прочитать сигнатуру, `delay`, `max_retries` и
+`retry_delay` остаются настройками очереди. Для `max_concurrent` задайте
+положительное целое число. Бэкенд asyncio отклоняет логические значения
+и числа с плавающей точкой при создании, до приёма заданий.
+
 The default backend accepts work before startup. While `stop()` drains accepted
 work, `submit()` and `start()` raise `RuntimeError`. Concurrent calls to `stop()`
 share the drain. Once it finishes, you can start the same backend again, even in

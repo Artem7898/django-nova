@@ -338,6 +338,18 @@ Django и принимайте старый ключ через `owner: int = Fi
 
 See the [validation API](api/validation.md) for signatures.
 
+For JSON columns, each supplied field is serialized separately. An outer
+`serialization_alias` can rename the output key while the value still goes
+to the declared Django column. Aliases and serializers inside the JSON
+value remain in effect. If two columns share an output alias, each receives
+its own value.
+
+Каждый переданный JSON-столбец сериализуется отдельно. Внешний
+`serialization_alias` меняет ключ при выводе, а значение сохраняется
+в объявленный столбец Django. Вложенные псевдонимы и сериализаторы
+продолжают действовать внутри JSON. При совпадении внешних псевдонимов
+каждый столбец получает своё значение.
+
 ## Mutable values in partial saves
 
 Nova checks the proposed row using independent copies of mutable fields,
@@ -367,6 +379,15 @@ different order. Array order and value types still matter. For example,
 порядок ключей объектов, в том числе вложенных. PostgreSQL может вернуть
 ключи `jsonb` в другом порядке. Порядок элементов массива и типы значений
 по-прежнему важны. Например, `[true, 2]` и `[1, 2]` различаются.
+
+The same comparison applies to JSON values inside PostgreSQL
+`ArrayField`, including multidimensional arrays. If `clean()` changes
+`{"ok": 1}` to `{"ok": true}`, include the array in `update_fields`
+or save the whole instance.
+
+Это правило распространяется на JSON в `ArrayField` PostgreSQL, в том
+числе в многомерных массивах. Если `clean()` заменяет `{"ok": 1}` на
+`{"ok": true}`, включите массив в `update_fields` или сохраните объект целиком.
 
 ## Foreign keys on the write database
 

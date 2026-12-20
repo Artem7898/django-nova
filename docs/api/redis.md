@@ -68,6 +68,15 @@ client before replacing it. A failed asynchronous close can be retried.
 не закрывает соединения. До замены закройте текущий клиент. При ошибке
 асинхронного закрытия вызов можно повторить.
 
+Concurrent first calls to a shared factory return one client per mode
+(sync or async) in each process. Wait for outstanding operations before
+shutdown. Keep the async client on the event loop that owns its connections.
+
+При одновременном первом обращении из разных потоков фабрика возвращает
+один общий клиент каждого вида на процесс. Перед закрытием дождитесь
+завершения операций. Используйте асинхронный клиент в том цикле событий,
+где открыты его соединения.
+
 ## API
 
 ::: nova.redis.client

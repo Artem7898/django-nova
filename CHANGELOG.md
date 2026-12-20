@@ -30,6 +30,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   example includes both clients. DRF tests restore Django defaults between
   runs. Added reproducible [mutation tests](docs/testing.md) (R22–R24).
 
+- Query plans keep matching keys and explicit database choices on nested
+  prefetches, carry field projections across join limits and resolve reverse
+  one-to-one accessors with separate query names (A01, A04, A07, A08).
+- Nested validation rejects stale related keys. Partial saves distinguish
+  numbers from booleans in PostgreSQL JSON arrays. DRF and models agree on
+  mixed foreign keys, and JSON output aliases preserve the selected column
+  (A03, A06, A13).
+- Parent deletion invalidates cached child rows affected by field updates.
+  Remote row caching bypasses custom assignment hooks. Shared Redis clients
+  initialize once across threads. Early cache handles pick up Django settings
+  and tracing waits for configuration (A02, A05, A09, A10).
+- The task backend checks worker counts before accepting work and records
+  failed attempts as errors. Decorated tasks preserve `self` and `func`
+  in keyword payloads (A11, A12).
+- Mutation tests now include model saves, task decorators and remote row
+  decoding. The README badge uses the same precision as STATUS.md.
+
 See the [upgrade checklist](docs/upgrade-0.7.2.md) before deploying.
 
 ### Изменения
@@ -58,6 +75,25 @@ See the [upgrade checklist](docs/upgrade-0.7.2.md) before deploying.
   установки двух клиентов кэша. Тесты DRF восстанавливают значения по
   умолчанию. Добавлены воспроизводимые [мутационные тесты](docs/testing.md)
   (R22–R24).
+
+- При предзагрузке вложенных связей план сохраняет ключи сопоставления и
+  выбор базы. Ограничение числа соединений учитывает выбор полей. Для
+  обратной связи один к одному могут различаться имена доступа и фильтра
+  (A01, A04, A07, A08).
+- Вложенная проверка отклоняет устаревшую связь. Частичная запись массивов
+  JSON в PostgreSQL различает числа и логические значения. DRF и модель
+  одинаково проверяют смешанные типы внешних ключей. Внешний псевдоним
+  JSON-поля сохраняет привязку к столбцу (A03, A06, A13).
+- Удаление родителя сбрасывает кэш дочерних записей, у которых может
+  измениться ключ. При нестандартном присваивании полей Nova обходит
+  удалённый кэш. Потоки совместно создают один клиент Redis каждого вида.
+  Ранние обращения к кэшу учитывают настройки Django после инициализации.
+  До неё трассировка выключена (A02, A05, A09, A10).
+- Очередь проверяет число воркеров до приёма заданий и отмечает неудачные
+  попытки в трассировке. Декоратор сохраняет аргументы `self` и `func`
+  при передаче по имени (A11, A12).
+- Мутационные тесты охватывают сохранение моделей, декораторы задач и
+  чтение удалённого кэша. Точность бейджа README совпадает с STATUS.md.
 
 Перед развёртыванием пройдите [проверки для перехода](docs/upgrade-0.7.2.md).
 

@@ -74,6 +74,35 @@ Nova направляет автоматически созданные запр
 база. Явно заданный `Prefetch` сохраняет свой QuerySet и выбор базы данных,
 в том числе для автоматически загружаемых вложенных связей.
 
+### Matching related rows across databases
+
+For a reverse relation using `ForeignKey(Group, to_field="slug", …)`,
+`Group.objects.using("replica").only("id", "name").auto()` also selects
+`slug` when the plan prefetches the collection. This lets Django match
+children using the key from the same database. A matching `defer("slug")`
+also yields to the required key. With a custom `Prefetch("entries__guest", …)`,
+the generated query for `entries` follows the root database unless the
+caller selects a different database for that collection.
+
+При обратной связи через `ForeignKey(Group, to_field="slug", …)` запрос
+`Group.objects.using("replica").only("id", "name").auto()` также выбирает
+`slug`, если план загружает коллекцию. Django сопоставляет строки по ключу
+из той же базы. Для обязательного ключа `defer("slug")` тоже не действует.
+При пользовательском `Prefetch("entries__guest", …)` автоматически созданный
+запрос для `entries` использует базу основного запроса, если для самой
+коллекции явно не выбрана другая база.
+
+When a wide query exceeds the join budget, Nova carries the selected and
+deferred fields into the generated prefetch. For a reverse one-to-one
+relation such as `related_name="bio", related_query_name="profile"`,
+use `bio` in the schema. Django uses `profile` to build the join.
+
+Когда широкий запрос превышает лимит соединений, Nova переносит выбор
+и отложенную загрузку полей в автоматически созданный запрос предзагрузки.
+Для обратной связи один к одному с `related_name="bio"` и
+`related_query_name="profile"` укажите в схеме `bio`. Для построения
+соединения Django использует `profile`.
+
 ## Optional collections
 
 Both `list[Item] | None` and `Optional[list[Item]]` request the same prefetch

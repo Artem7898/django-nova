@@ -34,6 +34,21 @@ staging environment before changing all readers and writers.
 6. **Check telemetry.** Set `NOVA_TRACING_ENABLED` to the intended value
    and verify representative calls with your [tracing provider](tracing.md).
 
+### Additional checks for existing applications
+
+- If you copy a related instance or edit a `to_field` value, reload the
+  referring instance or explicitly assign the intended relation before
+  validation. For a scalar-or-object schema, check that the scalar branch
+  enforces your key restrictions.
+- Compare JSON output aliases with your Django column names. Review records
+  previously saved with a default in place of an aliased JSON value.
+  Upgrading does not restore missing data.
+- When readers use `only()` or `defer()`, allow Nova to load keys needed
+  to match related rows. Check both the returned rows and the selected
+  database with distinct data on each alias.
+- Set `max_concurrent` to an integer greater than zero. Monitor failed
+  attempts separately from final task results, especially when using retries.
+
 ## Подготовка к переходу с 0.7.1
 
 Изменения не требуют миграции схемы Django. Проверьте эти сценарии на
@@ -69,3 +84,18 @@ staging environment before changing all readers and writers.
    число повторов. См. [задачи](tasks.md).
 6. **Проверьте телеметрию.** Задайте нужное значение `NOVA_TRACING_ENABLED`
    и проверьте типичные вызовы с вашим [провайдером трассировки](tracing.md).
+
+### Дополнительные проверки для существующих приложений
+
+- После копирования связанного объекта или смены значения `to_field`
+  перечитайте ссылающийся экземпляр или явно назначьте нужную связь
+  перед проверкой. Если схема принимает и скаляр, и объект, убедитесь,
+  что ограничения ключа действуют и для скаляра.
+- Сверьте выходные псевдонимы JSON с именами столбцов Django. Проверьте
+  записи, в которых раньше могло сохраниться значение по умолчанию.
+  Обновление не восстанавливает пропущенные данные.
+- При использовании `only()` и `defer()` учитывайте, что Nova дополнительно
+  загружает ключи сопоставления. Сверьте полученные строки и выбор базы
+  на примере с разными данными в каждой базе.
+- Задайте для `max_concurrent` целое число больше нуля. Различайте ошибки
+  попыток и итоговый результат задания, особенно при повторах.

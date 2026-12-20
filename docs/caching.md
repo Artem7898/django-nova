@@ -11,6 +11,16 @@ Set `cache_enabled=True` in the model's `NovaConfig`. Nova's app configuration
 connects invalidation for enabled models at Django startup. The default
 `QuerySetCache` and `get_default_cache()` share the default process-local state.
 
+Prefer creating caches after `django.setup()`. A default handle created
+before configuration uses temporary in-memory state. Once Django settings
+are available, its next access uses the configured shared cache. Temporary
+entries are discarded. An explicit backend or per-instance TTL stays in effect.
+
+Создавайте кэш после `django.setup()`. До настройки Django общий кэш
+временно хранит данные в памяти. При первом обращении после настройки
+ранее созданный объект использует настроенный общий кэш. Временные записи
+не переносятся. Явно переданный бэкенд и индивидуальный TTL сохраняются.
+
 ### Migrating default caches
 
 Before upgrading, check the Django settings below. Both `get_default_cache()`
@@ -153,6 +163,31 @@ Bulk writes and raw SQL may bypass the relevant signals. Arrange explicit
 invalidation after commit for every affected model/database scope, including a
 through table when changing its rows directly. Cache TTL is not a replacement
 for that notification.
+
+### Parent deletion and cached child rows
+
+Deleting a parent can change a child's foreign key without a child
+`post_save` signal. When invalidation is connected, Nova invalidates
+the affected model on commit, including for `SET_NULL`, `SET_DEFAULT`
+and `SET(value)`. The invalidation applies to the whole model on that
+database, even if no matching child row exists. A rollback preserves
+the cached results.
+
+Redis and Memcached skip ORM snapshots for models with custom
+`__setattr__` or unsupported write descriptors, including models in
+loaded relations. This avoids transforming the same value twice.
+Expect a database read on subsequent calls for these rows.
+
+При удалении родителя Django может изменить внешний ключ дочерней строки
+без сигнала `post_save`. Если подключена инвалидация, Nova после фиксации
+транзакции сбрасывает кэш затронутой модели, в том числе для `SET_NULL`,
+`SET_DEFAULT` и `SET(value)`. Сброс действует на всю модель в этой базе,
+даже если подходящих дочерних строк нет. При откате кэш сохраняется.
+
+Для моделей с собственным `__setattr__` или неподдерживаемым дескриптором
+записи Nova обходит кэш объектов ORM в Redis и Memcached. Это относится
+и к загруженным связям. При повторном чтении Nova обращается к базе,
+чтобы избежать двойного преобразования значений.
 
 ## Remote cache migration
 
