@@ -152,6 +152,16 @@ bytes are cache misses. The decoder never falls back to pickle.
    only as an explicit, temporary opt-in for an isolated legacy deployment
    where every writer is trusted to execute Python code.
 
+Install the clients before running the example. The `cache` extra supplies
+the Redis client. For Memcached install `pymemcache` separately.
+
+Перед запуском примера установите клиенты. В набор `cache` входит клиент
+Redis. Для Memcached отдельно установите `pymemcache`.
+
+```bash
+uv add 'django-nova[cache]' pymemcache
+```
+
 ```python
 from nova.cache.backends.memcached import MemcachedCacheBackend
 from nova.cache.backends.redis import RedisCacheBackend

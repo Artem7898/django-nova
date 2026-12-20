@@ -77,3 +77,47 @@ def test_drf_guide_creates_and_patches_an_invoice(tmp_path):
         + usage
         + "\nassert str(Invoice.objects.get().amount) == '20.00'\n",
     )
+
+
+def test_remote_cache_example_has_its_optional_clients(tmp_path):
+    import shlex
+    import tomllib
+
+    from packaging.requirements import Requirement
+
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    available = {Requirement(spec).name for spec in project["dependencies"]}
+    # Start with the published cache extra, without the development dependencies.
+    available.update(Requirement(spec).name for spec in project["optional-dependencies"]["cache"])
+    for snippet in examples("docs/caching.md"):
+        if "memcached_cache = QuerySetCache" in snippet:
+            break
+        for line in snippet.splitlines():
+            if line.startswith("uv add "):
+                for argument in shlex.split(line)[2:]:
+                    package = Requirement(argument)
+                    available.add(package.name)
+                    for extra in package.extras:
+                        available.update(
+                            Requirement(spec).name
+                            for spec in project["optional-dependencies"][extra]
+                        )
+    else:
+        raise AssertionError("Missing remote cache example")
+
+    (tmp_path / "settings.py").write_text("SECRET_KEY = 'test'\n")
+    # Hide clients available only through the development dependency group.
+    blocked = "".join(
+        f"sys.modules[{name!r}] = None\n"
+        for name in ("redis", "pymemcache")
+        if name not in available
+    )
+    run_project(
+        tmp_path,
+        "-c",
+        "import sys\n"
+        + blocked
+        + snippet
+        + "\nassert memcached_cache._state.backend.backend_name == 'memcached'"
+        + "\nassert redis_cache._state.backend.backend_name == 'redis'",
+    )

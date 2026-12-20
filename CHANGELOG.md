@@ -104,6 +104,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Separate the DRF model and serializer modules in the invoice example. [N28]
   В примере DRF модель и сериализатор размещены в отдельных модулях.
 
+- Document the separate pymemcache installation required by the Memcached example. [N29]
+  В пример Memcached добавлена установка клиента pymemcache.
+
 ## [0.7.0] - 2026-12-20
 
 ### Overview
