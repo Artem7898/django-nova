@@ -246,3 +246,92 @@ async def test_stop_keeps_admission_closed_until_worker_cleanup_finishes() -> No
     finally:
         release.set()
         await asyncio.wait_for(stop, timeout=2)
+
+
+@pytest.mark.parametrize("broken_attribute", [None, "task.status", "task.attempts"])
+async def test_failed_retry_wait_reports_completed_attempts_even_if_tracing_fails(
+    monkeypatch: pytest.MonkeyPatch, broken_attribute: str | None
+) -> None:
+    backend = AsyncioBackend(max_concurrent=1)
+    waits: list[float] = []
+    attempts = 0
+    attributes: list[dict[str, object]] = []
+    failures: list[str] = []
+
+    @contextmanager
+    def observe(name: str, **values: object) -> Iterator[SimpleNamespace]:
+        if name == "nova.task.execute":
+            attributes.append(values)
+
+        def record(key: str, value: object) -> None:
+            values[key] = value
+            if key == broken_attribute and (value == "FAILED" or key == "task.attempts"):
+                failures.append(key)
+                raise RuntimeError("trace unavailable")
+
+        yield SimpleNamespace(set_attribute=record)
+
+    async def wait(seconds: float) -> None:
+        waits.append(seconds)
+        if len(waits) == 2:
+            raise OSError("private timer failure")
+
+    async def timeout() -> None:
+        nonlocal attempts
+        attempts += 1
+        raise TimeoutError("private handler failure")
+
+    async def neighbor() -> str:
+        return "ok"
+
+    monkeypatch.setattr(asyncio_backend, "nova_span", observe)
+    monkeypatch.setattr(asyncio, "sleep", wait)
+    job = backend.submit(timeout, max_retries=3, retry_delay=0.25)
+    await backend.start()
+    try:
+        await asyncio.wait_for(backend._queue.join(), timeout=2)
+        assert not backend._workers[0].done()
+        other = backend.submit(neighbor)
+    finally:
+        await asyncio.wait_for(backend.stop(), timeout=2)
+
+    assert waits == [0.25, 0.25]
+    result = backend.get_status(job)
+    assert result is not None and result.finished_at is not None
+    assert result.status == "FAILED" and result.error == "OSError"
+    assert result.attempts == attempts == 2
+    first, last, following = attributes
+    assert first["task_id"] == last["task_id"] == job
+    assert first["task.status"] == "RETRYING"
+    assert last["task.status"] == result.status
+    assert last["task.attempts"] == result.attempts
+    assert "private" not in repr(attributes)
+    assert failures == ([broken_attribute] if broken_attribute else [])
+    assert following["task_id"] == other
+    assert backend.get_result(other) == "ok"
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "error"),
+    [
+        ("max_retries", float("inf"), TypeError),
+        ("max_retries", 1.0, TypeError),
+        ("max_retries", -1, ValueError),
+        ("delay", float("nan"), ValueError),
+        ("retry_delay", float("nan"), ValueError),
+        ("retry_delay", True, TypeError),
+    ],
+)
+async def test_invalid_options_never_emit_submission_or_execution_spans(
+    spans: Spans, name: str, value: float, error: type[Exception]
+) -> None:
+    backend = AsyncioBackend(max_concurrent=1, max_pending=1)
+    with pytest.raises(error, match=rf"^{name} "):
+        backend.submit(asyncio.sleep, 0, **{name: value})
+    assert not spans
+    accepted = backend.submit(asyncio.sleep, 0, max_retries=0, delay=0, retry_delay=0)
+    await backend.start()
+    await asyncio.wait_for(backend.stop(), timeout=2)
+    submission, execution = spans
+    assert submission[1]["task.id"] == execution[1]["task_id"] == accepted
+    assert execution[1]["task.status"] == "SUCCESS"

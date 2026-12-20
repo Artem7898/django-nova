@@ -6,14 +6,17 @@ from types import SimpleNamespace
 from typing import ForwardRef
 
 import pytest
+from django.contrib.contenttypes.fields import GenericForeignKey, GenericRelation
+from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import FieldDoesNotExist, FieldError
 from django.db import models
+from django.test.utils import isolate_apps
 from pydantic import BaseModel
 
-from nova import NovaConfig
+from nova import NovaConfig, NovaModel
 from nova.core.exceptions import NovaConfigurationError
 from nova.query import QueryPlan, analyze_schema_for_relations, apply_plan, build_query_plan
-from nova.query.planner import _split_wide_joins
+from nova.query.planner import _implicit_paths, _keep_prefetch_columns, _split_wide_joins
 from nova.query.relations import _unwrap_core_type, find_deep_relations
 from tests.models import ArticleDeep, AuthorDeep, Ghost, GhostSchema, Post, Profile
 
@@ -167,3 +170,112 @@ def test_join_limit_prioritizes_shallow_siblings_before_descendants():
     selected, overflow = _split_wide_joins([deeper, *roots[1:]])
     assert selected == roots
     assert overflow == [deeper]
+
+
+@pytest.mark.parametrize("depth", [1, 2])
+@isolate_apps("tests")
+def test_unrestricted_joins_preserve_inherited_relations_at_the_depth_limit(depth):
+    class Article(models.Model):
+        author = models.ForeignKey(AuthorDeep, on_delete=models.CASCADE, related_name="+")
+
+        class Meta:
+            app_label = "tests"
+
+    class Featured(Article):
+        guest = models.ForeignKey(
+            AuthorDeep, null=True, on_delete=models.SET_NULL, related_name="+"
+        )
+
+        class Meta:
+            app_label = "tests"
+
+    original = Featured.objects.select_related()
+    original.query.max_depth = depth
+    planned = apply_plan(original, QueryPlan(select_related=["guest"]))
+    # Django includes the parent table automatically. Its pointer must not
+    # become another path to the author's profile.
+    assert planned.query.select_related == {
+        "author": {"profile": {}} if depth == 2 else {},
+        "guest": {},
+    }
+    assert str(planned.query).count(" JOIN ") == depth + 2
+    assert not planned._prefetch_related_lookups
+
+
+@isolate_apps("tests")
+def test_pending_model_resolution_does_not_hide_later_foreign_keys():
+    class Article(models.Model):
+        pending = models.ForeignKey("Pending", on_delete=models.CASCADE)
+        author = models.ForeignKey(AuthorDeep, on_delete=models.CASCADE, related_name="+")
+
+        class Meta:
+            app_label = "tests"
+
+    assert _implicit_paths(Article, 2) == ["author__profile"]
+
+
+class Collections(BaseModel):
+    members: list[Member]
+    guests: list[Member]
+
+
+@pytest.mark.parametrize("generic", [False, True], ids=["many-to-many", "generic"])
+@pytest.mark.parametrize(("reverse", "other"), [("members", "guests"), ("guests", "members")])
+@isolate_apps("tests")
+def test_mixed_prefetches_keep_only_required_parent_columns(generic, reverse, other):
+    class Invite(models.Model):
+        name = models.CharField(max_length=40)
+        content_type = models.ForeignKey(ContentType, on_delete=models.CASCADE, related_name="+")
+        object_id = models.PositiveIntegerField()
+        recipient = GenericForeignKey()
+
+        class Meta:
+            app_label = "tests"
+
+    class Team(NovaModel):
+        code = models.CharField(max_length=40, unique=True)
+        notes = models.TextField()
+        _nova_config = NovaConfig(pydantic_schema=Collections)
+
+        class Meta:
+            app_label = "tests"
+
+    # Swap both accessor names to exercise both iteration orders regardless
+    # of the hash seed used for the set of root paths.
+    Team.add_to_class(other, GenericRelation(Invite) if generic else models.ManyToManyField(Invite))
+
+    class Enrollment(models.Model):
+        team = models.ForeignKey(
+            Team, to_field="code", related_name=reverse, on_delete=models.CASCADE
+        )
+        name = models.CharField(max_length=40)
+        author = models.ForeignKey(AuthorDeep, on_delete=models.CASCADE, related_name="+")
+
+        class Meta:
+            app_label = "tests"
+
+    plan = build_query_plan(Team)
+    assert plan.prefetch_related == ["guests", "members"]
+    assert plan.defer == ["notes"]
+    assert Team.objects.all().auto().query.deferred_loading == ({"notes"}, True)
+    # A nested lookup can stand alone in a Django prefetch. It still needs
+    # the matching key, while an unknown descriptor cannot identify a column.
+    assert _keep_prefetch_columns(Team, [f"{reverse}__author"], ["code", "notes"]) == ["notes"]
+    assert _keep_prefetch_columns(Team, ["external"], ["code", "notes"]) == ["code", "notes"]
+
+
+@isolate_apps("tests")
+def test_generic_projection_stops_at_the_unknown_target_model():
+    class AuditRecord(models.Model):
+        content_type = models.ForeignKey(ContentType, on_delete=models.CASCADE, related_name="+")
+        object_id = models.PositiveIntegerField()
+        target = GenericForeignKey()
+
+        class Meta:
+            app_label = "tests"
+
+    # A generic target has no single related model on which to resolve
+    # author_id. Preserve the original path for Django to validate.
+    original = AuditRecord.objects.only("target__author_id__name")
+    projected = apply_plan(original, QueryPlan(select_related=["content_type"]))
+    assert projected.query.deferred_loading == ({"content_type", "target__author_id__name"}, False)
