@@ -101,3 +101,28 @@ def test_explicit_client_and_url_take_priority_over_invalid_setting(backend):
         assert backend(client=client)._client is client
         explicit = backend(url="redis://configured.invalid/7")._client
         assert explicit.connection_pool.connection_kwargs["db"] == 7
+
+
+@pytest.mark.parametrize("shared", [True, False])
+@pytest.mark.parametrize(
+    "query",
+    [
+        "decode_responses=False",
+        "decode_responses=0",
+        "decode_responses=True",
+        "decode%5Fresponses=1&decode_responses=0",
+    ],
+)
+def test_nova_redis_urls_preserve_binary_cache_payloads(backend, shared, query):
+    url = f"redis://cache.invalid:6380/1?db=4&{query}&client_name=test%26pool"
+    with override_settings(NOVA_REDIS_URL=url):
+        cache = backend() if shared else backend(url=url)
+    pool = cache._client.connection_pool
+    assert pool.connection_kwargs["db"] == 4
+    assert pool.connection_kwargs["client_name"] == "test&pool"
+
+    # Exercise the real redis-py response decoder with Nova's wire format.
+    encoded = cache._serializer.dumps(7)
+    response = pool.get_encoder().decode(encoded)
+    assert isinstance(response, bytes)
+    assert cache._serializer.loads(response) == 7

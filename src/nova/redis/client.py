@@ -10,7 +10,7 @@ import inspect
 import logging
 from collections.abc import Callable
 from typing import Any
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote, unquote_plus, urlsplit
 
 from nova.conf import NovaSettings
 from nova.core.exceptions import NovaCacheError
@@ -51,8 +51,22 @@ def _from_url(
             database = unquote(parsed.path.removeprefix("/"))
             if not database.isascii() or not database.isdecimal():
                 raise ValueError("Invalid Redis database")
+        # URL options override kwargs in redis-py. Even "False" can be a
+        # truthy string, so remove every spelling of this key before parsing.
+        # Keep raw values and the scheme delimiter (including unix:///).
+        if parsed.query:
+            query = "&".join(
+                field
+                for field in parsed.query.split("&")
+                if unquote_plus(field.partition("=")[0]) != "decode_responses"
+            )
+            if query != parsed.query:
+                url = url.partition("?")[0]
+                if query:
+                    url += f"?{query}"
         return factory(
             url,
+            decode_responses=False,
             max_connections=config.redis_max_connections,
             socket_timeout=config.redis_socket_timeout,
             socket_connect_timeout=config.redis_socket_connect_timeout,

@@ -144,6 +144,7 @@ def test_get_sync_pool_uses_nova_settings(
 
     from_url.assert_called_once_with(
         settings.redis_url,
+        decode_responses=False,
         max_connections=settings.redis_max_connections,
         socket_timeout=settings.redis_socket_timeout,
         socket_connect_timeout=settings.redis_socket_connect_timeout,
@@ -180,6 +181,7 @@ def test_get_async_pool_uses_nova_settings(
 
     from_url.assert_called_once_with(
         settings.redis_url,
+        decode_responses=False,
         max_connections=settings.redis_max_connections,
         socket_timeout=settings.redis_socket_timeout,
         socket_connect_timeout=settings.redis_socket_connect_timeout,
