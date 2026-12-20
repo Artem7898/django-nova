@@ -61,6 +61,15 @@ A clean hook that changes this projected row requires a full save. Validators
 and clean hooks should be free of side effects because they can run twice.
 Use database constraints to guard invariants across writers and save hooks.
 
+This includes changes made in place to a nested JSON object or array. If
+`clean()` copies a quantity into a JSON snapshot, save both fields together
+or use a full save. A rejected partial update leaves the stored row unchanged.
+
+Проверка учитывает изменения внутри вложенных объектов и массивов JSON.
+Если `clean()` копирует количество в JSON, сохраняйте оба поля вместе
+или выполните полное сохранение. При отказе в частичном обновлении строка
+в базе данных останется без изменений.
+
 `QuerySet.update()`,
 `bulk_create()`, and `bulk_update()` bypass model `save()` and its validation.
 Directly calling `clean()` also omits the preceding field-conversion stage.

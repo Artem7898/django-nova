@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Fixed
+
+- Reject a partial save when cleaning the proposed row changes a nested JSON value in
+  place. [N01]
+  Частичное сохранение отклоняется, если при проверке будущей строки метод `clean()` меняет
+  вложенные данные JSON на месте.
+
 ## [0.7.0] - 2026-12-20
 
 ### Overview

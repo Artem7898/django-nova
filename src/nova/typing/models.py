@@ -13,10 +13,13 @@ All Django field access uses nova.typing.django utilities for type safety.
 
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import Iterable, Sequence
 from contextlib import nullcontext
+from copy import deepcopy
 from typing import (
+    Any,
     ClassVar,
     Protocol,
     Self,
@@ -26,6 +29,7 @@ from typing import (
 )
 
 from django.db import DatabaseError, models, router, transaction
+from django.db.models import JSONField
 from pydantic import BaseModel
 
 from nova.core.exceptions import NovaValidationError
@@ -37,6 +41,11 @@ ModelT = TypeVar(
     "ModelT",
     bound="NovaModel",
 )
+
+
+def _json_field(field: Any, table: str) -> JSONField:
+    """Resolve the concrete JSON codec even when the field is wrapped in TypedField."""
+    return field.get_col(table).output_field
 
 
 class NovaConfig:
@@ -185,14 +194,37 @@ class NovaModel(models.Model):
 
         for field in self._meta.concrete_fields:
             if field.name in update_fields or field.attname in update_fields:
-                setattr(projected, field.attname, getattr(self, field.attname))
+                value = getattr(self, field.attname)
+                # The second clean() must not mutate the caller's JSON through a shared reference.
+                if field.get_internal_type() == "JSONField":
+                    try:
+                        value = deepcopy(value)
+                    except RecursionError:
+                        # Python's deepcopy reaches its recursion limit before the JSON codec.
+                        output = _json_field(field, self._meta.db_table)
+                        value = json.loads(
+                            json.dumps(value, cls=output.encoder),
+                            cls=output.decoder,
+                        )
+                setattr(projected, field.attname, value)
 
-        # A clean hook may normalize values. Never validate a modified copy
-        # and then write a different combination of columns.
-        before = {f.attname: getattr(projected, f.attname) for f in self._meta.concrete_fields}
+        before = projected._partial_update_values()
         projected._run_validation()
-        if any(getattr(projected, name) != value for name, value in before.items()):
+        if projected._partial_update_values() != before:
             raise NovaValidationError("Partial update requires a full save after cleaning.")
+
+    def _partial_update_values(self) -> dict[str, object]:
+        """Snapshot the projected row before and after running validation hooks."""
+        values: dict[str, object] = {}
+        for field in self._meta.concrete_fields:
+            name = field.attname
+            value = getattr(self, name)
+            if field.get_internal_type() == "JSONField":
+                # Compare encoded keys and values (True and 1 compare equal in Python).
+                output = _json_field(field, self._meta.db_table)
+                value = json.dumps(value, cls=output.encoder)
+            values[name] = value
+        return values
 
     def _run_validation(self) -> None:
         """Execute Nova's unified validation lifecycle."""

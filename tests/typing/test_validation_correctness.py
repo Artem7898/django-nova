@@ -91,6 +91,17 @@ class Grant(NovaModel):
         app_label = "tests"
 
 
+class QuantityMirror(NovaModel):
+    quantity = models.IntegerField()
+    snapshot = models.JSONField()
+
+    def clean(self) -> None:
+        self.snapshot["items"][0]["qty"] = self.quantity
+
+    class Meta:
+        app_label = "tests"
+
+
 class BlankTestProfile(NovaModel):
     bio = models.CharField(
         max_length=500,
@@ -246,6 +257,62 @@ class TestSaveValidation:
 
         assert grant.start_date == date(2024, 1, 1)
         assert grant.end_date == date(2024, 12, 31)
+
+    @pytest.mark.parametrize("field", ["quantity", "snapshot"])
+    def test_partial_save_rejects_in_place_json_changes(self, field: str) -> None:
+        mirror = QuantityMirror.objects.create(quantity=1, snapshot={"items": [{"qty": 1}]})
+        mirror.quantity = 2
+        mirror.snapshot = {"items": [{"qty": 2}]}
+
+        # Either single-column projection would require clean() to change JSON.
+        with pytest.raises(NovaValidationError, match="requires a full save"):
+            mirror.save(update_fields=[field])
+
+        assert mirror.snapshot == {"items": [{"qty": 2}]}
+        stored = QuantityMirror.objects.get(pk=mirror.pk)
+        assert (stored.quantity, stored.snapshot) == (1, {"items": [{"qty": 1}]})
+
+        mirror.save(update_fields=["quantity", "snapshot"])
+        mirror.refresh_from_db()
+        assert (mirror.quantity, mirror.snapshot) == (2, {"items": [{"qty": 2}]})
+
+    def test_partial_save_distinguishes_json_boolean_from_integer(self) -> None:
+        mirror = QuantityMirror.objects.create(quantity=1, snapshot={"items": [{"qty": 1}]})
+        QuantityMirror.objects.filter(pk=mirror.pk).update(snapshot={"items": [{"qty": True}]})
+
+        with pytest.raises(NovaValidationError, match="requires a full save"):
+            mirror.save(update_fields=["quantity"])
+
+        mirror.refresh_from_db()
+        assert mirror.snapshot["items"][0]["qty"] is True
+
+    def test_partial_save_compares_encoded_json_keys(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def normalize(mirror: QuantityMirror) -> None:
+            mirror.snapshot["nested"] = {True if mirror.quantity == 1 else 1: "value"}
+
+        monkeypatch.setattr(QuantityMirror, "clean", normalize)
+        mirror = QuantityMirror.objects.create(quantity=1, snapshot={"nested": {}})
+        mirror.quantity = 2
+        with pytest.raises(NovaValidationError, match="requires a full save"):
+            mirror.save(update_fields=["snapshot"])
+        mirror.refresh_from_db()
+        assert mirror.snapshot == {"nested": {"true": "value"}}
+
+    def test_partial_save_preserves_deep_json(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(QuantityMirror, "clean", lambda self: None)
+        payload: object = "ok"
+        for _ in range(525):
+            payload = [payload]
+        mirror = QuantityMirror.objects.create(quantity=1, snapshot=payload)
+        mirror.quantity = 2
+        mirror.save(update_fields=["quantity"])
+        mirror.save(update_fields=["snapshot"])
+        mirror.refresh_from_db()
+        assert mirror.quantity == 2
+        value = mirror.snapshot
+        for _ in range(525):
+            (value,) = value
+        assert value == "ok"
 
     @pytest.mark.parametrize("stale", [False, True])
     def test_partial_save_validates_the_projected_row(self, stale: bool) -> None:
