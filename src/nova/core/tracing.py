@@ -19,6 +19,8 @@ from collections.abc import Awaitable, Callable, Generator
 from contextlib import AbstractContextManager, contextmanager, suppress
 from typing import TYPE_CHECKING, ParamSpec, TypeVar, cast
 
+from django.conf import settings
+
 if TYPE_CHECKING:
     from opentelemetry import trace as trace
     from opentelemetry.trace import Span, Tracer
@@ -59,6 +61,10 @@ def get_tracer(name: str = "nova") -> Tracer | None:
     was imported.
     """
     if not OTEL_AVAILABLE or trace is None:
+        return None
+
+    # Resolve the switch at call time, including for previously decorated functions.
+    if settings.configured and not getattr(settings, "NOVA_TRACING_ENABLED", True):
         return None
 
     try:
