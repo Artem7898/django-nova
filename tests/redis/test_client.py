@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier, Event
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -646,3 +649,112 @@ async def test_unavailable_legacy_close_keeps_owned_async_pool_for_recovery(
     await redis_client.aclose_redis_clients()
     client.close.assert_awaited_once_with()
     pool.disconnect.assert_awaited_once_with()
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+async def test_concurrent_first_use_retains_only_one_pool(asynchronous: bool) -> None:
+    """Release all callers just after they have observed an empty singleton."""
+    backend = AsyncRedisCacheBackend if asynchronous else RedisCacheBackend
+    factory = "_get_async_pool" if asynchronous else "_get_sync_pool"
+    ready = Barrier(4, timeout=10)
+    with (
+        patch.object(redis_client.logger, "info", side_effect=lambda *_: ready.wait()),
+        patch.object(redis_client, factory, wraps=getattr(redis_client, factory)) as make_pool,
+        ThreadPoolExecutor(max_workers=ready.parties) as executor,
+    ):
+        retained = list(executor.map(lambda _: backend(), range(ready.parties)))
+
+    make_pool.assert_called_once_with()
+    first = retained[0]._client
+    assert all(cache._client is first for cache in retained)
+    with patch.object(first.connection_pool, "disconnect") as disconnect:
+        if asynchronous:
+            await redis_client.aclose_redis_clients()
+            await redis_client.aclose_redis_clients()
+            disconnect.assert_awaited_once_with()
+        else:
+            redis_client.close_redis_clients()
+            redis_client.close_redis_clients()
+            disconnect.assert_called_once_with()
+
+
+def test_sync_factory_starts_fresh_while_old_pool_disconnects() -> None:
+    first = redis_client.get_redis_client()
+    entered, release = Event(), Event()
+
+    def disconnect() -> None:
+        entered.set()
+        release.wait(timeout=10)
+
+    with (
+        patch.object(first.connection_pool, "disconnect", side_effect=disconnect) as close,
+        ThreadPoolExecutor(max_workers=1) as executor,
+    ):
+        closing = executor.submit(redis_client.close_redis_clients)
+        try:
+            assert entered.wait(timeout=10)
+            redis_client.close_redis_clients()
+            replacement = redis_client.get_redis_client()
+            assert replacement is not first
+            assert not closing.done()
+        finally:
+            release.set()
+        closing.result(timeout=10)
+        close.assert_called_once_with()
+    assert redis_client.get_redis_client() is replacement
+    with patch.object(replacement.connection_pool, "disconnect") as disconnect_new:
+        redis_client.close_redis_clients()
+        disconnect_new.assert_called_once_with()
+
+
+@pytest.mark.parametrize("fail", [False, True])
+async def test_async_factory_starts_fresh_while_old_pool_disconnects(fail: bool) -> None:
+    first = redis_client.get_async_redis_client()
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def disconnect() -> None:
+        entered.set()
+        await release.wait()
+        if fail:
+            raise OSError("old disconnect failed")
+
+    with patch.object(first.connection_pool, "disconnect", side_effect=disconnect) as close:
+        closing = asyncio.create_task(redis_client.aclose_redis_clients())
+        try:
+            await asyncio.wait_for(entered.wait(), timeout=10)
+            await asyncio.wait_for(redis_client.aclose_redis_clients(), timeout=10)
+            replacement = redis_client.get_async_redis_client()
+        finally:
+            release.set()
+        if fail:
+            with pytest.raises(OSError, match="old disconnect failed"):
+                await closing
+        else:
+            await closing
+        close.assert_awaited_once_with()
+    assert replacement is not first
+    assert redis_client.get_async_redis_client() is replacement
+    with patch.object(replacement.connection_pool, "disconnect") as disconnect_new:
+        await redis_client.aclose_redis_clients()
+        disconnect_new.assert_awaited_once_with()
+
+
+async def test_cancelled_async_shutdown_allows_retry() -> None:
+    client = redis_client.get_async_redis_client()
+    entered = asyncio.Event()
+
+    async def stall() -> None:
+        entered.set()
+        await asyncio.Future()
+
+    with patch.object(client.connection_pool, "disconnect", side_effect=stall):
+        closing = asyncio.create_task(redis_client.aclose_redis_clients())
+        await asyncio.wait_for(entered.wait(), timeout=10)
+        closing.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await closing
+
+    assert redis_client.get_async_redis_client() is client
+    with patch.object(client.connection_pool, "disconnect") as retry:
+        await redis_client.aclose_redis_clients()
+        retry.assert_awaited_once_with()

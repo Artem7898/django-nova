@@ -9,6 +9,7 @@ from __future__ import annotations
 import inspect
 import logging
 from collections.abc import Callable
+from threading import RLock
 from typing import Any
 from urllib.parse import unquote, unquote_plus, urlsplit
 
@@ -16,6 +17,11 @@ from nova.conf import NovaSettings
 from nova.core.exceptions import NovaCacheError
 
 logger = logging.getLogger(__name__)
+
+# Both factories are synchronous, including the one returning an async client.
+# Protect publication and pool ownership together. Never hold this across I/O.
+_clients_lock = RLock()
+_async_close_token: object | None = None
 
 _sync_client: Any = None
 _async_client: Any = None
@@ -134,8 +140,9 @@ def get_redis_client() -> Any:
     """Return the process-wide singleton synchronous Redis client."""
     global _sync_client, _owned_sync_pool
 
-    if _sync_client is not None:
-        return _sync_client
+    with _clients_lock:
+        if _sync_client is not None:
+            return _sync_client
 
     if redis is None:
         raise NovaCacheError(
@@ -144,19 +151,22 @@ def get_redis_client() -> Any:
 
     logger.info("Initializing global Sync Redis client.")
 
-    pool = _get_sync_pool()
-    _sync_client = redis.Redis(connection_pool=pool)
-    _owned_sync_pool = pool
-
-    return _sync_client
+    # Logging may run application callbacks. Recheck before creating a pool.
+    with _clients_lock:
+        if _sync_client is None:
+            pool = _get_sync_pool()
+            _sync_client = redis.Redis(connection_pool=pool)
+            _owned_sync_pool = pool
+        return _sync_client
 
 
 def get_async_redis_client() -> Any:
     """Return the process-wide singleton asynchronous Redis client."""
-    global _async_client, _owned_async_pool
+    global _async_client, _owned_async_pool, _async_close_token
 
-    if _async_client is not None:
-        return _async_client
+    with _clients_lock:
+        if _async_client is not None and _async_close_token is None:
+            return _async_client
 
     if aioredis is None:
         raise NovaCacheError(
@@ -165,11 +175,13 @@ def get_async_redis_client() -> Any:
 
     logger.info("Initializing global Async Redis client.")
 
-    pool = _get_async_pool()
-    _async_client = aioredis.Redis(connection_pool=pool)
-    _owned_async_pool = pool
-
-    return _async_client
+    with _clients_lock:
+        if _async_client is None or _async_close_token is not None:
+            pool = _get_async_pool()
+            _async_client = aioredis.Redis(connection_pool=pool)
+            _owned_async_pool = pool
+            _async_close_token = None
+        return _async_client
 
 
 def set_sync_redis_client(client: Any | None) -> None:
@@ -179,9 +191,10 @@ def set_sync_redis_client(client: Any | None) -> None:
     Intended for tests, health checks, and controlled shutdown.
     """
     global _sync_client, _owned_sync_pool
-    if client is not _sync_client:
-        _owned_sync_pool = None
-    _sync_client = client
+    with _clients_lock:
+        if client is not _sync_client:
+            _owned_sync_pool = None
+        _sync_client = client
 
 
 def set_async_redis_client(client: Any | None) -> None:
@@ -190,16 +203,19 @@ def set_async_redis_client(client: Any | None) -> None:
 
     Intended for tests, health checks, and controlled shutdown.
     """
-    global _async_client, _owned_async_pool
-    if client is not _async_client:
-        _owned_async_pool = None
-    _async_client = client
+    global _async_client, _owned_async_pool, _async_close_token
+    with _clients_lock:
+        if client is not _async_client:
+            _owned_async_pool = None
+            _async_close_token = None
+        _async_client = client
 
 
 def reset_redis_clients() -> None:
     """Reset both process-wide Redis client references."""
-    set_sync_redis_client(None)
-    set_async_redis_client(None)
+    with _clients_lock:
+        set_sync_redis_client(None)
+        set_async_redis_client(None)
 
 
 def close_redis_clients() -> None:
@@ -212,10 +228,12 @@ def close_redis_clients() -> None:
     The function is idempotent and isolates synchronous close failures
     so application shutdown is not interrupted by Redis cleanup errors.
     """
-    client, pool = _sync_client, _owned_sync_pool
-
-    if client is None:
-        return
+    with _clients_lock:
+        client, pool = _sync_client, _owned_sync_pool
+        if client is None:
+            return
+        # Claim this pair once. Concurrent lookups may create a fresh pair.
+        set_sync_redis_client(None)
 
     try:
         close_method = getattr(client, "close", None)
@@ -233,44 +251,49 @@ def close_redis_clients() -> None:
         logger.info("Sync Redis client closed.")
     except Exception:
         logger.error("Error closing Sync Redis client.")
-    finally:
-        if _sync_client is client:
-            set_sync_redis_client(None)
 
 
 async def aclose_redis_clients() -> None:
     """
     Gracefully close the global asynchronous Redis client.
 
-    The client reference is cleared only after a successful close.
-    If closing fails, the reference is preserved so callers can retry
-    cleanup or perform explicit recovery.
+    If closing fails, the client remains available for retry unless it was
+    reset or replaced during cleanup. Lookups never return a closing client.
     """
-    client, pool = _async_client, _owned_async_pool
+    global _async_close_token
+    with _clients_lock:
+        if _async_client is None or _async_close_token is not None:
+            return
+        client, pool = _async_client, _owned_async_pool
+        # Keep the pair for retries. A new client invalidates this close token.
+        token = object()
+        _async_close_token = token
 
-    if client is None:
-        return
-
-    close_method = getattr(client, "aclose", None)
-    if close_method is None and pool is not None:
-        # redis-py 5.0.0 exposed only an awaitable close().
-        close_method = getattr(client, "close", None)
-
-    if close_method is None:
-        logger.warning("Async Redis client does not provide an aclose() method.")
-        return
-
+    closed = False
     try:
-        result = close_method()
+        close_method = getattr(client, "aclose", None)
+        if close_method is None and pool is not None:
+            # redis-py 5.0.0 exposed only an awaitable close().
+            close_method = getattr(client, "close", None)
 
+        if close_method is None:
+            logger.warning("Async Redis client does not provide an aclose() method.")
+            return
+
+        result = close_method()
         if inspect.isawaitable(result):
             await result
         if pool is not None:
             await pool.disconnect()
+        closed = True
     except Exception:
         logger.error("Error closing Async Redis client.")
         raise
-    else:
-        if _async_client is client:
-            set_async_redis_client(None)
-        logger.info("Async Redis client closed.")
+    finally:
+        with _clients_lock:
+            if _async_close_token is token:
+                _async_close_token = None
+                if closed:
+                    set_async_redis_client(None)
+
+    logger.info("Async Redis client closed.")
