@@ -251,7 +251,7 @@ def _build_validation_payload(
     # differently. Validate the merged Django state once, after the overlay.
     payload: dict[str, Any] = instance.to_dict() if instance is not None else {}
     payload.update(values)
-    return schema_input(schema, payload)
+    return schema_input(schema, payload, model_cls=serializer.Meta.model)
 
 
 _STANDARD_CODES = frozenset(get_args(ErrorType))

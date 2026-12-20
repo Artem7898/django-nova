@@ -74,6 +74,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keep nested JSON data out of relationship loading plans. [N19]
   Планировщик отличает вложенные данные JSON от связей моделей.
 
+- Apply input aliases to nested model data and partial updates. [N20]
+  Вложенные схемы и частичные обновления учитывают входные псевдонимы.
+
 ## [0.7.0] - 2026-12-20
 
 ### Overview

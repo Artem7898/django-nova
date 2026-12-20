@@ -158,3 +158,33 @@ async def test_nested_reference_propagates_async_access_failure(nested_models):
     _, entry = nested_models
     with pytest.raises(SynchronousOnlyOperation):
         entry(owner_id=42).to_pydantic()
+
+
+def test_nested_aliases_validate_at_each_level_without_changing_to_dict(nested_models):
+    class AuthorInput(BaseModel):
+        name: str = Field(validation_alias="by", min_length=2)
+
+    class EntryInput(BaseModel):
+        owner: AuthorInput | None = Field(validation_alias="author")
+
+    class ShelfInput(BaseModel):
+        article: EntryInput = Field(validation_alias="entry")
+
+    author, entry = nested_models
+    with isolate_apps():
+
+        class Shelf(NovaModel):
+            article = models.ForeignKey(entry, on_delete=models.CASCADE)
+            _nova_config = NovaConfig(pydantic_schema=ShelfInput)
+
+            class Meta:
+                app_label = "reference_inputs"
+
+        item = Shelf(article=entry(owner=author(name="Ada")))
+        original = {"article": {"owner": {"name": "Ada"}}}
+        assert item.to_dict() == original
+        assert item.to_pydantic().article.owner.name == "Ada"
+        assert item.to_dict() == original
+        item.article.owner.name = "A"
+        with pytest.raises(NovaValidationError):
+            item.to_pydantic()

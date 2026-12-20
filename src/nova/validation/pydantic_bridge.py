@@ -276,7 +276,7 @@ def model_to_pydantic(
             schema_cls=schema_cls,
         )
 
-        return schema_cls.model_validate(schema_input(schema_cls, data))
+        return schema_cls.model_validate(schema_input(schema_cls, data, model_cls=type(instance)))
     except (TypeError, ValueError) as exc:
         details: dict[str, str] = {}
         if isinstance(exc, ValidationError):

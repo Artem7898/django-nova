@@ -204,6 +204,27 @@ That may execute SQL if the relation was not loaded. Do not assume that nested
 serialization is safe in an async context without preparing its data. Nested
 M2M and reverse-relation payloads are not implied by the scalar API.
 
+String validation aliases apply at every level of a supported nested
+foreign-key schema. For example, `name: str = Field(validation_alias="by")`
+inside the owner schema uses `by` during Pydantic validation. `to_dict()`
+keeps `owner.name`. DRF can validate the existing owner during a partial
+update or accept a new reference by key.
+
+Nova remaps names inside foreign-key projections only. A `JSONField` passes
+its keys unchanged to Pydantic, which applies its own alias and extra-field
+rules. The depth limit on model relationships does not apply to JSON objects.
+
+Строковые псевдонимы входных полей действуют на каждом уровне вложенных
+схем внешних ключей. Если у поля `name` в схеме владельца задан
+`Field(validation_alias="by")`, при проверке Pydantic получит ключ `by`,
+а в `to_dict()` сохранится `owner.name`. При частичном обновлении DRF
+может проверить прежнего владельца или принять ключ нового.
+
+Nova заменяет имена во вложенных словарях только для внешних ключей.
+Ключи `JSONField` передаются в Pydantic без изменений. Псевдонимы и лишние
+поля обрабатывает сама схема. Ограничение глубины связей моделей на JSON
+не распространяется.
+
 When a required nested reference is missing, `to_pydantic()` and a strict
 `save()` report `NovaValidationError` if the schema requires an object.
 A database failure while fetching a supplied key or a
