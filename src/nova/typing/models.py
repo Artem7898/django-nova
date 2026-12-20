@@ -146,7 +146,6 @@ class NovaModel(database.ValidationModel):
             nova_span(
                 "nova.model.save",
                 model=self._meta.label,
-                pk=pk_value,
                 database=db,
                 table=self._meta.db_table,
             ) as span,

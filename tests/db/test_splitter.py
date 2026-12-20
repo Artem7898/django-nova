@@ -253,10 +253,8 @@ class TestChunkedMigration:
 
         messages = [record.getMessage() for record in caplog.records]
 
-        assert messages == [
-            "Processed batch of 2, last pk: 102",
-            "Processed batch of 2, last pk: 103",
-        ]
+        assert messages == ["Processed batch of 2", "Processed batch of 1"]
+        assert [call.kwargs["pks"] for call in func.call_args_list] == [[101, 102], [103]]
 
     def test_propagates_function_exception(self) -> None:
         apps = make_apps([[1, 2]])
@@ -348,3 +346,19 @@ def test_chunked_migration_historical_model_on_schema_alias(tmp_path) -> None:
     finally:
         del connections[alias]
         connection.close()
+
+
+def test_text_primary_key_stays_out_of_migration_logs(caplog):
+    marker = "synthetic-text-key"
+    apps = make_apps([[marker]])
+    callback = MagicMock()
+    editor = MagicMock()
+    with (
+        caplog.at_level("INFO", logger="nova.db.splitter"),
+        patch("nova.db.splitter.transaction.atomic"),
+    ):
+        chunked_migration(callback).code(apps, editor)
+    callback.assert_called_once_with(apps, editor, pks=[marker])
+    assert marker not in caplog.text
+    assert marker not in repr([record.args for record in caplog.records])
+    assert "Processed batch of 1" in caplog.text

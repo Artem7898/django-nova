@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import functools
 import inspect
+from asyncio import CancelledError
 from collections.abc import Awaitable, Callable, Generator
 from contextlib import AbstractContextManager, contextmanager, suppress
 from typing import TYPE_CHECKING, ParamSpec, TypeVar, cast
@@ -66,6 +67,14 @@ def get_tracer(name: str = "nova") -> Tracer | None:
         return None
 
 
+def _error_category(exc: Exception) -> str:
+    """Report only known categories, even for dynamically named subclasses."""
+    for category in (TimeoutError, OSError, ValueError, TypeError, LookupError, RuntimeError):
+        if issubclass(type(exc), category):
+            return category.__name__
+    return "Exception"
+
+
 @contextmanager
 def nova_span(
     name: str,
@@ -108,18 +117,19 @@ def nova_span(
         yield span
     except BaseException as exc:
         if span is not None and isinstance(exc, Exception):
+            category = _error_category(exc)
             with suppress(Exception):
-                span.record_exception(RuntimeError(type(exc).__name__))
+                span.record_exception(RuntimeError(category))
             with suppress(Exception):
                 if OtelStatus is not None and OtelStatusCode is not None:
-                    span.set_status(OtelStatus(OtelStatusCode.ERROR, type(exc).__name__))
+                    span.set_status(OtelStatus(OtelStatusCode.ERROR, category))
 
         with suppress(Exception):
             # Providers can automatically record any exception passed to exit.
-            if isinstance(exc, Exception):
-                span_context.__exit__(None, None, None)
+            if isinstance(exc, CancelledError):
+                span_context.__exit__(CancelledError, CancelledError(), None)
             else:
-                span_context.__exit__(type(exc), exc, exc.__traceback__)
+                span_context.__exit__(None, None, None)
         raise
     else:
         with suppress(Exception):

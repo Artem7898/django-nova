@@ -215,3 +215,43 @@ def test_non_validation_errors_propagate_unchanged(private_record, monkeypatch, 
     with pytest.raises(type(error)) as caught:
         private_record._run_validation()
     assert caught.value is error
+
+
+@pytest.mark.parametrize("base", [Exception, ValueError, BaseException, asyncio.CancelledError])
+def test_dynamic_error_name_is_private_even_at_provider_exit(monkeypatch, base):
+    tracer = MagicMock()
+    context = tracer.start_as_current_span.return_value
+    span = context.__enter__.return_value
+    monkeypatch.setattr(tracing, "get_tracer", lambda name: tracer)
+    error = type(MARKER, (base,), {})(MARKER)
+    with pytest.raises(base) as caught, tracing.nova_span("private"):
+        raise error
+    assert caught.value is error
+    context.__exit__.assert_called_once()
+    assert MARKER not in repr(context.__exit__.call_args)
+    if isinstance(error, Exception):
+        (event,) = span.record_exception.call_args.args
+        expected = "ValueError" if base is ValueError else "Exception"
+        assert str(event) == expected
+        assert event.__traceback__ is None
+        assert span.set_status.call_args.args[0].description == expected
+
+
+@isolate_apps("tests")
+def test_save_span_never_receives_primary_key_even_before_validation(monkeypatch):
+    class PrivateRow(NovaModel):
+        reference = models.CharField(max_length=64, primary_key=True)
+        amount = models.IntegerField()
+
+        class Meta:
+            app_label = "tests"
+
+    tracer = MagicMock()
+    monkeypatch.setattr(tracing, "get_tracer", lambda name: tracer)
+    with pytest.raises(NovaValidationError):
+        PrivateRow(reference=MARKER, amount="bad").save()
+    calls = tracer.start_as_current_span.call_args_list
+    assert [call.args[0] for call in calls] == ["nova.model.save", "nova.validation.run"]
+    assert calls[0].kwargs["attributes"]["model"] == "tests.PrivateRow"
+    assert "pk" not in calls[0].kwargs["attributes"]
+    assert MARKER not in repr(tracer.mock_calls)

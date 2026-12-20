@@ -43,6 +43,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Isolate synchronous wrappers and their coroutines on every attempt. [N09]
   Синхронная обёртка и её корутина выполняются в отдельном контексте каждой попытки.
 
+- Omit raw primary keys and untrusted exception names from diagnostics. [N10]
+  Из диагностики исключены значения первичных ключей и произвольные имена исключений.
+
 ## [0.7.0] - 2026-12-20
 
 ### Overview
