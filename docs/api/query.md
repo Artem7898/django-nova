@@ -60,14 +60,17 @@ Nova добавит в тот же запрос необязательные в�
 Choose the database before planning, for example
 `Book.objects.using("replica").select_related().auto()`. With a database router,
 Nova binds each generated prefetch to that alias, including nested relations.
-The same applies to `.aauto()`. An existing Django `Prefetch` keeps its own
-queryset and database selection.
+The same applies to `.aauto()`. Matching string lookups in `prefetch_related()`
+follow this alias. An explicit Django `Prefetch` keeps its own queryset and
+database selection, including for automatically loaded descendants.
 
 Выберите базу данных до построения плана, например
 `Book.objects.using("replica").select_related().auto()`. При наличии маршрутизатора
 Nova направляет автоматически созданные запросы предзагрузки в указанную базу,
 включая запросы для вложенных связей. Это правило действует и для `.aauto()`.
-Явно заданный `Prefetch` сохраняет свой QuerySet и выбор базы данных.
+Для совпадающих строковых путей в `prefetch_related()` используется та же
+база. Явно заданный `Prefetch` сохраняет свой QuerySet и выбор базы данных,
+в том числе для автоматически загружаемых вложенных связей.
 
 ## Optional collections
 

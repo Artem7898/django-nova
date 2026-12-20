@@ -340,9 +340,8 @@ def _implicit_paths(model: type[Model], depth: int, prefix: str = "") -> list[st
     return paths
 
 
-def _existing_prefetches(queryset: QuerySet[Any]) -> list[str]:
-    existing: tuple[str | Prefetch[str], ...] = getattr(queryset, "_prefetch_related_lookups", ())
-    return [item if isinstance(item, str) else item.prefetch_to for item in existing]
+def _existing_prefetches(queryset: QuerySet[Any]) -> tuple[str | Prefetch[str], ...]:
+    return getattr(queryset, "_prefetch_related_lookups", ())
 
 
 def _prefetch[QS: QuerySet[Any]](queryset: QS, paths: list[str]) -> QS:
@@ -356,26 +355,42 @@ def _prefetch[QS: QuerySet[Any]](queryset: QS, paths: list[str]) -> QS:
     # Django applies a Prefetch queryset only to the final path component.
     # Bind each prefix once, leaving lookups supplied by the caller intact.
     supplied = _existing_prefetches(queryset)
-    covered = set(supplied) | _parent_paths(supplied)
+    roots = {path.partition("__")[0] for path in paths}
+    requests = list(paths)
     lookups: list[str | Prefetch[str]] = []
+    aliases = {"": alias}
+    for item in supplied:
+        if isinstance(item, str) and item.partition("__")[0] in roots:
+            # Django executes an earlier string before a later bound Prefetch.
+            # Merge matching strings into the plan to avoid that unbound read.
+            requests.append(item)
+        else:
+            lookups.append(item)
+            if not isinstance(item, str) and item.queryset is not None:
+                custom_alias = getattr(item.queryset, "_db", None)
+                if custom_alias:
+                    aliases[item.prefetch_to] = custom_alias
+    existing = [item if isinstance(item, str) else item.prefetch_to for item in lookups]
+    covered = set(existing) | _parent_paths(existing)
     targets: dict[str, type[Model]] = {"": queryset.model}
-    for path in sorted(set(paths) | _parent_paths(paths)):
+    for path in sorted(set(requests) | _parent_paths(requests)):
         parent, _, name = path.rpartition("__")
         model = targets.get(parent)
         field = prefetch_field(model, name) if model is not None else None
         if field is None or field.related_model is None:
             # Django can resolve custom prefetch descriptors without field metadata.
-            if path in paths and path not in covered:
+            if path in requests and path not in covered:
                 lookups.append(path)
             continue
         target = targets[path] = field.related_model
+        aliases.setdefault(path, aliases[parent])
         if path in covered:
             continue
         many = field.one_to_many or field.many_to_many
         manager = target._default_manager if many else target._base_manager
-        lookups.append(Prefetch(path, queryset=manager.using(alias)))
+        lookups.append(Prefetch(path, queryset=manager.using(aliases[path])))
 
-    return queryset.prefetch_related(*lookups)
+    return queryset.prefetch_related(None).prefetch_related(*lookups)
 
 
 def apply_plan[QS: QuerySet[Any]](
@@ -393,7 +408,8 @@ def apply_plan[QS: QuerySet[Any]](
         qs = qs.select_related(None)
         if implicit:
             qs = qs.select_related(*implicit)
-        supplied = _existing_prefetches(qs)
+    supplied = [item.prefetch_to for item in _existing_prefetches(qs) if not isinstance(item, str)]
+    if automatic and supplied:
         automatic = []
         for path in plan.select_related:
             if any(path == name or path.startswith(name + "__") for name in supplied):

@@ -119,14 +119,19 @@ def test_explicit_alias_wins_over_router_for_nullable_path(
         assert not wrong_db.captured_queries
 
 
+@pytest.mark.parametrize("implicit", [False, True])
+@pytest.mark.parametrize("joined", [False, True])
 @override_settings(DATABASE_ROUTERS=["nova.db.router.NovaDatabaseRouter"])
-def test_existing_custom_prefetch_keeps_its_database(catalog):
+def test_existing_custom_prefetch_keeps_its_database(catalog, implicit, joined):
     book, writer = catalog
-    custom = models.Prefetch(
-        "writer", queryset=writer.objects.using("default").select_related("agency")
-    )
-    qs = book.objects.using("replica").prefetch_related(custom).select_related().auto()
-    row = qs.get()
+    writers = writer.objects.using("default")
+    if joined:
+        writers = writers.select_related("agency")
+    custom = models.Prefetch("writer", queryset=writers)
+    qs = book.objects.using("replica").prefetch_related(custom)
+    if implicit:
+        qs = qs.select_related()
+    row = qs.auto().get()
     assert row.title == "replica"
     assert row.writer.name == row.writer.agency.name == "default"
     assert custom.queryset.db == "default"
@@ -140,3 +145,19 @@ def test_non_joined_nested_prefetch_remains_on_explicit_database(catalog):
         (row,) = query.iterator(chunk_size=10)
         assert row.title == row.writer.name == row.writer.agency.name == "replica"
     assert not wrong_db.captured_queries
+
+
+@pytest.mark.parametrize("implicit", [False, True])
+@override_settings(DATABASE_ROUTERS=["nova.db.router.NovaDatabaseRouter"])
+def test_existing_string_lookup_follows_explicit_alias(catalog, implicit):
+    book, _ = catalog
+    original = book.objects.using("replica").prefetch_related("writer")
+    if implicit:
+        query = original.select_related().auto()
+    else:
+        query = original.apply_plan(QueryPlan(prefetch_related=["writer__agency"]))
+    with CaptureQueriesContext(connection) as wrong_db:
+        row = query.get()
+        assert row.title == row.writer.name == row.writer.agency.name == "replica"
+    assert not wrong_db.captured_queries
+    assert original._prefetch_related_lookups == ("writer",)
