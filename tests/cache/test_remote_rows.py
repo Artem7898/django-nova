@@ -327,9 +327,11 @@ def test_remote_reference_requires_an_earlier_row_of_the_same_plan(
     ("plan", "sql_count"),
     [("root", 1), ("joined", 1), ("prefetch", 3), ("mixed", 2)],
 )
-def test_remote_post_init_runs_once_per_loaded_instance(
-    remote_pair, relations, plan, sql_count, django_assert_num_queries
+@pytest.mark.parametrize("hook", ["post_init", "setattr", "descriptor"])
+def test_remote_initialization_runs_once_per_loaded_instance(
+    remote_pair, relations, plan, sql_count, hook, monkeypatch, django_assert_num_queries
 ):
+    from django.db.models.query_utils import DeferredAttribute
     from django.db.models.signals import post_init
 
     backend, _ = remote_pair
@@ -345,7 +347,20 @@ def test_remote_post_init_runs_once_per_loaded_instance(
     def suffix(instance, **kwargs):
         instance.label += "!"
 
-    post_init.connect(suffix, sender=relations.Profile)
+    def assign(self, name, value):
+        object.__setattr__(self, name, value + "!" if name == "label" else value)
+
+    class LabelDescriptor(DeferredAttribute):
+        def __set__(self, instance, value):
+            instance.__dict__[self.field.attname] = value + "!"
+
+    if hook == "setattr":
+        monkeypatch.setattr(relations.Profile, "__setattr__", assign)
+    elif hook == "descriptor":
+        field = relations.Profile._meta.get_field("label")
+        monkeypatch.setattr(relations.Profile, "label", LabelDescriptor(field))
+    else:
+        post_init.connect(suffix, sender=relations.Profile)
     try:
         with patch.object(backend, "get_generations", wraps=backend.get_generations) as generations:
             for _ in range(2):
@@ -366,7 +381,8 @@ def test_remote_post_init_runs_once_per_loaded_instance(
             assert cache.get(labels) == ["profile-old"]
             assert cache.get(articles)[0].pk == relations.article.pk
     finally:
-        post_init.disconnect(suffix, sender=relations.Profile)
+        if hook == "post_init":
+            post_init.disconnect(suffix, sender=relations.Profile)
 
 
 @pytest.mark.parametrize("hook", ["pre_init", "post_init", "constructor"])
@@ -408,3 +424,22 @@ def test_remote_initialization_hook_bypasses_warm_rows(
     finally:
         if signal is not None:
             signal.disconnect(record)
+
+
+def test_remote_annotation_with_write_descriptor_bypasses_snapshot(
+    remote_pair, relations, monkeypatch, django_assert_num_queries
+):
+    from django.db.models import JSONField, Value
+
+    class Marker:
+        def __set__(self, instance, value):
+            instance.__dict__["metadata"] = [*value, "loaded"]
+
+    monkeypatch.setattr(relations.Profile, "metadata", Marker(), raising=False)
+    query = relations.Profile.objects.annotate(metadata=Value([1], output_field=JSONField()))
+    backend, _ = remote_pair
+    cache = QuerySetCache(backend=backend)
+    for _ in range(2):
+        with django_assert_num_queries(1):
+            assert cache.get_or_set(query)[0].metadata == [1, "loaded"]
+    assert cache.get(query) is None
