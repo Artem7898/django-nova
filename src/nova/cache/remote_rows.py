@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from inspect import getattr_static
 from typing import Any, cast
 
+from django.db.models import Model
 from django.db.models.query import (
     FlatValuesListIterable,
     ModelIterable,
@@ -34,6 +36,12 @@ class _Model:
     relations: dict[str, tuple[Any, _Model]] = field(
         default_factory=lambda: dict[str, tuple[Any, _Model]]()
     )
+
+    def __post_init__(self) -> None:
+        # Stored field values already passed through from_db(). Replaying a
+        # custom loader on any node could apply the same conversion twice.
+        if getattr_static(self.model, "from_db") is not getattr_static(Model, "from_db"):
+            raise UncacheableQueryError("Custom from_db() requires Django model loading")
 
     def schema(self) -> tuple[Any, ...]:
         nested = tuple((name, child.schema()) for name, (_, child) in self.relations.items())

@@ -104,7 +104,14 @@ through `QuerySetCache`. A raw backend read returns data without hydrated models
 Wrappers should forward the backend's `requires_data_rows` property. Queries with
 `FilteredRelation`, managers bound to a parent instance, and prefetches combined
 with `only()` or `defer()` use the database to preserve Django's relation state.
-Unsupported field values also bypass caching. Local memory snapshots are unchanged.
+Unsupported field values also bypass caching.
+
+If any model loaded by the query overrides or inherits a custom `from_db()`,
+the default remote cache bypasses the entire query. This includes nested
+`select_related()` and `prefetch_related()` paths. Django applies the loader
+once to each instance. Rebuilding a model from its cached fields could apply
+the same conversion twice. Local memory snapshots and projections that return
+only values remain eligible for caching.
 
 Restrict cache access. A writer can still forge data, alter metadata or exhaust
 resources. Never use cached data as proof of identity or authorization.
@@ -138,8 +145,15 @@ ORM-кэш использует отдельные ключи. Он сохран
 `requires_data_rows`. Для запросов с `FilteredRelation`, менеджеров
 с привязанным родительским объектом и сочетания `prefetch_related()` с `only()`
 или `defer()` Nova обращается к БД, чтобы сохранить состояние связей Django.
-Неподдерживаемые значения полей также не кэшируются. Локальные копии в памяти
-работают по-прежнему.
+Неподдерживаемые значения полей также не кэшируются.
+
+Если хотя бы одна загружаемая модель переопределяет `from_db()` или наследует
+пользовательскую реализацию этого метода, Nova обходит стандартный удалённый
+кэш для всего запроса. Это относится и к вложенным связям в `select_related()`
+и `prefetch_related()`. Django применяет метод один раз к каждому экземпляру.
+Восстановление модели из кэшированных полей могло бы повторить преобразование.
+Локальные копии в памяти и запросы, возвращающие только значения полей,
+по-прежнему можно кэшировать.
 
 Ограничьте права доступа. Писатель может подменить значения, изменить метаданные
 или исчерпать ресурсы. Не используйте кэш для подтверждения личности или прав.

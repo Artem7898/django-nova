@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Частичное сохранение отклоняется, если при проверке будущей строки метод `clean()` меняет
   вложенные данные JSON на месте.
 
+- Bypass remote ORM snapshots for queries that load models with custom `from_db()` methods,
+  including related models. [N02]
+  Удалённый кэш пропускает запросы, которые загружают модели с собственным `from_db()`,
+  включая связанные модели.
+
 ## [0.7.0] - 2026-12-20
 
 ### Overview

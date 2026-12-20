@@ -5,14 +5,17 @@ from unittest.mock import patch
 import fakeredis
 import pytest
 from django.db import connection
+from django.db.models import Model
 from django.test.utils import CaptureQueriesContext
 
 from nova.cache.backends.memcached import MemcachedCacheBackend
+from nova.cache.backends.memory import MemoryCacheBackend
 from nova.cache.backends.redis import RedisCacheBackend
 from nova.cache.backends.redis_backend import AsyncRedisCacheBackend
 from nova.cache.backends.serializers import PickleSerializer
 from nova.cache.generation_transport import MemcachedGenerationWriter, RedisGenerationWriter
 from nova.cache.queryset_cache import QuerySetCache
+from nova.typing.models import NovaModel
 from tests.cache.test_generation_command_replay import StoreClient
 from tests.cache.test_related_invalidation import relations as relations
 from tests.models import Author, CachedItem
@@ -104,8 +107,12 @@ def test_remote_queryset_rejects_forged_schema_and_wrong_row_width(transactional
         ),
     ):
         backend.set(key, payload)
-        with patch.object(CachedItem, "from_db", side_effect=AssertionError) as factory:
+        with (
+            patch.object(Model, "from_db", side_effect=AssertionError) as factory,
+            patch.object(backend, "get", wraps=backend.get) as read,
+        ):
             assert cache.get(query) is None
+            read.assert_called_once_with(key)
             factory.assert_not_called()
 
 
@@ -152,6 +159,81 @@ def test_remote_graph_uses_local_relation_plan_without_pickle(remote_pair, relat
             assert row.tags.all()[0].name == "tag-old"
         assert len(queries) == 0
         decoder.assert_not_called()
+
+
+@pytest.fixture
+def custom_profile_loader(relations, monkeypatch):
+    load = relations.Profile.from_db
+
+    @classmethod
+    def from_db(cls, db, field_names, values):
+        profile = load(db, field_names, values)
+        profile.label += "!"
+        return profile
+
+    monkeypatch.setattr(relations.Profile, "from_db", from_db)
+    return relations
+
+
+@pytest.mark.parametrize("plan", ["root", "select", "prefetch", "mixed"])
+def test_remote_custom_from_db_bypasses_whole_query(remote_pair, custom_profile_loader, plan):
+    backend, _ = remote_pair
+    cache = QuerySetCache(backend=backend)
+    case = custom_profile_loader
+    articles = case.Article.objects.prefetch_related("tags")
+    query = {
+        "root": case.Profile.objects.all(),
+        "select": articles.select_related("author__profile"),
+        "prefetch": articles.prefetch_related("author__profile"),
+        "mixed": articles.select_related("author").prefetch_related("author__profile"),
+    }[plan]
+
+    with patch.object(backend, "get_generations", wraps=backend.get_generations) as generations:
+        for _ in range(2):
+            row = cache.get_or_set(query)[0]
+            profile = row if plan == "root" else row.author.profile
+            assert profile.label == "profile-old!"
+        assert cache.get(query) is None
+        generations.assert_not_called()
+
+
+def test_custom_from_db_keeps_memory_and_remote_projections_cacheable(
+    remote_pair, custom_profile_loader
+):
+    backend, _ = remote_pair
+    memory = QuerySetCache(backend=MemoryCacheBackend())
+    remote = QuerySetCache(backend=backend)
+    query = custom_profile_loader.Profile.objects.all()
+    labels = query.values_list("label", flat=True)
+    memory.get_or_set(query)
+    remote.get_or_set(labels)
+    with CaptureQueriesContext(connection) as queries:
+        assert memory.get(query)[0].label == "profile-old!"
+        assert remote.get(labels) == ["profile-old"]
+    assert len(queries) == 0
+
+
+def test_inherited_custom_from_db_bypasses_existing_snapshot(
+    transactional_db, remote_pair, monkeypatch
+):
+    backend, _ = remote_pair
+    cache = QuerySetCache(backend=backend)
+    item = CachedItem.objects.create(name="original", value=7)
+    query = CachedItem.objects.filter(pk=item.pk)
+    cache.get_or_set(query)
+    assert cache.get(query)[0].value == 7
+
+    @classmethod
+    def from_db(cls, db, field_names, values):
+        row = super(NovaModel, cls).from_db(db, field_names, values)
+        row.value *= 10
+        return row
+
+    monkeypatch.setattr(NovaModel, "from_db", from_db)
+    assert cache.get(query) is None
+    with CaptureQueriesContext(connection) as queries:
+        assert cache.get_or_set(query)[0].value == 70
+    assert len(queries) == 1
 
 
 def test_remote_related_manager_preserves_parent_identity(remote_pair, relations):
