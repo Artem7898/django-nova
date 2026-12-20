@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Удалённый кэш пропускает запросы, которые загружают модели с собственным `from_db()`,
   включая связанные модели.
 
+- Invalidate prefetched rows on changes to inherited fields in parent tables. [N03]
+  Изменение полей родительской таблицы сбрасывает кэш связанных записей, загруженных через
+  `prefetch_related()`.
+
 ## [0.7.0] - 2026-12-20
 
 ### Overview

@@ -177,6 +177,10 @@ def query_dependencies(queryset: object) -> QueryDependencies | None:
             if through is not None:
                 models[str(through._meta.label_lower)] = through
             models[str(target._meta.label_lower)] = target
+            # Prefetch runs separate SQL, so its parent joins are absent from
+            # the root alias map. Each ancestor can be saved independently.
+            for parent in target._meta.get_parent_list():
+                models[str(parent._meta.label_lower)] = parent
             current = target
     return QueryDependencies(
         models=tuple(models[label] for label in sorted(models)),

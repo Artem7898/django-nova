@@ -55,6 +55,18 @@ those scopes. Query plans whose dependencies cannot be determined use uncached
 execution; custom `Prefetch`, raw SQL, subqueries, and routing can cross that
 boundary. Review `nova.cache.dependencies` when introducing a new query shape.
 
+For multi-table inheritance, each model loaded along a supported prefetch path
+also depends on its concrete ancestors. If `Edition` inherits `title` from
+`Publication`, saving a `Publication` invalidates cached
+`Shelf.objects.prefetch_related("edition")` results after commit. A rollback
+preserves the cached results.
+
+При многотабличном наследовании для каждой модели в поддерживаемом пути
+`prefetch_related()` кэш учитывает и таблицы её предков. Если `Edition`
+наследует поле `title` от `Publication`, то после фиксации изменений
+`Publication` кэш сбрасывает результаты `Shelf.objects.prefetch_related("edition")`.
+При откате транзакции результаты остаются в кэше.
+
 Selected annotations bypass the cache because identical SQL can produce different
 Python values through Django's output field converters. The only exception is a
 plain `Value` with an uncustomized `JSONField`. Result keys use namespace
