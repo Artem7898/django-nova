@@ -3,8 +3,12 @@
 from typing import Literal
 
 import pytest
-from django.db import models
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import OperationalError, models
 from pydantic import BaseModel, Field, ValidationError
+from rest_framework.exceptions import ValidationError as DRFValidationError
+from rest_framework.test import APIRequestFactory
+from rest_framework.viewsets import ModelViewSet
 
 from nova import NovaConfig, NovaModel
 from nova.core.exceptions import NovaValidationError
@@ -100,3 +104,69 @@ def test_nested_reference_uses_one_lookup_for_the_candidate(key, action, django_
         assert request.errors["owner"][0].code == "literal_error"
         expected = [] if action == "post" else [("Old", key)]
         assert list(GuardedRecord.objects.values_list("title", "owner_id")) == expected
+
+
+class CheckedOwner(BaseModel):
+    checked: bool
+
+
+class CheckedInput(BaseModel):
+    title: str
+    owner: CheckedOwner
+
+
+@pytest.fixture
+def property_view(monkeypatch):
+    monkeypatch.setattr(GuardedRecord._nova_config, "pydantic_schema", CheckedInput)
+
+    class RecordView(ModelViewSet):
+        queryset = GuardedRecord.objects.all()
+        serializer_class = to_drf_serializer(GuardedRecord)
+
+    return RecordView.as_view({"post": "create", "patch": "partial_update"})
+
+
+@pytest.mark.parametrize("problem", [ValueError, DjangoValidationError, DRFValidationError])
+@pytest.mark.parametrize("action", ["post", "patch", "patch-omitted"])
+def test_nested_property_rejection_never_echoes_stored_data(
+    monkeypatch, property_view, problem, action
+):
+    @property
+    def checked(owner):
+        raise problem(f"Rejected {owner.name}")
+
+    monkeypatch.setattr(GuardedOwner, "checked", checked, raising=False)
+    marker = "PRIVATE_VALUE_FROM_DATABASE"
+    owner = GuardedOwner.objects.create(name=marker)
+    factory = APIRequestFactory()
+    data = {"title": "New"}
+    if action != "patch-omitted":
+        data["owner"] = owner.pk
+    if action == "post":
+        response = property_view(factory.post("/", data, format="json"))
+        assert not GuardedRecord.objects.exists()
+    else:
+        current = GuardedOwner.objects.create(name="Old") if action == "patch" else owner
+        row = GuardedRecord(title="Old", owner=current)
+        GuardedRecord.objects.bulk_create([row])
+        response = property_view(factory.patch("/", data, format="json"), pk=row.pk)
+        row.refresh_from_db()
+        assert (row.title, row.owner_id) == ("Old", current.pk)
+
+    assert response.status_code == 400
+    assert marker.encode() not in response.render().content
+    assert response.data == {"non_field_errors": ["Invalid value (value_error)."]}
+    assert response.data["non_field_errors"][0].code == "value_error"
+
+
+def test_nested_property_database_failure_propagates(monkeypatch, property_view):
+    @property
+    def checked(owner):
+        raise OperationalError("Database unavailable")
+
+    monkeypatch.setattr(GuardedOwner, "checked", checked, raising=False)
+    owner = GuardedOwner.objects.create(name="Ada")
+    request = APIRequestFactory().post("/", {"title": "New", "owner": owner.pk}, format="json")
+    with pytest.raises(OperationalError, match="Database unavailable"):
+        property_view(request)
+    assert not GuardedRecord.objects.exists()

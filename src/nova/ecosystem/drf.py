@@ -327,23 +327,22 @@ def to_drf_serializer(model_cls: type[NovaModel]) -> type[Any]:
             for name, value in save_attrs.items()
             if name in attrs or name in schema.model_fields
         }
-        payload = _build_validation_payload(self, inputs, schema)
-
         try:
+            payload = _build_validation_payload(self, inputs, schema)
             schema.model_validate(
                 payload,
                 from_attributes=True,
             )
         except PydanticValidationError as exc:
             details = _translate_pydantic_errors(exc, serializer_fields)
-        except (DjangoValidationError, serializers_module.ValidationError):
-            # A validator can raise a framework error containing merged values.
+        except (ValueError, DjangoValidationError, serializers_module.ValidationError):
+            # Related properties and validators can both quote stored values.
             key = cast(Any, api_settings).NON_FIELD_ERRORS_KEY
             details = {key: [ErrorDetail("Invalid value (value_error).", code="value_error")]}
         else:
             return save_attrs
 
-        # Leave the handler first to detach the raw Pydantic exception.
+        # Leave the handler first to detach the original exception.
         raise serializers_module.ValidationError(details) from None
 
     serializer_name = f"{model_cls.__name__}Serializer"
