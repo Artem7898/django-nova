@@ -89,6 +89,16 @@ rows = cache.get_or_set(Article.objects.order_by("pk"))
 The returned object is a list. Use a fresh queryset for a new read. Ordinary
 Django queryset evaluation without the cache API keeps Django's behavior.
 
+Cache tracing records hits, misses, row counts and invalidation counts.
+If the tracing provider raises an ordinary exception while recording a span
+attribute, the cache operation continues. Database errors and cancellation
+still propagate to the caller.
+
+Трассировка кэша фиксирует попадания, промахи, число строк и количество
+удалённых записей. Если при записи атрибута трассировки возникает обычное
+исключение, операция с кэшем продолжается. Ошибки БД и отмена операции
+по-прежнему передаются вызывающему коду.
+
 ## Invalidation and concurrent writes
 
 Signal-driven invalidation runs after a successful commit on the signal's

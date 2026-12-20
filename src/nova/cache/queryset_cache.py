@@ -8,11 +8,12 @@ import logging
 import pickle
 import time
 from collections.abc import KeysView
+from contextlib import suppress
 from dataclasses import dataclass, field
 from hashlib import sha256
 from io import BytesIO
 from threading import RLock
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from django.core.exceptions import EmptyResultSet, ImproperlyConfigured
 from django.db import connections
@@ -20,7 +21,7 @@ from django.db import models as django_models
 from django.db.models.query import QuerySet
 
 from ..conf import DEFAULT_CACHE_MAXSIZE, NovaSettings
-from ..core.tracing import nova_span
+from ..core.tracing import SpanAttribute, nova_span
 from .backends.memory import MemoryCacheBackend
 from .backends.null import NullCacheBackend
 from .backends.protocol import CacheBackend
@@ -38,8 +39,18 @@ from .remote_rows import RemoteRows, remote_rows
 from .result_snapshot import snapshot_rows
 from .write_contract import DetachedWriteBackend
 
+if TYPE_CHECKING:
+    from opentelemetry.trace import Span
+
 logger = logging.getLogger(__name__)
 _DEFAULT_QUERY_TTL = 300
+
+
+def _set_attribute(span: Span | None, name: str, value: SpanAttribute) -> None:
+    """Keep telemetry errors separate from cache and database operations."""
+    if span is not None:
+        with suppress(Exception):
+            span.set_attribute(name, value)
 
 
 class _KeyPickler(pickle.Pickler):
@@ -527,15 +538,8 @@ class QuerySetCache[T: django_models.Model]:
                     else:
                         cached = None
 
-            if cached is not None:
-                if span:
-                    span.set_attribute("cache.outcome", "hit")
-                return cast("list[T]", cached)
-
-            if span:
-                span.set_attribute("cache.outcome", "miss")
-
-            return None
+            _set_attribute(span, "cache.outcome", "hit" if cached is not None else "miss")
+            return cast("list[T] | None", cached)
 
     def get_or_set(self, queryset: QuerySet[T]) -> list[T]:
         """
@@ -571,13 +575,9 @@ class QuerySetCache[T: django_models.Model]:
                         cached = None
                 generation = state.generation
 
+            _set_attribute(span, "cache.outcome", "hit" if cached is not None else "miss")
             if cached is not None:
-                if span:
-                    span.set_attribute("cache.outcome", "hit")
                 return cast("list[T]", cached)
-
-            if span:
-                span.set_attribute("cache.outcome", "miss")
 
         with nova_span("nova.cache.store", model=short_name) as span:
             result: list[Any] = list(queryset)
@@ -599,8 +599,7 @@ class QuerySetCache[T: django_models.Model]:
                     self._register_key(snapshot)
                     state.invalidated_keys.discard(key)
 
-            if span:
-                span.set_attribute("cache.rows", len(result))
+            _set_attribute(span, "cache.rows", len(result))
 
             return cast("list[T]", result)
 
@@ -616,8 +615,7 @@ class QuerySetCache[T: django_models.Model]:
         with nova_span("nova.cache.invalidate", model=short_name) as span:
             names = self._normalize_model_names(model_name)
             if not names:
-                if span:
-                    span.set_attribute("cache.invalidated", 0)
+                _set_attribute(span, "cache.invalidated", 0)
                 return 0
 
             match_all_dbs = db == "*"
@@ -656,8 +654,7 @@ class QuerySetCache[T: django_models.Model]:
                     keys.update(matched)
 
                 if not keys:
-                    if span:
-                        span.set_attribute("cache.invalidated", 0)
+                    _set_attribute(span, "cache.invalidated", 0)
                     return 0
 
                 # A failed delete may leave the old value in the backend.
@@ -682,8 +679,7 @@ class QuerySetCache[T: django_models.Model]:
                     model_name,
                 )
 
-            if span:
-                span.set_attribute("cache.invalidated", deleted)
+            _set_attribute(span, "cache.invalidated", deleted)
 
             return deleted
 
