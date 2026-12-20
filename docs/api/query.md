@@ -13,5 +13,15 @@ SQLite допускает до 64 таблиц в одном соединени�
 Для широких схем может потребоваться несколько запросов. Учитывайте также
 дополнительные соединения, заданные в самом QuerySet.
 
+## Projecting related fields
+
+In `only()` and `defer()`, automatic plans recognize both `author__name` and
+`author_id__name`. At each level the planner keeps the foreign keys needed
+for joins while respecting projections on unrelated fields.
+
+В `only()` и `defer()` автоматический план распознаёт оба варианта пути,
+`author__name` и `author_id__name`. На каждом уровне планировщик сохраняет
+внешние ключи для соединений и учитывает выбор остальных полей.
+
 ::: nova.query.planner
 ::: nova.query.relations

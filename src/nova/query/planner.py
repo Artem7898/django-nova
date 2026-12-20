@@ -89,6 +89,18 @@ def _calculate_deferred_fields(
     )
 
 
+def _projection_path(model: type[Model], column: str) -> str:
+    """Match each traversed FK to its join name, keeping the requested leaf."""
+    parts = column.split("__")
+    for index, part in enumerate(parts[:-1]):
+        relation = get_model_field(model, part)
+        if relation is None or not relation.is_relation or relation.related_model is None:
+            break  # Leave invalid projections for Django to diagnose.
+        parts[index] = relation.name
+        model = relation.related_model
+    return "__".join(parts)
+
+
 def _keep_join_columns(
     model: type[Model],
     joins: dict[str, Any],
@@ -244,7 +256,7 @@ def apply_plan[QS: QuerySet[Any]](
     joins = qs.query.select_related
     fields, deferred = qs.query.deferred_loading
     if fields and isinstance(joins, dict):
-        columns = set(fields)
+        columns = {_projection_path(qs.model, column) for column in fields}
         _keep_join_columns(qs.model, joins, columns, deferred)
         if columns != fields:
             qs = qs.defer(None).defer(*columns) if deferred else qs.only(*columns)

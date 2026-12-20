@@ -55,6 +55,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Retain state operations, routing hints and elidability across migration serialization. [N13]
   Сериализация миграций сохраняет операции состояния, подсказки для роутера и флаг elidable.
 
+- Support foreign key storage names in projected ORM paths. [N14]
+  Пути выборки учитывают имена атрибутов внешних ключей.
+
 ## [0.7.0] - 2026-12-20
 
 ### Overview
