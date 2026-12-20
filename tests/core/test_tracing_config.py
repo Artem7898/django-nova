@@ -1,5 +1,6 @@
 """Runtime switches and the exported OpenTelemetry instrumentation contract."""
 
+import asyncio
 from unittest.mock import patch
 
 import pytest
@@ -7,8 +8,10 @@ from django.test import override_settings
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from opentelemetry.trace import StatusCode
 
 from nova.core import tracing
+from nova.tasks.engine import NovaTaskEngine
 
 
 @pytest.fixture
@@ -78,3 +81,50 @@ def test_provider_name_and_unavailable_sdk(recorder, monkeypatch):
     monkeypatch.setattr(tracing, "OTEL_AVAILABLE", False)
     assert tracing.get_tracer("manual") is None
     acquire.assert_called_once()
+
+
+async def test_task_attempt_status_reaches_sdk_when_worker_handles_error(recorder, monkeypatch):
+    sink, _ = recorder
+    engine = NovaTaskEngine(max_concurrent=1)
+    calls = 0
+
+    async def flaky():
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise TimeoutError("temporary")
+        return "done"
+
+    async def fail():
+        raise ValueError("private payload")
+
+    async def wait(seconds):
+        if seconds:
+            raise OSError("timer unavailable")
+
+    monkeypatch.setattr(asyncio, "sleep", wait)
+    failed = engine.submit(fail)
+    delayed = engine.submit(fail, max_retries=1, retry_delay=1)
+    recovered = engine.submit(flaky, max_retries=1, retry_delay=0)
+    await engine.start()
+    await asyncio.wait_for(engine.stop(), timeout=2)
+
+    assert engine.get_status(failed).status == engine.get_status(delayed).status == "FAILED"
+    assert engine.get_status(recovered).result == "done"
+    assert calls == 2
+    attempts = [
+        (
+            span.attributes["task_id"],
+            span.attributes["task.status"],
+            span.status.status_code,
+            span.status.description,
+        )
+        for span in sink.get_finished_spans()
+        if span.name == "nova.task.execute"
+    ]
+    assert attempts == [
+        (failed, "FAILED", StatusCode.ERROR, "ValueError"),
+        (delayed, "FAILED", StatusCode.ERROR, "OSError"),
+        (recovered, "RETRYING", StatusCode.ERROR, "TimeoutError"),
+        (recovered, "SUCCESS", StatusCode.OK, None),
+    ]

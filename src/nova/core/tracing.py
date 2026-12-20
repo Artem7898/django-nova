@@ -81,6 +81,13 @@ def _error_category(exc: Exception) -> str:
     return "Exception"
 
 
+def set_span_error(span: Span | None, category: str) -> None:
+    """Report a sanitized error category, including failures handled inside a span."""
+    if span is not None and OtelStatus is not None and OtelStatusCode is not None:
+        with suppress(Exception):
+            span.set_status(OtelStatus(OtelStatusCode.ERROR, category))
+
+
 @contextmanager
 def nova_span(
     name: str,
@@ -126,9 +133,7 @@ def nova_span(
             category = _error_category(exc)
             with suppress(Exception):
                 span.record_exception(RuntimeError(category))
-            with suppress(Exception):
-                if OtelStatus is not None and OtelStatusCode is not None:
-                    span.set_status(OtelStatus(OtelStatusCode.ERROR, category))
+            set_span_error(span, category)
 
         with suppress(Exception):
             # Providers can automatically record any exception passed to exit.
@@ -140,7 +145,11 @@ def nova_span(
     else:
         with suppress(Exception):
             if span is not None and OtelStatus is not None and OtelStatusCode is not None:
-                span.set_status(OtelStatus(OtelStatusCode.OK))
+                # SDK spans expose a readable status. An explicit OK would
+                # overwrite errors handled by the operation itself.
+                status = getattr(span, "status", None)
+                if getattr(status, "status_code", None) is not OtelStatusCode.ERROR:
+                    span.set_status(OtelStatus(OtelStatusCode.OK))
         with suppress(Exception):
             span_context.__exit__(None, None, None)
 

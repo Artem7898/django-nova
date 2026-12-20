@@ -15,7 +15,7 @@ from math import isfinite
 from time import monotonic
 from typing import TYPE_CHECKING, Any
 
-from nova.core.tracing import SpanAttribute, nova_span
+from nova.core.tracing import SpanAttribute, nova_span, set_span_error
 from nova.tasks.backends.protocol import TaskFunc
 from nova.tasks.models import TaskResult
 
@@ -81,6 +81,7 @@ async def _wait_for_delay(seconds: float, result: TaskResult, span: Span | None 
     except Exception as exc:
         result.status = "FAILED"
         result.error = _task_error_category(exc)
+        set_span_error(span, result.error)
         _set_attribute(span, "task.status", result.status)
         _set_attribute(span, "task.attempts", result.attempts)
         return False
@@ -117,7 +118,7 @@ class AsyncioBackend:
         max_results: int | None = 1000,
         result_ttl: float | None = 3600,
     ) -> None:
-        if max_concurrent <= 0:
+        if not _positive_count(max_concurrent):
             raise ValueError("max_concurrent must be greater than 0")
 
         if max_pending is not None and not _positive_count(max_pending):
@@ -200,6 +201,8 @@ class AsyncioBackend:
                 res = await asyncio.create_task(payload.invoke())
             except Exception as exc:
                 result.error = _task_error_category(exc)
+                # Each execution span describes one attempt, even on retry.
+                set_span_error(span, result.error)
                 if payload.attempts < payload.max_retries:
                     payload.attempts += 1
                     result.attempts = payload.attempts
