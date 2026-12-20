@@ -11,6 +11,7 @@ from django.core.exceptions import ObjectDoesNotExist
 from django.db import models
 from pydantic import BaseModel
 
+from nova.query.relations import prefetch_field
 from nova.typing.django import get_model_field
 
 
@@ -118,6 +119,28 @@ def _model_to_dict(
         value = getattr(instance, field.attname, None)
         result[field.name] = _serialize_value(field, value)
 
+    # Reverse one-to-one descriptors have no concrete column on this row.
+    # Read only those explicitly named by the schema, using the accessor.
+    for name, schema_field in schema_cls.model_fields.items():
+        if name in result or name in exclude:
+            continue
+        nested_schema = _get_nested_schema(schema_field.annotation)
+        if nested_schema is None or not isinstance(
+            prefetch_field(type(instance), name), models.OneToOneRel
+        ):
+            continue
+        related = getattr(instance, name, None)
+        result[name] = (
+            _model_to_dict(
+                related,
+                schema_cls=nested_schema,
+                depth=depth + 1,
+                from_attributes=from_attributes,
+            )
+            if related is not None
+            else None
+        )
+
     if from_attributes and depth > 0:
         # A nested schema may require pk or a property absent from the list
         # of concrete fields. Use the same projection for stored and new FKs.
@@ -155,9 +178,11 @@ def schema_input(
         if model_cls is not None and field is not None and isinstance(value, (dict, models.Model)):
             nested = _get_nested_schema(field.annotation)
             relation = get_model_field(model_cls, name)
+            if relation is None and nested is not None:
+                relation = prefetch_field(model_cls, name)
             # Only Django references contain canonical model dictionaries.
             # JSON keys are already input and must reach Pydantic unchanged.
-            if nested is not None and isinstance(relation, models.ForeignKey):
+            if nested is not None and isinstance(relation, (models.ForeignKey, models.OneToOneRel)):
                 child = (
                     _model_to_dict(value, schema_cls=nested, depth=depth + 1, from_attributes=True)
                     if isinstance(value, models.Model)

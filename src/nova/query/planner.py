@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from django.db import DEFAULT_DB_ALIAS, connections, router
 from django.db.models import Prefetch
@@ -91,14 +91,24 @@ def _calculate_deferred_fields(
     )
 
 
-def _projection_path(model: type[Model], column: str) -> str:
-    """Match each traversed FK to its join name, keeping the requested leaf."""
-    parts = column.split("__")
-    for index, part in enumerate(parts[:-1]):
+def _relation_path(
+    model: type[Model], path: str, *, mode: Literal["select", "prefetch", "projection"] = "select"
+) -> str:
+    """Translate single-valued paths between SQL names and instance accessors."""
+    parts = path.split("__")
+    for index, part in enumerate(parts):
         relation = get_model_field(model, part)
-        if relation is None or not relation.is_relation or relation.related_model is None:
-            break  # Leave invalid projections for Django to diagnose.
-        parts[index] = relation.name
+        if relation is None:
+            relation = prefetch_field(model, part)
+            if relation is None or not relation.one_to_one:
+                break
+        if not relation.is_relation or relation.related_model is None:
+            break
+        if hasattr(relation, "get_accessor_name"):
+            parts[index] = relation.get_accessor_name() if mode == "prefetch" else relation.name
+        elif mode != "projection" or index < len(parts) - 1:
+            # Normalize intermediate FK storage names but keep the requested leaf.
+            parts[index] = relation.name
         model = relation.related_model
     return "__".join(parts)
 
@@ -259,10 +269,11 @@ def analyze_schema_for_relations(
     clean_select = _remove_redundant_paths(raw_select)
 
     if exclude:
-        return {
-            "select": [path for path in clean_select if path.split("__", 1)[0] not in exclude],
-            "prefetch": [path for path in raw_prefetch if path.split("__", 1)[0] not in exclude],
-        }
+        clean_select = [path for path in clean_select if path.split("__", 1)[0] not in exclude]
+        raw_prefetch = [path for path in raw_prefetch if path.split("__", 1)[0] not in exclude]
+
+    if model is not None:
+        clean_select = sorted(_relation_path(model, path) for path in clean_select)
 
     return {
         "select": clean_select,
@@ -370,9 +381,10 @@ def build_query_plan(model_class: type[NovaModel]) -> QueryPlan:
         deferred = _keep_prefetch_columns(model_class, hints["prefetch"], deferred)
 
     selected, overflow = _split_wide_joins(hints["select"])
+    prefetched = [_relation_path(model_class, path, mode="prefetch") for path in overflow]
     return QueryPlan(
         select_related=selected,
-        prefetch_related=sorted([*hints["prefetch"], *overflow]),
+        prefetch_related=sorted([*hints["prefetch"], *prefetched]),
         defer=deferred,
     )
 
@@ -449,8 +461,10 @@ def _prefetch[QS: QuerySet[Any]](queryset: QS, paths: list[str]) -> QS:
         database = aliases.setdefault(path, aliases[parent])
         if path in covered:
             continue
-        prefix = path + "__"
-        projection = {key[len(prefix) :] for key in nested_fields if key.startswith(prefix)}
+        sql_path = _relation_path(queryset.model, path) if nested_fields else path
+        projection = {
+            key[len(sql_path) + 2 :] for key in nested_fields if key.startswith(sql_path + "__")
+        }
         if database is None and not projection:
             if path in requests:
                 generated[path] = path
@@ -462,7 +476,7 @@ def _prefetch[QS: QuerySet[Any]](queryset: QS, paths: list[str]) -> QS:
             # A branch moved out of select_related no longer inherits the
             # root query's projection. Apply it on the generated query only.
             _keep_matching_keys(field, projection, deferred, target=True)
-            children = [key[len(prefix) :] for key in requests if key.startswith(prefix)]
+            children = [key[len(path) + 2 :] for key in requests if key.startswith(path + "__")]
             _keep_prefetch_keys(target, children, False, projection, deferred)
             related = related.defer(*projection) if deferred else related.only(*projection)
         generated[path] = Prefetch(path, queryset=related)
@@ -499,8 +513,9 @@ def apply_plan[QS: QuerySet[Any]](
     if automatic and supplied:
         automatic = []
         for path in plan.select_related:
-            if any(path == name or path.startswith(name + "__") for name in supplied):
-                prefetches.append(path)
+            lookup = _relation_path(qs.model, path, mode="prefetch")
+            if any(lookup == name or lookup.startswith(name + "__") for name in supplied):
+                prefetches.append(lookup)
             else:
                 automatic.append(path)
 
@@ -520,7 +535,7 @@ def apply_plan[QS: QuerySet[Any]](
         # A user Prefetch still needs its FK connector on the original row.
         joins = qs.select_related(*plan.select_related).query.select_related
     if fields and (isinstance(joins, dict) or prefetches):
-        columns = {_projection_path(qs.model, column) for column in fields}
+        columns = {_relation_path(qs.model, column, mode="projection") for column in fields}
         if isinstance(joins, dict):
             _keep_join_columns(qs.model, joins, columns, deferred)
         _keep_prefetch_keys(qs.model, prefetches, joins, columns, deferred)
@@ -529,7 +544,7 @@ def apply_plan[QS: QuerySet[Any]](
 
     if automatic:
         qs, overflow = _fit_projection(qs, automatic, original)
-        prefetches.extend(overflow)
+        prefetches.extend(_relation_path(qs.model, path, mode="prefetch") for path in overflow)
 
     return _prefetch(qs, prefetches)
 
