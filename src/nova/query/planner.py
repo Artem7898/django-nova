@@ -288,6 +288,43 @@ def _keep_prefetch_columns(model: type[Model], paths: list[str], deferred: list[
     return deferred
 
 
+def _keep_prefetch_keys(
+    model: type[Model],
+    paths: list[str],
+    joins: dict[str, Any] | bool,
+    columns: set[str],
+    deferred: bool,
+) -> None:
+    """Keep matching keys on the row Django uses to start each prefetch."""
+    for path in paths:
+        parent = model
+        branch: dict[str, Any] = joins if isinstance(joins, dict) else {}
+        prefix = ""
+        for name in path.split("__"):
+            relation = prefetch_field(parent, name)
+            if relation is None or relation.related_model is None:
+                break
+            if relation.name in branch:
+                prefix += relation.name + "__"
+                # only("parent") already selects the entire joined row.
+                if not deferred and not any(key.startswith(prefix) for key in columns):
+                    break
+                parent, branch = relation.related_model, branch[relation.name]
+                continue
+
+            # A lazy lookup of a deferred to_field can be routed to a
+            # different database before Django matches the related rows.
+            forward = getattr(relation, "field", None)
+            if relation.one_to_many and forward is not None:
+                for key in forward.foreign_related_fields:
+                    aliases = {prefix + key.name, prefix + key.attname}
+                    if deferred:
+                        columns.difference_update(aliases)
+                    elif not key.primary_key and aliases.isdisjoint(columns):
+                        columns.add(prefix + key.name)
+            break
+
+
 def build_query_plan(model_class: type[NovaModel]) -> QueryPlan:
     """Generate a QueryPlan from the Nova model's Pydantic contract."""
     config = getattr(model_class, "_nova_config", None)
@@ -437,9 +474,11 @@ def apply_plan[QS: QuerySet[Any]](
     if fields and automatic != plan.select_related:
         # A user Prefetch still needs its FK connector on the original row.
         joins = qs.select_related(*plan.select_related).query.select_related
-    if fields and isinstance(joins, dict):
+    if fields and (isinstance(joins, dict) or prefetches):
         columns = {_projection_path(qs.model, column) for column in fields}
-        _keep_join_columns(qs.model, joins, columns, deferred)
+        if isinstance(joins, dict):
+            _keep_join_columns(qs.model, joins, columns, deferred)
+        _keep_prefetch_keys(qs.model, prefetches, joins, columns, deferred)
         if columns != fields:
             qs = qs.defer(None).defer(*columns) if deferred else qs.only(*columns)
 
