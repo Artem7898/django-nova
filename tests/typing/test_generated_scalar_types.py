@@ -6,11 +6,12 @@ from typing import Any
 import pytest
 from django.db import connection, models
 from django.test.utils import isolate_apps
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from nova import NovaConfig, NovaModel, TypedField
 from nova.core.exceptions import NovaValidationError
 from nova.validation.field_compiler import compile_field
+from nova.validation.pydantic_bridge import generate_pydantic_schema
 
 
 @pytest.mark.parametrize(
@@ -108,3 +109,49 @@ def test_generated_scalars_match_persisted_values(interval_model):
     finally:
         with connection.schema_editor() as editor:
             editor.delete_model(interval_model)
+
+
+@isolate_apps()
+def test_generated_schema_validates_defaults_and_keeps_factory_lazy():
+    calls = []
+
+    def delay():
+        calls.append(1)
+        return "-1 day, 23:59:00"
+
+    class Interval(NovaModel):
+        elapsed = models.DurationField(default="PT1M30S")
+        count = TypedField(models.IntegerField(default="0042"))
+        pause = TypedField(models.DurationField(default=delay))
+
+        class Meta:
+            app_label = "scalar_types"
+
+    schema = generate_pydantic_schema(Interval)
+    assert calls == []
+    supplied = schema.model_validate({"pause": "PT2S"})
+    assert supplied.pause == timedelta(seconds=2)
+    assert calls == []
+    result = schema.model_validate({})
+    assert calls == [1]
+    assert result.pause == timedelta(minutes=-1)
+    assert result.elapsed == timedelta(seconds=90)
+    assert result.count == 42
+    assert result.model_fields_set == set()
+    assert result == Interval().to_pydantic()
+    assert calls == [1, 1]
+
+
+@isolate_apps()
+def test_invalid_generated_default_is_rejected_when_used():
+    class Interval(NovaModel):
+        elapsed = models.DurationField(default="invalid")
+
+        class Meta:
+            app_label = "scalar_types"
+
+    schema = generate_pydantic_schema(Interval)
+    with pytest.raises(ValidationError) as error:
+        schema.model_validate({})
+    assert error.value.errors()[0]["loc"] == ("elapsed",)
+    assert schema.model_validate({"elapsed": "PT3S"}).elapsed == timedelta(seconds=3)

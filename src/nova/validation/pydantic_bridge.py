@@ -92,6 +92,7 @@ def _extract_field_info(
         )
 
     if contract.has_default:
+        field_kwargs["validate_default"] = True
         if callable(django_field.default):
             return (
                 annotation,

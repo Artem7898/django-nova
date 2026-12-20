@@ -89,6 +89,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Release completed task payloads and results from idle workers. [N23]
   Простаивающие воркеры освобождают данные и результаты завершённых задач.
 
+- Validate generated schema defaults, including durations and integer strings. [N24]
+  Автосхемы проверяют значения по умолчанию, включая длительности и целые числа в строках.
+
 ## [0.7.0] - 2026-12-20
 
 ### Overview

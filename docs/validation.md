@@ -119,6 +119,20 @@ type check. Nullable fields, generated timestamps, primary keys, defaults, and
 Decimal digit constraints are handled separately. Callable defaults are retained
 as factories rather than evaluated while compiling a schema.
 
+When a generated schema fills in a Django field default, it validates the
+value just as it would an explicit input. For example,
+`schema.model_validate({})` converts a duration default of `"PT1M30S"` to
+a 90-second `timedelta`. Invalid defaults can now raise Pydantic's
+`ValidationError`. Each missing field invokes its factory once. Supplied
+fields skip their factories, and defaulted fields stay out of `model_fields_set`.
+
+При подстановке значения Django по умолчанию автосхема проверяет его по тем
+же правилам, что и явный ввод. Например, `schema.model_validate({})`
+преобразует длительность `"PT1M30S"` в `timedelta` на 90 секунд. Некорректное
+значение по умолчанию теперь может вызвать `ValidationError` Pydantic.
+Фабрика вызывается один раз для пропущенного поля и не вызывается при явном
+вводе. Поля с подставленными значениями не попадают в `model_fields_set`.
+
 A generated `JSONField` schema accepts objects, arrays, strings, numbers and
 booleans. Top-level `None` requires `null=True` on a regular JSON field. JSON
 values nested in arrays or objects can still contain null. Django's field
