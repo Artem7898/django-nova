@@ -1,9 +1,19 @@
 from __future__ import annotations
 
+from functools import cache
 from typing import Any
 
 from django.apps import AppConfig
 from django.apps import apps as django_apps
+
+
+@cache
+def _initialize_settings() -> None:
+    # The router may already hold this object after an early import. Django
+    # can repopulate its app registry during tests under temporary settings.
+    from nova.conf import nova_settings
+
+    nova_settings.load_django_settings()
 
 
 class NovaAppConfig(AppConfig):
@@ -11,11 +21,7 @@ class NovaAppConfig(AppConfig):
     verbose_name = "Django Nova"
 
     def ready(self) -> None:
-        # Early imports can precede settings.configure(). The router may
-        # already hold a reference to this instance, so update it in place.
-        from nova.conf import nova_settings
-
-        nova_settings.load_django_settings()
+        _initialize_settings()
 
         # 1. Register System Checks (Fail-Fast mechanism)
         import nova.core.checks  # type: ignore # noqa: F401

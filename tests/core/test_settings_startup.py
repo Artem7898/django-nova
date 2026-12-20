@@ -31,7 +31,8 @@ settings.configure(
 django.setup()
 
 from django.core.checks import run_checks
-from django.db import models, connections
+from django.db import models, connections, router
+from django.test import override_settings
 from nova import NovaModel
 from redis.exceptions import ConnectionError
 
@@ -54,6 +55,12 @@ rows = {
 }
 assert rows == {"master":[12, 20], "standby":[10], "default":[10]}, rows
 assert nova_settings.primary_db_alias == "master"
+# Re-populating the application registry during a test must not persist
+# temporary settings in the process-wide router.
+with override_settings(NOVA_PRIMARY_DB_ALIAS="default"):
+    with override_settings(INSTALLED_APPS=[*settings.INSTALLED_APPS, "django.contrib.auth"]):
+        pass
+assert router.db_for_write(Payment) == "master"
 with patch("redis.Redis.ping", side_effect=ConnectionError("offline")) as ping:
     assert "nova.E001" in [problem.id for problem in run_checks(tags=["nova"])]
     ping.assert_called_once()
