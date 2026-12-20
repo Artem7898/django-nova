@@ -43,5 +43,15 @@ Nova prefetches additional schema paths such as nullable foreign keys.
 Django загрузит и обязательные связи, отсутствующие в схеме. Nova отдельно
 загрузит дополнительные пути схемы, например необязательные внешние ключи.
 
+## Optional collections
+
+Both `list[Item] | None` and `Optional[list[Item]]` request the same prefetch
+as `list[Item]`. Read the loaded collection through its Django related manager.
+Prefetching does not add collections to the scalar serializer.
+
+Для `list[Item] | None`, `Optional[list[Item]]` и `list[Item]` планировщик
+одинаково загружает коллекцию заранее. Она доступна через менеджер связи
+Django. Скалярная сериализация не включает такие коллекции.
+
 ::: nova.query.planner
 ::: nova.query.relations

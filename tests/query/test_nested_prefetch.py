@@ -2,13 +2,26 @@
 
 from __future__ import annotations
 
+from typing import Optional
+
 import pytest
+from asgiref.sync import async_to_sync
 from django.db import connection, models
 from django.test.utils import isolate_apps
-from pydantic import BaseModel
+from pydantic import BaseModel, create_model
 
 from nova import NovaConfig, NovaModel
-from tests.models import ArticleWithRelations, Author, Hub, HubSchema, Item, Tag, TagSchema
+from nova.async_orm import AsyncNovaManager
+from tests.models import (
+    ArticleWithRelations,
+    Author,
+    Hub,
+    HubSchema,
+    Item,
+    ItemSchema,
+    Tag,
+    TagSchema,
+)
 
 
 class ArticleTags(BaseModel):
@@ -50,6 +63,48 @@ def test_auto_prefetches_nested_reverse_and_many_to_many_relations(django_assert
         with django_assert_num_queries(0):
             assert [entry.title for entry in envelope.hub.items.all()] == ["Entry"]
             assert [tag.name for tag in envelope.article.tags.all()] == ["Topic"]
+    finally:
+        with connection.schema_editor() as ddl:
+            ddl.delete_model(Envelope)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("annotation", ["Optional[list[ItemSchema]]", "list[ItemSchema] | None"])
+@isolate_apps()
+def test_optional_nested_collection_is_loaded_for_sync_and_async(
+    annotation, django_assert_num_queries
+):
+    hub_schema = create_model("OptionalHub", items=(annotation, None))
+    hub_schema.model_rebuild(_types_namespace={"Optional": Optional, "ItemSchema": ItemSchema})
+    envelope_schema = create_model("OptionalEnvelope", hub=(hub_schema, ...))
+
+    class Envelope(NovaModel):
+        hub = models.ForeignKey(Hub, on_delete=models.CASCADE, related_name="+")
+        _nova_config = NovaConfig(pydantic_schema=envelope_schema)
+        async_objects = AsyncNovaManager()
+
+        class Meta:
+            app_label = "tests"
+
+    (hub,) = Hub.objects.bulk_create([Hub(name="Hub")])
+    Item.objects.bulk_create([Item(title="Entry", hub=hub)])
+    with connection.schema_editor() as ddl:
+        ddl.create_model(Envelope)
+    try:
+        Envelope.objects.bulk_create([Envelope(hub=hub) for _ in range(3)])
+
+        def titles(rows):
+            return [[entry.title for entry in row.hub.items.all()] for row in rows]
+
+        with django_assert_num_queries(2):
+            rows = list(Envelope.objects.all().auto())
+        with django_assert_num_queries(0):
+            assert titles(rows) == [["Entry"]] * 3
+
+        async def read():
+            return titles(await Envelope.async_objects.all().aauto().alist())
+
+        assert async_to_sync(read)() == [["Entry"]] * 3
     finally:
         with connection.schema_editor() as ddl:
             ddl.delete_model(Envelope)

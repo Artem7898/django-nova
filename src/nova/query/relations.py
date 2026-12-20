@@ -17,6 +17,15 @@ if TYPE_CHECKING:
     from django.db.models import Model
 
 
+def _unwrap_optional(annotation: Any) -> Any:
+    """Expose the container in Optional[list[T]] without choosing a union branch."""
+    if get_origin(annotation) in (Union, types.UnionType):
+        members = [member for member in get_args(annotation) if member is not type(None)]
+        if len(members) == 1:
+            return members[0]
+    return annotation
+
+
 def _unwrap_core_type(annotation: Any) -> type[Any] | None:
     """Unwraps complex generic annotations to extract the actual inner type class."""
     if annotation is None:
@@ -72,7 +81,7 @@ def find_deep_relations(
         if relation is not None and not relation.is_relation:
             continue
 
-        annotation = field_info.annotation
+        annotation = _unwrap_optional(field_info.annotation)
         origin = get_origin(annotation)
         args = get_args(annotation)
 

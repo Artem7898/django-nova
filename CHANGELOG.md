@@ -83,6 +83,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Preserve an existing unqualified select_related() request. [N21]
   Сохраняется ранее заданная загрузка связей через select_related() без аргументов.
 
+- Prefetch optional collections for both synchronous and asynchronous reads. [N22]
+  Автоматическая загрузка необязательных коллекций работает в синхронных и асинхронных запросах.
+
 ## [0.7.0] - 2026-12-20
 
 ### Overview
