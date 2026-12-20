@@ -49,6 +49,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Hide Redis client messages from public cache errors and warning logs. [N11]
   Сообщения клиента Redis больше не попадают в публичные ошибки кэша и журналы предупреждений.
 
+- Match legacy PostgreSQL index names to their definitions during migration and rollback. [N12]
+  При миграции и откате старые имена индексов сверяются с определениями в каталоге PostgreSQL.
+
 ## [0.7.0] - 2026-12-20
 
 ### Overview

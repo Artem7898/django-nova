@@ -366,3 +366,96 @@ def test_concurrent_index_preserves_already_quoted_names() -> None:
 def test_concurrent_index_rejects_invalid_columns(columns) -> None:
     with pytest.raises(ValueError):
         CreateIndexConcurrently("record", "record_idx", columns)
+
+
+def index_migration(table: str, name: str) -> migrations.Migration:
+    migration = migrations.Migration("0002_title_index", "ddl_example")
+    migration.atomic = False
+    migration.operations = [CreateIndexConcurrently(table, name, ["title", "rank"])]
+    return migration
+
+
+@pytest.mark.django_db(transaction=True)
+def test_migrate_legacy_unquoted_index_and_reapply() -> None:
+    migration = index_migration("nova_article", "ArticleIDX")
+    _, editor, _, _ = postgres_operation()
+    with editor:
+        migration.apply(ProjectState(), editor, collect_sql=True)
+        migration.unapply(ProjectState(), editor, collect_sql=True)
+    assert 'INDEX CONCURRENTLY IF NOT EXISTS "ArticleIDX"' in "\n".join(editor.collected_sql)
+    assert 'DROP INDEX IF EXISTS "ArticleIDX";' in editor.collected_sql
+
+    if connection.vendor == "postgresql":
+        with connection.cursor() as cursor, connection.schema_editor(atomic=False) as editor:
+
+            def indexes():
+                return set(connection.introspection.get_constraints(cursor, "nova_article"))
+
+            cursor.execute("CREATE TABLE nova_article (title text, rank integer)")
+            try:
+                # Older migrations emitted identifiers without quotes.
+                cursor.execute("CREATE INDEX CONCURRENTLY ArticleIDX ON nova_article (title, rank)")
+                assert indexes() == {"articleidx"}
+                migration.unapply(ProjectState(), editor)
+                assert indexes() == set()
+                migration.apply(ProjectState(), editor)
+                assert indexes() == {"ArticleIDX"}
+                migration.unapply(ProjectState(), editor)
+                assert indexes() == set()
+                cursor.execute("CREATE INDEX ArticleIDX ON nova_article (title, rank)")
+                migration.apply(ProjectState(), editor)
+                assert indexes() == {"articleidx"}
+                # An explicitly quoted name was never folded by PostgreSQL.
+                quoted = index_migration("nova_article", '"ArticleIDX"')
+                quoted.unapply(ProjectState(), editor)
+                assert indexes() == {"articleidx"}
+                quoted.apply(ProjectState(), editor)
+                assert indexes() == {"articleidx", "ArticleIDX"}
+                for action in (migration.apply, migration.unapply):
+                    with pytest.raises(ValueError, match="ambiguous"):
+                        action(ProjectState(), editor)
+                    assert indexes() == {"articleidx", "ArticleIDX"}
+            finally:
+                cursor.execute("DROP TABLE nova_article")
+
+
+@pytest.mark.django_db(transaction=True)
+def test_legacy_index_checks_definition_and_schema() -> None:
+    migration = index_migration('"Nova Schema".nova_article', "ArticleIDX")
+    _, editor, _, _ = postgres_operation()
+    with editor:
+        migration.unapply(ProjectState(), editor, collect_sql=True)
+    assert 'DROP INDEX IF EXISTS "Nova Schema"."ArticleIDX";' in editor.collected_sql
+
+    if connection.vendor == "postgresql":
+        with connection.cursor() as cursor, connection.schema_editor(atomic=False) as editor:
+            cursor.execute('CREATE SCHEMA "Nova Schema"')
+            try:
+                cursor.execute('CREATE TABLE "Nova Schema".nova_article (title text, rank integer)')
+                cursor.execute('CREATE TABLE "Nova Schema".another (title text, rank integer)')
+                for ddl in (
+                    'CREATE INDEX articleidx ON "Nova Schema".another (title, rank)',
+                    'CREATE INDEX articleidx ON "Nova Schema".nova_article (rank, title)',
+                    'CREATE UNIQUE INDEX articleidx ON "Nova Schema".nova_article (title, rank)',
+                    'CREATE INDEX articleidx ON "Nova Schema".nova_article (title, rank DESC)',
+                    'CREATE INDEX articleidx ON "Nova Schema".nova_article (title, rank) WHERE rank > 0',
+                    'CREATE INDEX "ArticleIDX" ON "Nova Schema".another (title, rank)',
+                ):
+                    cursor.execute(ddl)
+                    for action in (migration.apply, migration.unapply):
+                        with pytest.raises(ValueError, match="conflict"):
+                            action(ProjectState(), editor)
+                        cursor.execute(
+                            "SELECT indexdef FROM pg_indexes WHERE schemaname = 'Nova Schema'"
+                        )
+                        assert len(cursor.fetchall()) == 1
+                    cursor.execute('DROP INDEX IF EXISTS "Nova Schema".articleidx')
+                    cursor.execute('DROP INDEX IF EXISTS "Nova Schema"."ArticleIDX"')
+                cursor.execute(
+                    'CREATE INDEX articleidx ON "Nova Schema".nova_article (title, rank)'
+                )
+                migration.unapply(ProjectState(), editor)
+                cursor.execute("SELECT indexdef FROM pg_indexes WHERE schemaname = 'Nova Schema'")
+                assert cursor.fetchall() == []
+            finally:
+                cursor.execute('DROP SCHEMA "Nova Schema" CASCADE')
