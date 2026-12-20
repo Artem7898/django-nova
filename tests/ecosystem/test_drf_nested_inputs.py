@@ -1,11 +1,13 @@
 """Model and DRF validation must agree about the same nested foreign key."""
 
+import traceback
 from typing import Literal
 
 import pytest
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import OperationalError, models
 from pydantic import BaseModel, Field, ValidationError
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.exceptions import ValidationError as DRFValidationError
 from rest_framework.test import APIRequestFactory
 from rest_framework.viewsets import ModelViewSet
@@ -169,4 +171,46 @@ def test_nested_property_database_failure_propagates(monkeypatch, property_view)
     request = APIRequestFactory().post("/", {"title": "New", "owner": owner.pk}, format="json")
     with pytest.raises(OperationalError, match="Database unavailable"):
         property_view(request)
+    assert not GuardedRecord.objects.exists()
+
+
+@pytest.mark.parametrize("operation", ["to_pydantic", "save"])
+@pytest.mark.parametrize("problem", [ValueError, DjangoValidationError, DRFValidationError])
+def test_orm_nested_property_errors_detach_stored_values(monkeypatch, problem, operation):
+    @property
+    def checked(owner):
+        raise problem(f"Rejected {owner.name}")
+
+    monkeypatch.setattr(GuardedRecord._nova_config, "pydantic_schema", CheckedInput)
+    monkeypatch.setattr(GuardedOwner, "checked", checked, raising=False)
+    marker = "PRIVATE_VALUE_FROM_DATABASE"
+    owner = GuardedOwner.objects.create(name=marker)
+    row = GuardedRecord(title="Draft", owner_id=owner.pk)
+
+    with pytest.raises(NovaValidationError, match="Failed to convert") as caught:
+        getattr(row, operation)()
+    error = caught.value
+    assert error.__context__ is error.__cause__ is None
+    assert marker not in repr((error.args, error.details, vars(error)))
+    assert marker not in "".join(traceback.format_exception(error))
+    assert not GuardedRecord.objects.exists()
+
+
+@pytest.mark.parametrize("operation", ["to_pydantic", "save"])
+@pytest.mark.parametrize("problem", [OperationalError, RuntimeError, PermissionDenied])
+def test_orm_nested_property_non_validation_errors_propagate(monkeypatch, operation, problem):
+    original = problem("Unavailable")
+
+    @property
+    def checked(owner):
+        raise original
+
+    monkeypatch.setattr(GuardedRecord._nova_config, "pydantic_schema", CheckedInput)
+    monkeypatch.setattr(GuardedOwner, "checked", checked, raising=False)
+    owner = GuardedOwner.objects.create(name="Ada")
+    row = GuardedRecord(title="Draft", owner_id=owner.pk)
+
+    with pytest.raises(problem) as caught:
+        getattr(row, operation)()
+    assert caught.value is original
     assert not GuardedRecord.objects.exists()

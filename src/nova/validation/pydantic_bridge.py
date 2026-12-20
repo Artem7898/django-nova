@@ -17,9 +17,11 @@ Architecture v0.7:
 
 from __future__ import annotations
 
+import sys
 from datetime import timedelta
 from typing import TYPE_CHECKING, Annotated, Any, cast, get_args
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import models
 from django.db.models.fields.related import RelatedField
 from django.utils.dateparse import parse_duration
@@ -230,6 +232,16 @@ def pydantic_to_model(
     raise NovaValidationError(message) from None
 
 
+def _conversion_errors() -> tuple[type[Exception], ...]:
+    """Include DRF validation errors only if application code has loaded DRF."""
+    errors = (TypeError, ValueError, DjangoValidationError)
+    drf = sys.modules.get("rest_framework.exceptions")
+    validation_error = getattr(drf, "ValidationError", None)
+    if isinstance(validation_error, type) and issubclass(validation_error, Exception):
+        return (*errors, validation_error)
+    return errors
+
+
 def model_to_pydantic(
     instance: NovaModel,
 ) -> BaseModel:
@@ -279,7 +291,7 @@ def model_to_pydantic(
         )
 
         return schema_cls.model_validate(schema_input(schema_cls, data, model_cls=type(instance)))
-    except (TypeError, ValueError) as exc:
+    except _conversion_errors() as exc:
         details: dict[str, str] = {}
         if isinstance(exc, ValidationError):
             for error in exc.errors(include_input=False, include_context=False, include_url=False):

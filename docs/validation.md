@@ -43,6 +43,16 @@ text. Handle these exceptions separately.
 сообщения валидаторов и цепочку исходных исключений. Прямые вызовы Django
 и Pydantic и ошибки приложения по-прежнему могут раскрыть введённые данные.
 
+When reading a nested property, `to_pydantic()` and strict `save()` wrap
+`ValueError` and Django or DRF `ValidationError` in `NovaValidationError`.
+They omit the original message and exception chain. Database and permission
+errors still propagate.
+
+Если при чтении вложенного свойства возникает `ValueError` или
+`ValidationError` из Django либо DRF, `to_pydantic()` и строгий `save()`
+вызывают `NovaValidationError` без исходного сообщения и цепочки исключений.
+Ошибки базы данных и прав доступа передаются без изменений.
+
 ## Strictness and conversion
 
 `NovaConfig(strict_validation=False)` disables only the Pydantic save stage.
