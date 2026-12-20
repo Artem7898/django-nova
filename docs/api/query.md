@@ -71,6 +71,24 @@ Prefetching does not add collections to the scalar serializer.
 одинаково загружает коллекцию заранее. Она доступна через менеджер связи
 Django. Скалярная сериализация не включает такие коллекции.
 
+## Relations inside collections
+
+When a schema includes `entries: list[EntrySchema]` and each entry has a
+nested `guest`, Nova prefetches `entries__guest`. Reading the guest of every
+entry through `row.entries.all()` then needs no further queries. The same
+rule applies to nested collections. If a reverse collection item references
+its parent, Nova keeps the parent's fields available for that second schema.
+Recursion stops at a repeated ancestor
+schema, and JSON fields remain local columns.
+
+Если схема содержит `entries: list[EntrySchema]` и каждый элемент описывает
+вложенную связь `guest`, Nova заранее загружает `entries__guest`. При обходе
+`row.entries.all()` обращение к гостю каждого элемента не требует дополнительных
+запросов. Это правило действует и для вложенных коллекций. Если элемент
+обратной связи ссылается на родителя, Nova сохраняет поля родителя для
+вложенной схемы. Повтор схемы
+предка останавливает рекурсию. Содержимое JSON остаётся в одном столбце.
+
 ## Reverse collections
 
 Use the attribute on a Django instance as the DTO field name. For a

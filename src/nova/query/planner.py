@@ -265,6 +265,18 @@ def analyze_schema_for_relations(
     }
 
 
+def _prefetches_parent(model: type[Model], path: str) -> bool:
+    """Django reuses the original instance for a reverse FK back-reference."""
+    root, _, nested = path.partition("__")
+    if not nested:
+        return False
+    relation = prefetch_field(model, root)
+    if relation is None or not relation.one_to_many:
+        return False
+    forward = getattr(relation, "field", None)
+    return forward is not None and forward.name == nested
+
+
 def build_query_plan(model_class: type[NovaModel]) -> QueryPlan:
     """Generate a QueryPlan from the Nova model's Pydantic contract."""
     config = getattr(model_class, "_nova_config", None)
@@ -289,6 +301,10 @@ def build_query_plan(model_class: type[NovaModel]) -> QueryPlan:
         model_class=model_class,
         schema=schema,
     )
+
+    # A second schema on the same row can need otherwise deferred fields.
+    if deferred and any(_prefetches_parent(model_class, path) for path in hints["prefetch"]):
+        deferred = []
 
     selected, overflow = _split_wide_joins(hints["select"])
     return QueryPlan(
