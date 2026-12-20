@@ -265,16 +265,22 @@ def analyze_schema_for_relations(
     }
 
 
-def _prefetches_parent(model: type[Model], path: str) -> bool:
-    """Django reuses the original instance for a reverse FK back-reference."""
-    root, _, nested = path.partition("__")
-    if not nested:
-        return False
-    relation = prefetch_field(model, root)
-    if relation is None or not relation.one_to_many:
-        return False
-    forward = getattr(relation, "field", None)
-    return forward is not None and forward.name == nested
+def _keep_prefetch_columns(model: type[Model], paths: list[str], deferred: list[str]) -> list[str]:
+    """Keep parent values used to match and populate reverse FK collections."""
+    for root in {path.partition("__")[0] for path in paths}:
+        relation = prefetch_field(model, root)
+        if relation is None or not relation.one_to_many:
+            continue
+        forward = getattr(relation, "field", None)
+        if forward is None:
+            continue
+        # Django reuses the parent for back-references under a second schema.
+        if f"{root}__{forward.name}" in paths:
+            return []
+        # A ForeignKey with to_field may need a non-PK column on each parent.
+        keys = {column.name for column in forward.foreign_related_fields}
+        deferred = [name for name in deferred if name not in keys]
+    return deferred
 
 
 def build_query_plan(model_class: type[NovaModel]) -> QueryPlan:
@@ -302,9 +308,8 @@ def build_query_plan(model_class: type[NovaModel]) -> QueryPlan:
         schema=schema,
     )
 
-    # A second schema on the same row can need otherwise deferred fields.
-    if deferred and any(_prefetches_parent(model_class, path) for path in hints["prefetch"]):
-        deferred = []
+    if deferred and hints["prefetch"]:
+        deferred = _keep_prefetch_columns(model_class, hints["prefetch"], deferred)
 
     selected, overflow = _split_wide_joins(hints["select"])
     return QueryPlan(

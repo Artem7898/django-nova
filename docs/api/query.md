@@ -86,15 +86,17 @@ nested `guest`, Nova prefetches `entries__guest`. Reading the guest of every
 entry through `row.entries.all()` then needs no further queries. The same
 rule applies to nested collections. If a reverse collection item references
 its parent, Nova keeps the parent's fields available for that second schema.
-Recursion stops at a repeated ancestor schema. JSON fields remain local columns.
+Recursion stops at a repeated ancestor schema. Nova skips nested properties and
+JSON contents and keeps the parent key needed for a foreign key's `to_field`.
 
 Если схема содержит `entries: list[EntrySchema]` и каждый элемент описывает
 вложенную связь `guest`, Nova заранее загружает `entries__guest`. При обходе
 `row.entries.all()` обращение к гостю каждого элемента не требует дополнительных
 запросов. Это правило действует и для вложенных коллекций. Если элемент
 обратной связи ссылается на родителя, Nova сохраняет поля родителя для
-вложенной схемы. Повтор схемы предка останавливает рекурсию. Содержимое JSON
-остаётся в одном столбце.
+вложенной схемы. Повтор схемы предка останавливает рекурсию. Nova пропускает
+вложенные свойства Python и содержимое JSON, а также сохраняет родительский
+ключ для внешней связи с `to_field`.
 
 ## Reverse collections
 

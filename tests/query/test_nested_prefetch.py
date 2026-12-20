@@ -115,6 +115,7 @@ class GuestSchema(BaseModel):
 
 
 class EntrySchema(BaseModel):
+    details: GuestSchema
     schedule: GuestSchema
     guest: GuestSchema | None
     notes: list[GuestSchema]
@@ -143,6 +144,10 @@ def test_collection_prefetches_foreign_keys_of_each_item(asynchronous, django_as
         guest = models.ForeignKey(Author, on_delete=models.CASCADE, related_name="+", null=True)
         notes = models.JSONField()
 
+        @property
+        def details(self):
+            return {"name": "computed"}
+
         class Meta:
             app_label = "tests"
 
@@ -162,6 +167,7 @@ def test_collection_prefetches_foreign_keys_of_each_item(asynchronous, django_as
             )
             assert guests == [("A", "OK"), ("B", "OK"), ("C", "OK")]
             assert [entry.schedule.name for entry in row.entries.all()] == ["Meeting"] * 3
+            assert [entry.details["name"] for entry in row.entries.all()] == ["computed"] * 3
 
         async def read():
             (row,) = await Schedule.async_objects.all().aauto().alist()

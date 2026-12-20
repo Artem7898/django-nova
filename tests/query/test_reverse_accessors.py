@@ -17,6 +17,7 @@ class MemberSchema(BaseModel):
 
 
 @pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("target", [None, "name"])
 @pytest.mark.parametrize(
     ("options", "accessor", "query_name"),
     [
@@ -30,14 +31,14 @@ class MemberSchema(BaseModel):
 )
 @isolate_apps("tests")
 def test_optional_reverse_manager_uses_accessor(
-    options, accessor, query_name, django_assert_num_queries
+    options, accessor, query_name, target, django_assert_num_queries
 ):
     def config(field_name):
         schema = create_model("Members", **{field_name: (list[MemberSchema] | None, None)})
         return NovaConfig(pydantic_schema=schema)
 
     class Group(NovaModel):
-        name = models.CharField(max_length=40)
+        name = models.CharField(max_length=40, unique=True)
         _nova_config = config(accessor)
         async_objects = AsyncNovaManager()
 
@@ -46,7 +47,7 @@ def test_optional_reverse_manager_uses_accessor(
 
     class Member(NovaModel):
         name = models.CharField(max_length=40)
-        group = models.ForeignKey(Group, on_delete=models.CASCADE, **options)
+        group = models.ForeignKey(Group, to_field=target, on_delete=models.CASCADE, **options)
 
         class Meta:
             app_label = "tests"

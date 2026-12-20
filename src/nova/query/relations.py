@@ -92,6 +92,14 @@ def find_deep_relations(
         relation = prefetch_field(model, field_name) if model is not None else None
         if relation is not None and not relation.is_relation:
             continue
+        # Nested DTOs may come from properties. Only traverse a confirmed
+        # Django link when metadata is available. Root validation is separate.
+        if (
+            model is not None
+            and path_prefix
+            and (relation is None or relation.related_model is None)
+        ):
+            continue
 
         annotation = _unwrap_optional(field_info.annotation)
         origin = get_origin(annotation)
