@@ -23,6 +23,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Изменение полей родительской таблицы сбрасывает кэш связанных записей, загруженных через
   `prefetch_related()`.
 
+- Run built-in uniqueness and model constraint checks on the database selected for the
+  write. [N04]
+  Встроенные проверки уникальности и ограничений модели используют базу данных, выбранную
+  для записи.
+
 ## [0.7.0] - 2026-12-20
 
 ### Overview

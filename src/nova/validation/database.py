@@ -1,0 +1,133 @@
+"""Bind Django model checks to a save's destination, without changing the router."""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Generator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import TYPE_CHECKING, Any, Protocol, cast
+
+from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
+from django.db import connections, models
+
+from nova.typing.django import ConcreteFieldProtocol, get_model_field, get_model_pk
+
+type UniqueCheck = tuple[type[models.Model], Sequence[str]]
+type DateCheck = tuple[type[models.Model], str, str, str]
+type Errors = dict[str, list[ValidationError]]
+
+
+if TYPE_CHECKING:
+    # Django 5's model check hooks aren't included in django-stubs.
+    class ValidationModel(models.Model):
+        def _perform_unique_checks(self, unique_checks: Sequence[UniqueCheck]) -> Errors: ...
+
+        def _perform_date_checks(self, date_checks: Sequence[DateCheck]) -> Errors: ...
+
+else:
+    ValidationModel = models.Model
+
+
+class _Constraint(Protocol):
+    def validate(
+        self,
+        model: type[models.Model],
+        instance: models.Model,
+        *,
+        exclude: Collection[str] | None,
+        using: str,
+    ) -> None: ...
+
+
+_target: ContextVar[tuple[models.Model, str] | None] = ContextVar(
+    "nova_validation_db", default=None
+)
+
+
+@contextmanager
+def validation_database(instance: models.Model, alias: str) -> Generator[None]:
+    """Keep hook signatures unchanged, including hooks that call super()."""
+    token = _target.set((instance, alias))
+    try:
+        yield
+    finally:
+        _target.reset(token)
+
+
+def validation_alias(instance: models.Model) -> str | None:
+    target = _target.get()
+    return target[1] if target is not None and target[0] is instance else None
+
+
+def _field_value(instance: models.Model, name: str) -> Any:
+    # A serializer may mask values. Check the storage attribute, including FK IDs.
+    field = cast(ConcreteFieldProtocol, get_model_field(type(instance), name))
+    return getattr(instance, field.attname)
+
+
+def _conflicts(
+    instance: models.Model, model: type[models.Model], alias: str, lookups: dict[str, Any]
+) -> bool:
+    # Respect default manager filters, including a custom get_queryset().
+    matches = model._default_manager.db_manager(alias).filter(**lookups).using(alias)
+    if not instance._state.adding:
+        # A parent table may use a different PK. Django 5.2 also supports tuple PKs.
+        pk = getattr(instance, get_model_pk(model).attname)
+        if pk is not None and not (isinstance(pk, tuple) and None in pk):
+            matches = matches.exclude(pk=pk)
+    return matches.exists()
+
+
+def check_unique(instance: models.Model, checks: Sequence[UniqueCheck], alias: str) -> Errors:
+    """Django supplies the checks and builds their errors, but has no using= here."""
+    errors: Errors = {}
+    empty_is_null = connections[alias].features.interprets_empty_strings_as_nulls
+    for model, names in checks:
+        if not instance._state.adding:
+            pk_fields: Sequence[ConcreteFieldProtocol] = getattr(
+                model._meta, "pk_fields", (get_model_pk(model),)
+            )
+            if any(field.name in names for field in pk_fields):
+                continue
+        lookups = {name: _field_value(instance, name) for name in names}
+        if any(value is None or (empty_is_null and value == "") for value in lookups.values()):
+            continue
+        if _conflicts(instance, model, alias, lookups):
+            key = names[0] if len(names) == 1 else NON_FIELD_ERRORS
+            errors.setdefault(key, []).append(instance.unique_error_message(model, names))
+    return errors
+
+
+def check_dates(instance: models.Model, checks: Sequence[DateCheck], alias: str) -> Errors:
+    errors: Errors = {}
+    for model, lookup, name, date_field in checks:
+        date = getattr(instance, date_field)
+        if date is None:
+            continue
+        parts = ("day", "month", "year") if lookup == "date" else (lookup,)
+        lookups = {f"{date_field}__{part}": getattr(date, part) for part in parts}
+        lookups[name] = _field_value(instance, name)
+        if _conflicts(instance, model, alias, lookups):
+            errors.setdefault(name, []).append(
+                instance.date_error_message(lookup, name, date_field)
+            )
+    return errors
+
+
+def check_constraints(instance: models.Model, exclude: Collection[str] | None, alias: str) -> None:
+    """Delegate to each declared constraint with the alias already selected by save()."""
+    errors: Errors = {}
+    for model, constraints in instance.get_constraints():
+        for constraint in constraints:
+            try:
+                cast(_Constraint, constraint).validate(
+                    model, instance, exclude=exclude, using=alias
+                )
+            except ValidationError as exc:
+                fields = getattr(constraint, "fields", ())
+                if getattr(exc, "code", None) == "unique" and len(fields) == 1:
+                    errors.setdefault(fields[0], []).append(exc)
+                else:
+                    exc.update_error_dict(errors)
+    if errors:
+        raise ValidationError(errors)

@@ -6,9 +6,9 @@
 
 | Metric | Value |
 |---|---|
-| Python source files in src/nova | 84 |
-| XML overall line coverage | 91.4% |
-| XML covered / executable lines | 4074 / 4458 |
+| Python source files in src/nova | 85 |
+| XML overall line coverage | 91.8% |
+| XML covered / executable lines | 4203 / 4579 |
 | Source files absent from XML | 0 |
 | Source files with measured 0% coverage | 2 |
 | XML class entries not matched to src/nova | 0 |
@@ -41,13 +41,13 @@ XML report, which may differ from the src/nova file table below.
 | `cache/backends/redis.py` | 224 | 235 | 95.3% | Measured |
 | `cache/backends/redis_backend.py` | 149 | 162 | 92.0% | Measured |
 | `cache/backends/serializers.py` | 138 | 141 | 97.9% | Measured |
-| `cache/dependencies.py` | 114 | 131 | 87.0% | Measured |
+| `cache/dependencies.py` | 121 | 133 | 91.0% | Measured |
 | `cache/generation.py` | 31 | 31 | 100.0% | Measured |
 | `cache/generation_transport.py` | 55 | 56 | 98.2% | Measured |
 | `cache/invalidation.py` | 58 | 60 | 96.7% | Measured |
 | `cache/queryset_cache.py` | 388 | 405 | 95.8% | Measured |
 | `cache/read_contract.py` | 6 | 6 | 100.0% | Measured |
-| `cache/remote_rows.py` | 116 | 122 | 95.1% | Measured |
+| `cache/remote_rows.py` | 121 | 127 | 95.3% | Measured |
 | `cache/result_snapshot.py` | 45 | 48 | 93.8% | Measured |
 | `cache/write_contract.py` | 6 | 6 | 100.0% | Measured |
 | `conf.py` | 49 | 50 | 98.0% | Measured |
@@ -94,13 +94,14 @@ XML report, which may differ from the src/nova file table below.
 | `typing/django.py` | 58 | 59 | 98.3% | Measured |
 | `typing/fields.py` | 43 | 43 | 100.0% | Measured |
 | `typing/managers.py` | 10 | 10 | 100.0% | Measured |
-| `typing/models.py` | 82 | 86 | 95.3% | Measured |
+| `typing/models.py` | 123 | 126 | 97.6% | Measured |
 | `typing/querysets.py` | 29 | 29 | 100.0% | Measured |
-| `validation/__init__.py` | 4 | 8 | 50.0% | Measured |
+| `validation/__init__.py` | 6 | 8 | 75.0% | Measured |
+| `validation/database.py` | 73 | 74 | 98.6% | Measured |
 | `validation/field_compiler.py` | 53 | 53 | 100.0% | Measured |
 | `validation/field_contract.py` | 0 | 20 | 0.0% | Measured |
 | `validation/lifecycle.py` | 14 | 14 | 100.0% | Measured |
-| `validation/pydantic_bridge.py` | 97 | 100 | 97.0% | Measured |
+| `validation/pydantic_bridge.py` | 98 | 100 | 98.0% | Measured |
 | `validation/schema_registry.py` | 21 | 21 | 100.0% | Measured |
 | `validation/serialization.py` | 61 | 64 | 95.3% | Measured |
 | `validation/unified.py` | 45 | 45 | 100.0% | Measured |

@@ -74,6 +74,43 @@ or use a full save. A rejected partial update leaves the stored row unchanged.
 `bulk_create()`, and `bulk_update()` bypass model `save()` and its validation.
 Directly calling `clean()` also omits the preceding field-conversion stage.
 
+## Writes across databases
+
+For `save()` and `asave()`, Nova runs Django's `unique`, `unique_together`,
+`unique_for_date`, `unique_for_month`, `unique_for_year` and model constraint
+checks on the write database. An explicit `using=` takes precedence over the
+write router. Both checks of a partial save use that database. For example,
+`invoice.save(using="billing", update_fields=["number"])` checks uniqueness
+in `billing` even when the read router would select a replica.
+
+Check existing data on each database when upgrading. Earlier versions could
+miss a duplicate in the destination or reject a value used only elsewhere.
+Use a database constraint for guarantees across concurrent writers.
+Django's `unique_for_*` checks alone don't create a unique index.
+
+Nova still calls your validation hooks. Call `super()` in overrides to keep
+Django's checks. Standalone validation, foreign key field validation and
+queries written inside application hooks keep their own routing rules.
+
+### Запись в несколько баз данных
+
+При вызове `save()` или `asave()` Nova проверяет `unique`, `unique_together`,
+`unique_for_date`, `unique_for_month`, `unique_for_year` и ограничения модели
+в базе записи. Явный параметр `using=` имеет приоритет перед роутером записи.
+Обе проверки при частичном сохранении используют эту же базу. Например,
+`invoice.save(using="billing", update_fields=["number"])` проверит уникальность
+в `billing`, даже если роутер чтения обычно выбирает реплику.
+
+При обновлении проверьте данные в каждой базе. Раньше проверка могла
+пропустить дубликат в целевой базе или отклонить значение, занятое только
+в другой базе. Для защиты от одновременных записей нужны ограничения БД.
+Проверки `unique_for_*` сами по себе не создают уникального индекса.
+
+Nova по-прежнему вызывает ваши методы валидации. При переопределении
+вызывайте `super()`, чтобы сохранить проверки Django. Отдельные вызовы
+валидации, проверки полей внешних ключей и запросы в прикладном коде
+сохраняют собственные правила маршрутизации.
+
 ## Generated and explicit schemas
 
 The field compiler resolves supported Django types through their class hierarchy.

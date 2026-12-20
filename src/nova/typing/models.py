@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from contextlib import nullcontext
 from copy import deepcopy
 from typing import (
@@ -28,7 +28,7 @@ from typing import (
     runtime_checkable,
 )
 
-from django.db import DatabaseError, models, router, transaction
+from django.db import DatabaseError, router, transaction
 from django.db.models import JSONField
 from pydantic import BaseModel
 
@@ -36,6 +36,7 @@ from nova.core.exceptions import NovaValidationError
 from nova.core.tracing import nova_span
 from nova.typing.django import get_model_pk
 from nova.typing.managers import NovaManager
+from nova.validation import database
 
 ModelT = TypeVar(
     "ModelT",
@@ -95,7 +96,7 @@ class TypedModelProtocol(Protocol):
         ...
 
 
-class NovaModel(models.Model):
+class NovaModel(database.ValidationModel):
     """Base Django model for Nova.
 
     Provides:
@@ -156,7 +157,8 @@ class NovaModel(models.Model):
             ) as val_span:
                 start_time = time.perf_counter()
 
-                self._run_validation()
+                with database.validation_database(self, db):
+                    self._run_validation()
                 if update_fields and pk_value is not None:
                     self._validate_partial_update(db, update_fields)
 
@@ -209,7 +211,8 @@ class NovaModel(models.Model):
                 setattr(projected, field.attname, value)
 
         before = projected._partial_update_values()
-        projected._run_validation()
+        with database.validation_database(projected, db):
+            projected._run_validation()
         if projected._partial_update_values() != before:
             raise NovaValidationError("Partial update requires a full save after cleaning.")
 
@@ -225,6 +228,26 @@ class NovaModel(models.Model):
                 value = json.dumps(value, cls=output.encoder)
             values[name] = value
         return values
+
+    def _perform_unique_checks(
+        self, unique_checks: Sequence[database.UniqueCheck]
+    ) -> database.Errors:
+        alias = database.validation_alias(self)
+        if alias is None:
+            return super()._perform_unique_checks(unique_checks)
+        return database.check_unique(self, unique_checks, alias)
+
+    def _perform_date_checks(self, date_checks: Sequence[database.DateCheck]) -> database.Errors:
+        alias = database.validation_alias(self)
+        if alias is None:
+            return super()._perform_date_checks(date_checks)
+        return database.check_dates(self, date_checks, alias)
+
+    def validate_constraints(self, exclude: Collection[str] | None = None) -> None:
+        alias = database.validation_alias(self)
+        if alias is None:
+            return super().validate_constraints(exclude=exclude)
+        database.check_constraints(self, exclude, alias)
 
     def _run_validation(self) -> None:
         """Execute Nova's unified validation lifecycle."""
