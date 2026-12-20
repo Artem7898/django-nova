@@ -47,7 +47,7 @@ from pydantic import ValidationError as PydanticValidationError
 from pydantic_core.core_schema import ErrorType
 
 from nova.typing.django import get_model_pk
-from nova.validation.serialization import schema_input
+from nova.validation.serialization import model_to_dict, schema_input
 
 if TYPE_CHECKING:
     from nova.typing.models import NovaModel
@@ -249,7 +249,11 @@ def _build_validation_payload(
 
     # Pydantic output can omit required input fields or serialize values
     # differently. Validate the merged Django state once, after the overlay.
-    payload: dict[str, Any] = instance.to_dict() if instance is not None else {}
+    payload = (
+        model_to_dict(instance, schema_cls=schema, for_validation=True, exclude=values)
+        if instance is not None
+        else {}
+    )
     payload.update(values)
     return schema_input(schema, payload, model_cls=serializer.Meta.model)
 

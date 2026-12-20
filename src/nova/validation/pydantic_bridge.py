@@ -275,6 +275,7 @@ def model_to_pydantic(
         data = model_to_dict(
             instance,
             schema_cls=schema_cls,
+            for_validation=True,
         )
 
         return schema_cls.model_validate(schema_input(schema_cls, data, model_cls=type(instance)))

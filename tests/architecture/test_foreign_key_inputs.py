@@ -188,3 +188,16 @@ def test_nested_aliases_validate_at_each_level_without_changing_to_dict(nested_m
         item.article.owner.name = "A"
         with pytest.raises(NovaValidationError):
             item.to_pydantic()
+
+
+def test_nested_pk_alias_cannot_read_a_different_attribute(nested_models):
+    class AliasedPerson(BaseModel):
+        pk: int = Field(validation_alias="name")
+
+    class Article(BaseModel):
+        owner: AliasedPerson
+
+    author, entry = nested_models
+    entry._nova_config.pydantic_schema = Article
+    row = entry(owner=author(pk=42, name="7"))
+    assert row.to_pydantic().owner.pk == 42

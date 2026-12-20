@@ -210,7 +210,7 @@ Django (`str | None`). У поля без имени и его непривяз�
 ## Serialization boundary
 
 `to_dict()` selects attributes using the configured schema, or a generated scalar
-schema. `to_pydantic()` validates that dictionary against the selected schema.
+schema. `to_pydantic()` prepares those values for the selected input schema.
 
 - Undeclared fields are not read into the payload. An explicit schema can omit
   the primary key; generated scalar schemas include it.
@@ -248,6 +248,21 @@ Nova заменяет имена во вложенных словарях тол
 Ключи `JSONField` передаются в Pydantic без изменений. Псевдонимы и лишние
 поля обрабатывает сама схема. Ограничение глубины связей моделей на JSON
 не распространяется.
+
+If a nested schema declares `pk`, validation sees the actual primary key of
+the related object, even when `pk` is optional or has a string alias.
+`to_pydantic()`, strict `save()`, DRF POST and PATCH use the same nested
+attributes. PATCH checks the stored relation when omitted and reads only
+the replacement when supplied. A declared property may itself run queries.
+`to_dict()` continues to return concrete fields under their Django names.
+
+Если вложенная схема объявляет `pk`, при проверке используется первичный
+ключ связанного объекта, даже если `pk` необязателен или имеет строковый
+псевдоним. `to_pydantic()`, строгий `save()`, POST и PATCH в DRF проверяют
+одни и те же атрибуты. При пропуске связи PATCH проверяет сохранённый объект,
+при замене читает только новый. Обращение к свойству, указанному в схеме,
+может вызвать запросы к БД. В `to_dict()` сохраняются поля модели под
+именами Django.
 
 When a required nested reference is missing, `to_pydantic()` and a strict
 `save()` report `NovaValidationError` if the schema requires an object.
