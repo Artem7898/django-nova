@@ -274,6 +274,36 @@ A database failure while fetching a supplied key or a
 При чтении по заданному ключу ошибки БД и `SynchronousOnlyOperation`
 передаются вызывающему коду без изменений.
 
+### Writing a validated input schema
+
+Use an input schema that declares the Django fields callers may write.
+A response DTO can omit or mask values. For scalar fields,
+`from_pydantic()` now reads the validated attributes explicitly supplied
+under the declared names. An omitted field keeps its Django default.
+An explicit `None` clears a nullable field. Extra input and computed output
+fields cannot supply scalar values.
+
+For example, a supplied `price=42` stays 42 even when `Field(exclude=True)`,
+a serialization alias or a serializer hides it in output. If your application
+used output rules to prevent a write, remove that field from the input schema.
+Move any required transformation to input validation or an explicit mapping.
+For `JSONField`, Nova retains Pydantic's `model_dump(exclude_unset=True)`
+conversion for the supplied JSON fields, including nested DTO serializers.
+
+Для записи используйте входную схему, в которой перечислены доступные
+для записи поля Django. DTO ответа может скрывать или маскировать значения.
+Теперь для скалярных полей `from_pydantic()` берёт проверенные значения
+явно переданных полей по их объявленным именам. При пропуске поля действует
+значение Django по умолчанию. Явный `None` очищает поле, допускающее NULL.
+Лишние входные и вычисляемые выходные поля не участвуют в записи скаляров.
+
+Например, переданная цена `price=42` сохранится как 42, даже если на выводе её
+скрывает `Field(exclude=True)`, псевдоним или сериализатор. Если приложение
+запрещало запись с помощью правил вывода, уберите поле из входной схемы.
+Нужные преобразования перенесите в проверку входных данных или задайте явно.
+Для переданных полей `JSONField` сохраняется преобразование через
+`model_dump(exclude_unset=True)`, включая сериализаторы вложенных DTO.
+
 `from_pydantic()` accepts scalar foreign keys under their Django field name,
 including nullable references and `to_field` values. Nova assigns the storage
 attribute (for example, `owner_id`) without fetching the related row. Nested

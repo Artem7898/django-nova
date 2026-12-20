@@ -174,26 +174,34 @@ def schema_to_model(
     model_cls: type[models.Model],
 ) -> models.Model:
     """Create a Django model from a validated Pydantic schema."""
-    fields = model_cls._meta.concrete_fields
-    references = {field.name for field in fields if isinstance(field, models.ForeignKey)}
-    # Keep existing serialization for other fields (including JSON). Reference
-    # output can be hidden, aliased or masked and cannot determine a write.
-    data = schema.model_dump(exclude_unset=True, exclude=references)
     supplied = schema.model_fields_set.intersection(type(schema).model_fields)
-
+    json_fields: set[str] = set()
     kwargs: dict[str, Any] = {}
-    for field in fields:
+    for field in model_cls._meta.concrete_fields:
+        if field.name not in supplied:
+            continue
+        if field.get_internal_type() == "JSONField":
+            json_fields.add(field.name)
+            continue
+
+        # Output rules can hide, rename or mask validated scalar values.
+        value = getattr(schema, field.name)
+        key = field.name
         if isinstance(field, models.ForeignKey):
-            if field.name not in supplied:
-                continue
-            value = getattr(schema, field.name)
             if isinstance(value, (dict, list, BaseModel)):
                 raise ValueError(f"Nested writes for {field.name} require an explicit mapping.")
             # A scalar belongs to the storage attribute, including to_field keys.
-            key = field.name if isinstance(value, models.Model) else field.attname
-            kwargs[key] = value
-        elif field.name in data:
-            kwargs[field.name] = data[field.name]
+            if not isinstance(value, models.Model):
+                key = field.attname
+        kwargs[key] = value
+
+    if json_fields:
+        # JSON needs the existing nested DTO serialization, including omission
+        # of unset fields. Restrict both the dump and its use to JSON columns.
+        data = schema.model_dump(include=json_fields, exclude_unset=True)
+        for name in json_fields:
+            if name in data:
+                kwargs[name] = data[name]
 
     return model_cls(**kwargs)
 
