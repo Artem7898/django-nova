@@ -109,6 +109,19 @@ still use DRF messages.
 ответ содержит общую ошибку `value_error`. Для собственных проверок
 DRF сохраняет прежние сообщения.
 
+When building the validation payload, Nova also reads properties declared
+by nested foreign-key schemas. If a property raises `ValueError` or a Django
+or DRF `ValidationError`, POST and PATCH return HTTP 400 with the non-field
+code `value_error`. The response omits the property's error text, which can
+contain stored data. Database exceptions still propagate.
+
+При подготовке данных для проверки Nova читает свойства, указанные во
+вложенных схемах внешних ключей. Если свойство вызывает `ValueError` или
+`ValidationError` из Django либо DRF, POST и PATCH возвращают HTTP 400
+с общей ошибкой `value_error`. Исходный текст ошибки может содержать
+данные из БД, поэтому в ответ он не попадает. Исключения БД передаются
+вызывающему коду без изменений.
+
 An ORM `NovaValidationError` raised later by `save()` is not automatically
 translated into a DRF exception. Applications must choose how to expose these
 save-time errors. Database exceptions and errors in custom hooks likewise retain
@@ -228,7 +241,7 @@ Migrate clients before DRF removes the list option in 3.20.
 uv sync --locked --all-extras --dev
 uv run --locked pytest -q \
   tests/patch_contracts \
-  tests/ecosystem/test_drf_runtime.py \
+  tests/ecosystem/test_drf_runtime.py tests/ecosystem/test_drf_nested_inputs.py \
   tests/ecosystem/test_drf_boundaries.py \
   tests/ecosystem/test_drf_integration.py \
   tests/query/test_drf_compiler.py \

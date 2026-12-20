@@ -6,7 +6,8 @@ import asyncio
 import gc
 import logging
 import weakref
-from collections.abc import Coroutine
+from collections.abc import Coroutine, Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
 
@@ -136,3 +137,72 @@ async def test_idle_worker_releases_payload_and_expired_result(
         assert (payload_ref(), result_ref()) == (None, None)
     finally:
         await asyncio.wait_for(backend.stop(), timeout=2)
+
+
+@pytest.mark.parametrize(
+    ("metadata", "expected"),
+    [
+        ("display_name", "display_name"),
+        (ValueError("unavailable"), "unknown"),
+        (None, "unknown"),
+        (42, "unknown"),
+    ],
+)
+async def test_worker_uses_one_safe_name_for_submission_and_retries(
+    monkeypatch: pytest.MonkeyPatch, metadata: object, expected: str
+) -> None:
+    spans: list[tuple[str, object]] = []
+
+    @contextmanager
+    def observe(name: str, **attributes: object) -> Iterator[None]:
+        spans.append((name, attributes["task_name"]))
+        yield None
+
+    class Work:
+        reads = 0
+        attempts = 0
+
+        @property
+        def __name__(self) -> object:
+            self.reads += 1
+            if self.reads > 1:
+                raise ValueError("already read")
+            if isinstance(metadata, Exception):
+                raise metadata
+            return metadata
+
+        async def __call__(self) -> str:
+            self.attempts += 1
+            if self.attempts == 1:
+                raise ValueError("retry")
+            return "done"
+
+    async def neighbor() -> str:
+        return "ok"
+
+    monkeypatch.setattr("nova.tasks.backends.asyncio_backend.nova_span", observe)
+    backend = AsyncioBackend(max_concurrent=1, max_pending=1)
+    work = Work()
+    job = backend.submit(work, max_retries=1, retry_delay=0)
+    await backend.start()
+    try:
+        await asyncio.wait_for(backend._queue.join(), timeout=2)
+        result = backend.get_status(job)
+        assert result is not None and result.status == "SUCCESS"
+        assert result.result == "done"
+        assert result.finished_at is not None
+        assert result.attempts == work.attempts == 2
+        assert not backend._workers[0].done()
+        other = backend.submit(neighbor)
+    finally:
+        await asyncio.wait_for(backend.stop(), timeout=2)
+
+    assert backend.get_result(other) == "ok"
+    assert work.reads == 1
+    assert spans == [
+        ("nova.task.submit", expected),
+        ("nova.task.execute", expected),
+        ("nova.task.execute", expected),
+        ("nova.task.submit", "neighbor"),
+        ("nova.task.execute", "neighbor"),
+    ]

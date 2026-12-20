@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Container
 from contextlib import suppress
 from types import UnionType
 from typing import Any, Union, cast, get_args, get_origin
@@ -31,15 +32,21 @@ def model_to_dict(
     instance: models.Model,
     *,
     schema_cls: type[BaseModel],
+    for_validation: bool = False,
+    exclude: Container[str] = (),
 ) -> dict[str, Any]:
     """Serialize schema-selected fields, including nested FK objects.
 
+    Validation also projects schema-selected attributes of related objects.
+    Skip top-level fields replaced by incoming values before reading them.
     Unloaded nested relations may execute synchronous database queries.
     """
     return _model_to_dict(
         instance,
         schema_cls=schema_cls,
         depth=0,
+        from_attributes=for_validation,
+        exclude=exclude,
     )
 
 
@@ -48,7 +55,8 @@ def _model_to_dict(
     *,
     schema_cls: type[BaseModel],
     depth: int,
-    from_attributes: bool = False,
+    from_attributes: bool,
+    exclude: Container[str] = (),
 ) -> dict[str, Any]:
     """Recursively serialize concrete fields with bounded nesting."""
     if depth >= 32:
@@ -61,7 +69,7 @@ def _model_to_dict(
 
     for field in instance._meta.concrete_fields:
         schema_field = schema_cls.model_fields.get(field.name)
-        if schema_field is None:
+        if schema_field is None or field.name in exclude:
             continue
 
         nested_schema = _get_nested_schema(schema_field.annotation)
@@ -100,11 +108,15 @@ def _model_to_dict(
         value = getattr(instance, field.attname, None)
         result[field.name] = _serialize_value(field, value)
 
-    if from_attributes:
-        # DRF resolved an actual object. Keep schema-selected attributes such
-        # as pk and properties available to Pydantic's from_attributes checks.
+    if from_attributes and depth > 0:
+        # A nested schema may require pk or a property absent from the list
+        # of concrete fields. Use the same projection for stored and new FKs.
         for name, schema_field in schema_cls.model_fields.items():
             if name in result:
+                continue
+            if name == "pk":
+                # A validation alias renames the input key, never the PK source.
+                result[name] = instance.pk
                 continue
             alias = schema_field.validation_alias
             if isinstance(alias, str) and schema_cls.model_config.get("validate_by_alias", True):
@@ -162,26 +174,34 @@ def schema_to_model(
     model_cls: type[models.Model],
 ) -> models.Model:
     """Create a Django model from a validated Pydantic schema."""
-    fields = model_cls._meta.concrete_fields
-    references = {field.name for field in fields if isinstance(field, models.ForeignKey)}
-    # Keep existing serialization for other fields (including JSON). Reference
-    # output can be hidden, aliased or masked and cannot determine a write.
-    data = schema.model_dump(exclude_unset=True, exclude=references)
     supplied = schema.model_fields_set.intersection(type(schema).model_fields)
-
+    json_fields: set[str] = set()
     kwargs: dict[str, Any] = {}
-    for field in fields:
+    for field in model_cls._meta.concrete_fields:
+        if field.name not in supplied:
+            continue
+        if field.get_internal_type() == "JSONField":
+            json_fields.add(field.name)
+            continue
+
+        # Output rules can hide, rename or mask validated scalar values.
+        value = getattr(schema, field.name)
+        key = field.name
         if isinstance(field, models.ForeignKey):
-            if field.name not in supplied:
-                continue
-            value = getattr(schema, field.name)
             if isinstance(value, (dict, list, BaseModel)):
                 raise ValueError(f"Nested writes for {field.name} require an explicit mapping.")
             # A scalar belongs to the storage attribute, including to_field keys.
-            key = field.name if isinstance(value, models.Model) else field.attname
-            kwargs[key] = value
-        elif field.name in data:
-            kwargs[field.name] = data[field.name]
+            if not isinstance(value, models.Model):
+                key = field.attname
+        kwargs[key] = value
+
+    if json_fields:
+        # JSON needs the existing nested DTO serialization, including omission
+        # of unset fields. Restrict both the dump and its use to JSON columns.
+        data = schema.model_dump(include=json_fields, exclude_unset=True)
+        for name in json_fields:
+            if name in data:
+                kwargs[name] = data[name]
 
     return model_cls(**kwargs)
 

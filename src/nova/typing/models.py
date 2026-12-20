@@ -17,7 +17,9 @@ import json
 import time
 from collections.abc import Collection, Iterable, Sequence
 from contextlib import nullcontext, suppress
+from copy import Error as CopyError
 from copy import deepcopy
+from decimal import Decimal
 from typing import (
     Any,
     ClassVar,
@@ -30,6 +32,7 @@ from typing import (
 
 from django.db import DatabaseError, router, transaction
 from django.db.models import JSONField
+from django.db.models.fields.files import FieldFile
 from pydantic import BaseModel
 
 from nova.core.exceptions import NovaValidationError
@@ -47,6 +50,42 @@ ModelT = TypeVar(
 def _json_field(field: Any, table: str) -> JSONField:
     """Resolve the concrete JSON codec even when the field is wrapped in TypedField."""
     return field.get_col(table).output_field
+
+
+def _copy_partial_value(
+    field: Any, table: str, value: Any, *, projected: NovaModel | None = None
+) -> Any:
+    """Detach both the proposed write and its snapshot from mutable field values."""
+    if isinstance(value, FieldFile):
+        if projected is not None and value and not getattr(value, "_committed", True):
+            # Validators need the pending upload before storage has a path for it.
+            # A fresh wrapper lets clean() rename it without changing the caller.
+            pending = field.attr_class(projected, field, value.name)
+            pending.file = value.file
+            pending._committed = False
+            return pending
+        # Snapshots and already stored files only need the name.
+        return value.name
+    if isinstance(value, memoryview):
+        return value.tobytes()
+
+    try:
+        detached = deepcopy(value)
+    except RecursionError:
+        # Python's deepcopy reaches its recursion limit before the JSON codec.
+        if field.get_internal_type() == "JSONField":
+            output = _json_field(field, table)
+            return json.loads(json.dumps(value, cls=output.encoder), cls=output.decoder)
+    except (CopyError, TypeError, ValueError):
+        pass
+    else:
+        # deepcopy may legitimately reuse immutable scalar and tuple values.
+        if detached is not value or isinstance(
+            value, (str, bytes, int, float, Decimal, tuple, type(None))
+        ):
+            return detached
+
+    raise NovaValidationError("Partial update requires a full save for this field value.")
 
 
 class NovaConfig:
@@ -191,18 +230,10 @@ class NovaModel(database.ValidationModel):
         for field in self._meta.concrete_fields:
             if field.name in update_fields or field.attname in update_fields:
                 value = getattr(self, field.attname)
-                # The second clean() must not mutate the caller's JSON through a shared reference.
-                if field.get_internal_type() == "JSONField":
-                    try:
-                        value = deepcopy(value)
-                    except RecursionError:
-                        # Python's deepcopy reaches its recursion limit before the JSON codec.
-                        output = _json_field(field, self._meta.db_table)
-                        value = json.loads(
-                            json.dumps(value, cls=output.encoder),
-                            cls=output.decoder,
-                        )
-                setattr(projected, field.attname, value)
+                detached = _copy_partial_value(
+                    field, self._meta.db_table, value, projected=projected
+                )
+                setattr(projected, field.attname, detached)
 
         before = projected._partial_update_values()
         with database.validation_database(projected, db):
@@ -217,9 +248,13 @@ class NovaModel(database.ValidationModel):
             name = field.attname
             value = getattr(self, name)
             if field.get_internal_type() == "JSONField":
-                # Compare encoded keys and values (True and 1 compare equal in Python).
+                # Normalize keys with the field encoder before sorting (keys may have
+                # mixed Python types). Compare JSON text to distinguish true from 1.
                 output = _json_field(field, self._meta.db_table)
-                value = json.dumps(value, cls=output.encoder)
+                encoded = json.dumps(value, cls=output.encoder)
+                value = json.dumps(json.loads(encoded), sort_keys=True)
+            else:
+                value = _copy_partial_value(field, self._meta.db_table, value)
             values[name] = value
         return values
 

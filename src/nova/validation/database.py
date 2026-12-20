@@ -59,6 +59,32 @@ def validation_alias(instance: models.Model) -> str | None:
     return target[1] if target is not None and target[0] is instance else None
 
 
+def clean_field(instance: models.Model, field: ConcreteFieldProtocol, value: Any) -> Any:
+    """Bind Django's built-in FK lookup to the save alias, leaving custom hooks intact."""
+    alias = validation_alias(instance)
+    if alias is None or not isinstance(field, models.ForeignKey):
+        return field.clean(value, instance)
+
+    fk = cast("models.ForeignKey[Any, Any]", field)
+    standard: type[models.ForeignKey[Any, Any]] = models.ForeignKey
+    if type(fk).clean is not standard.clean or type(fk).validate is not standard.validate:
+        return fk.clean(value, instance)
+
+    # Django 5's ForeignKey.validate() hardcodes db_for_read(). Keep the other
+    # Field.clean() steps in order, including target conversion and validators.
+    value = fk.to_python(value)
+    remote = fk.remote_field
+    if not remote.parent_link:
+        super(models.ForeignKey, fk).validate(value, instance)
+        if value is not None:
+            manager = remote.model._base_manager.db_manager(alias)
+            matches = manager.using(alias).filter(**{remote.field_name or "pk": value})
+            if not matches.complex_filter(fk.get_limit_choices_to()).exists():
+                raise ValidationError(fk.error_messages["invalid"], code="invalid")
+    fk.run_validators(value)
+    return value
+
+
 def _field_value(instance: models.Model, name: str) -> Any:
     # A serializer may mask values. Check the storage attribute, including FK IDs.
     field = cast(ConcreteFieldProtocol, get_model_field(type(instance), name))

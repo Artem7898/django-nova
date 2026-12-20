@@ -43,6 +43,16 @@ text. Handle these exceptions separately.
 сообщения валидаторов и цепочку исходных исключений. Прямые вызовы Django
 и Pydantic и ошибки приложения по-прежнему могут раскрыть введённые данные.
 
+When reading a nested property, `to_pydantic()` and strict `save()` wrap
+`ValueError` and Django or DRF `ValidationError` in `NovaValidationError`.
+They omit the original message and exception chain. Database and permission
+errors still propagate.
+
+Если при чтении вложенного свойства возникает `ValueError` или
+`ValidationError` из Django либо DRF, `to_pydantic()` и строгий `save()`
+вызывают `NovaValidationError` без исходного сообщения и цепочки исключений.
+Ошибки базы данных и прав доступа передаются без изменений.
+
 ## Strictness and conversion
 
 `NovaConfig(strict_validation=False)` disables only the Pydantic save stage.
@@ -89,8 +99,8 @@ Use a database constraint for guarantees across concurrent writers.
 Django's `unique_for_*` checks alone don't create a unique index.
 
 Nova still calls your validation hooks. Call `super()` in overrides to keep
-Django's checks. Standalone validation, foreign key field validation and
-queries written inside application hooks keep their own routing rules.
+Django's checks. Standalone validation and queries written inside application
+hooks keep their own routing rules.
 
 ### Запись в несколько баз данных
 
@@ -108,8 +118,8 @@ queries written inside application hooks keep their own routing rules.
 
 Nova по-прежнему вызывает ваши методы валидации. При переопределении
 вызывайте `super()`, чтобы сохранить проверки Django. Отдельные вызовы
-валидации, проверки полей внешних ключей и запросы в прикладном коде
-сохраняют собственные правила маршрутизации.
+валидации и запросы в прикладном коде сохраняют собственные правила
+маршрутизации.
 
 ## Generated and explicit schemas
 
@@ -210,7 +220,7 @@ Django (`str | None`). У поля без имени и его непривяз�
 ## Serialization boundary
 
 `to_dict()` selects attributes using the configured schema, or a generated scalar
-schema. `to_pydantic()` validates that dictionary against the selected schema.
+schema. `to_pydantic()` prepares those values for the selected input schema.
 
 - Undeclared fields are not read into the payload. An explicit schema can omit
   the primary key; generated scalar schemas include it.
@@ -249,6 +259,21 @@ Nova заменяет имена во вложенных словарях тол
 поля обрабатывает сама схема. Ограничение глубины связей моделей на JSON
 не распространяется.
 
+If a nested schema declares `pk`, validation sees the actual primary key of
+the related object, even when `pk` is optional or has a string alias.
+`to_pydantic()`, strict `save()`, DRF POST and PATCH use the same nested
+attributes. PATCH checks the stored relation when omitted and reads only
+the replacement when supplied. A declared property may itself run queries.
+`to_dict()` continues to return concrete fields under their Django names.
+
+Если вложенная схема объявляет `pk`, при проверке используется первичный
+ключ связанного объекта, даже если `pk` необязателен или имеет строковый
+псевдоним. `to_pydantic()`, строгий `save()`, POST и PATCH в DRF проверяют
+одни и те же атрибуты. При пропуске связи PATCH проверяет сохранённый объект,
+при замене читает только новый. Обращение к свойству, указанному в схеме,
+может вызвать запросы к БД. В `to_dict()` сохраняются поля модели под
+именами Django.
+
 When a required nested reference is missing, `to_pydantic()` and a strict
 `save()` report `NovaValidationError` if the schema requires an object.
 A database failure while fetching a supplied key or a
@@ -258,6 +283,36 @@ A database failure while fetching a supplied key or a
 и `save()` со строгой проверкой вызывают `NovaValidationError`.
 При чтении по заданному ключу ошибки БД и `SynchronousOnlyOperation`
 передаются вызывающему коду без изменений.
+
+### Writing a validated input schema
+
+Use an input schema that declares the Django fields callers may write.
+A response DTO can omit or mask values. For scalar fields,
+`from_pydantic()` now reads the validated attributes explicitly supplied
+under the declared names. An omitted field keeps its Django default.
+An explicit `None` clears a nullable field. Extra input and computed output
+fields cannot supply scalar values.
+
+For example, a supplied `price=42` stays 42 even when `Field(exclude=True)`,
+a serialization alias or a serializer hides it in output. If your application
+used output rules to prevent a write, remove that field from the input schema.
+Move any required transformation to input validation or an explicit mapping.
+For `JSONField`, Nova retains Pydantic's `model_dump(exclude_unset=True)`
+conversion for the supplied JSON fields, including nested DTO serializers.
+
+Для записи используйте входную схему, в которой перечислены доступные
+для записи поля Django. DTO ответа может скрывать или маскировать значения.
+Теперь для скалярных полей `from_pydantic()` берёт проверенные значения
+явно переданных полей по их объявленным именам. При пропуске поля действует
+значение Django по умолчанию. Явный `None` очищает поле, допускающее NULL.
+Лишние входные и вычисляемые выходные поля не участвуют в записи скаляров.
+
+Например, переданная цена `price=42` сохранится как 42, даже если на выводе её
+скрывает `Field(exclude=True)`, псевдоним или сериализатор. Если приложение
+запрещало запись с помощью правил вывода, уберите поле из входной схемы.
+Нужные преобразования перенесите в проверку входных данных или задайте явно.
+Для переданных полей `JSONField` сохраняется преобразование через
+`model_dump(exclude_unset=True)`, включая сериализаторы вложенных DTO.
 
 `from_pydantic()` accepts scalar foreign keys under their Django field name,
 including nullable references and `to_field` values. Nova assigns the storage
@@ -282,3 +337,55 @@ and accept the old input with `owner: int = Field(validation_alias="owner_id")`.
 Django и принимайте старый ключ через `owner: int = Field(validation_alias="owner_id")`.
 
 See the [validation API](api/validation.md) for signatures.
+
+## Mutable values in partial saves
+
+Nova checks the proposed row using independent copies of mutable fields,
+including PostgreSQL arrays. File comparisons use only the names. For a new
+upload, both validation passes can check the size before Django writes the
+file to storage. If `clean()` updates an array element or a file name from
+another field, include both fields in `update_fields` or use a full save.
+If a custom value cannot be copied safely, use a full save. A failed partial
+save leaves the database unchanged. The initial validation can still change
+the instance in memory.
+
+При частичном сохранении Nova проверяет строку на независимых копиях
+изменяемых значений, включая массивы PostgreSQL. У файлов Nova сравнивает
+только имена. При загрузке нового файла обе проверки могут узнать его размер
+до записи в хранилище. Если `clean()` меняет элемент массива или имя
+файла на основе другого поля, включите оба поля в `update_fields` или сохраните
+объект целиком. Если значение пользовательского поля нельзя безопасно
+скопировать, используйте полное сохранение. При отказе в частичной записи
+строка в базе не изменится. Первая проверка может изменить объект в памяти.
+
+For `JSONField`, Nova compares the encoded values independently of object key
+order, including nested objects. PostgreSQL can return `jsonb` keys in a
+different order. Array order and value types still matter. For example,
+`[true, 2]` and `[1, 2]` are different.
+
+Для `JSONField` Nova сравнивает значения после кодирования и не учитывает
+порядок ключей объектов, в том числе вложенных. PostgreSQL может вернуть
+ключи `jsonb` в другом порядке. Порядок элементов массива и типы значений
+по-прежнему важны. Например, `[true, 2]` и `[1, 2]` различаются.
+
+## Foreign keys on the write database
+
+For `save()` and `asave()`, Nova checks standard Django `ForeignKey` and
+`OneToOneField` references on the destination database, including `to_field`
+and `limit_choices_to`. Both validation passes of a partial save use the same
+destination. An explicit `using=` overrides the write router.
+
+Custom field overrides of `clean()` or `validate()` keep their own validation
+path. Queries in custom validators and nested schema reads also keep their
+normal routing. Select the database explicitly in application queries when
+they need to follow the write.
+
+При вызове `save()` или `asave()` Nova проверяет стандартные связи Django
+`ForeignKey` и `OneToOneField` в базе записи с учётом `to_field` и
+`limit_choices_to`. При частичном сохранении обе проверки используют одну
+базу. Явный параметр `using=` имеет приоритет перед роутером записи.
+
+Если у поля переопределён метод `clean()` или `validate()`, проверкой
+управляет само поле. Запросы в пользовательских валидаторах и чтение
+данных для вложенных схем сохраняют обычную маршрутизацию. Если запрос
+приложения должен обращаться к базе записи, укажите её явно.

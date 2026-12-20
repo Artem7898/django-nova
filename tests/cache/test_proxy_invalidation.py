@@ -1,0 +1,102 @@
+"""Proxy writes must invalidate results that read the same concrete table."""
+
+from unittest.mock import patch
+
+import pytest
+from django.apps import apps
+
+from nova.cache.invalidation import connect_invalidation
+from nova.cache.queryset_cache import QuerySetCache
+from tests.cache.test_related_invalidation import cache_pair as cache_pair
+from tests.cache.test_related_invalidation import change_transaction
+from tests.cache.test_related_invalidation import relations as relations
+from tests.cache.test_remote_rows import remote_pair as remote_pair
+
+
+def check_proxy_write(relations, reader, writer, operation, rollback, django_assert_num_queries):
+    proxy = apps.get_model("nova_cache_relations_tests", "NestedProfileProxy")
+    target = proxy.objects.get(pk=relations.profile.pk)
+    query = relations.Article.objects.prefetch_related("author__profile")
+
+    def label():
+        profile = reader.get_or_set(query)[0].author.profile
+        return profile.label if profile else None
+
+    assert label() == "profile-old"
+    with django_assert_num_queries(0):
+        assert label() == "profile-old"
+    key = reader._generate_key(query)[0]
+    with patch.object(writer, "invalidate_model", wraps=writer.invalidate_model) as invalidate:
+        with change_transaction(rollback):
+            if operation == "save":
+                target.label = "changed"
+                target.save(update_fields=["label"])
+            else:
+                target.delete()
+            invalidate.assert_not_called()
+            assert reader._generate_key(query)[0] == key
+            assert reader._state.backend.get(key) is not None
+        if rollback:
+            invalidate.assert_not_called()
+            with django_assert_num_queries(0):
+                assert label() == "profile-old"
+        else:
+            assert reader.get(query) is None
+            invalidate.assert_called_once_with(relations.Profile._meta.label_lower, "default")
+            expected = "changed" if operation == "save" else None
+            assert label() == expected
+            with django_assert_num_queries(0):
+                assert label() == expected
+
+
+@pytest.mark.parametrize("operation", ["save", "delete"])
+@pytest.mark.parametrize("rollback", [False, True], ids=["commit", "rollback"])
+def test_proxy_write_invalidates_prefetch(
+    relations, cache_pair, operation, rollback, django_assert_num_queries
+):
+    check_proxy_write(relations, *cache_pair, operation, rollback, django_assert_num_queries)
+
+
+@pytest.mark.parametrize("operation", ["save", "delete"])
+@pytest.mark.parametrize("rollback", [False, True], ids=["commit", "rollback"])
+def test_remote_proxy_write_invalidates_prefetch(
+    relations, remote_pair, operation, rollback, django_assert_num_queries
+):
+    backend, make = remote_pair
+    reader = QuerySetCache(backend=backend)
+    writer = QuerySetCache(backend=make())
+    connect_invalidation(relations.Article, cache=writer)
+    check_proxy_write(relations, reader, writer, operation, rollback, django_assert_num_queries)
+
+
+@pytest.mark.parametrize("write_proxy", [False, True])
+def test_proxy_and_concrete_rows_share_invalidation_but_keep_their_type(
+    relations, remote_pair, write_proxy, django_assert_num_queries
+):
+    backend, make = remote_pair
+    reader = QuerySetCache(backend=backend)
+    writer = QuerySetCache(backend=make())
+    proxy = apps.get_model("nova_cache_relations_tests", "ProfileProxy")
+    connect_invalidation(proxy, cache=writer)
+    connect_invalidation(relations.Article, cache=writer)
+    models = (relations.Profile, proxy)
+    joined = relations.Article.objects.select_related("author__profile")
+
+    def read(expected):
+        for model in models:
+            row = reader.get_or_set(model.objects.all())[0]
+            assert type(row) is model
+            assert row.label == expected
+        assert reader.get_or_set(joined)[0].author.profile.label == expected
+
+    read("profile-old")
+    with django_assert_num_queries(0):
+        read("profile-old")
+    target = proxy.objects.get() if write_proxy else relations.profile
+    target.label = "new"
+    with patch.object(writer, "invalidate_model", wraps=writer.invalidate_model) as invalidate:
+        target.save(update_fields=["label"])
+        invalidate.assert_called_once_with(relations.Profile._meta.label_lower, "default")
+    read("new")
+    with django_assert_num_queries(0):
+        read("new")

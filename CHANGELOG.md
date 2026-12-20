@@ -7,6 +7,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Changed
+
+- The database router picks up configured aliases after early imports. Foreign
+  key checks use the write database. Automatic relation plans respect explicit
+  aliases and custom prefetch querysets, load reverse accessors and relations
+  inside collections, and account for inherited tables and wide projections.
+  Existing joins retain their selected fields (R01, R02, R10, R12–R14, R18).
+- Strict model validation and DRF agree on nested primary keys and omit raw
+  validation messages. Scalar writes use explicitly supplied input fields.
+  Partial saves isolate mutable field values and ignore JSON object key order
+  (R03, R06, R08, R09, R11).
+- Remote ORM caching bypasses initialization hooks. Proxy writes invalidate
+  reads of the same underlying table. Cache operations tolerate failed trace
+  attributes. Redis clients preserve binary values, shared async pools honor
+  health checks, and closing a shared client disconnects its owned pool
+  (R04, R05, R15, R16, R19, R21).
+- Decorated tasks preserve declared keyword arguments. Invalid scheduling
+  options fail before submission. Failed timers and optional name lookups
+  no longer stop a worker (R07, R17, R20).
+- The Django tracing switch applies at call time. The shared cache installation
+  example includes both clients. DRF tests restore Django defaults between
+  runs. Added reproducible [mutation tests](docs/testing.md) (R22–R24).
+
+See the [upgrade checklist](docs/upgrade-0.7.2.md) before deploying.
+
+### Изменения
+
+- После раннего импорта маршрутизатор учитывает настроенные базы. Проверки
+  внешних ключей выполняются в базе записи. Автоматический план учитывает
+  явный выбор базы, пользовательские запросы предзагрузки, обратные связи,
+  связи внутри коллекций, наследование и число столбцов. Для уже заданных
+  соединений сохраняется выбор полей (R01, R02, R10, R12–R14, R18).
+- Строгая валидация модели и DRF одинаково проверяют вложенные первичные
+  ключи и скрывают исходные сообщения об ошибках. При записи скалярных
+  значений учитываются явно переданные поля. Частичное сохранение изолирует
+  изменяемые значения и допускает перестановку ключей JSON-объекта
+  (R03, R06, R08, R09, R11).
+- Удалённый кэш ORM обходит модели с обработчиками инициализации.
+  Запись через прокси-модель сбрасывает результаты для общей таблицы.
+  Сбои записи атрибутов трассировки не прерывают операции кэша. Клиенты Redis
+  сохраняют бинарные значения, общий асинхронный пул учитывает интервал
+  проверки соединения, при закрытии общего клиента освобождаются соединения
+  его пула (R04, R05, R15, R16, R19, R21).
+- Декоратор задач передаёт обработчику явно объявленные именованные аргументы.
+  Некорректные параметры планирования отклоняются до постановки в очередь.
+  Ошибки ожидания и получения имени задачи не останавливают воркер
+  (R07, R17, R20).
+- Настройка трассировки Django учитывается при вызове. Исправлен пример
+  установки двух клиентов кэша. Тесты DRF восстанавливают значения по
+  умолчанию. Добавлены воспроизводимые [мутационные тесты](docs/testing.md)
+  (R22–R24).
+
+Перед развёртыванием пройдите [проверки для перехода](docs/upgrade-0.7.2.md).
+
 ## [0.7.1] - 2026-12-20
 
 ### Overview

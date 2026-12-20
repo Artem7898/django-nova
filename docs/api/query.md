@@ -2,16 +2,22 @@
 
 ## Wide relation trees
 
-SQLite allows up to 64 tables in a join. Automatic plans use at most 63
-relationship joins, counting shared prefixes once. Both `.auto()` and `.aauto()`
-load the remaining branches with `prefetch_related()`. Wide schemas can therefore
-require several queries. Allow for any additional joins from your own queryset.
+SQLite allows 64 tables per join and normally up to 2,000 result columns.
+When a plan could exceed those limits, Nova checks the SQL projection on a
+copy of the query. This counts parent tables from multi-table inheritance,
+joins required by `order_by()` or `Meta.ordering`, and projections from
+`only()` and `defer()`. On PostgreSQL the column budget is 1,664.
+Both `.auto()` and `.aauto()` move excess branches to `prefetch_related()`.
+Explicit joins remain in place. Keep your own query within the database limits.
 
-SQLite допускает до 64 таблиц в одном соединении. Автоматический план
-использует до 63 соединений по связям, считая общие части путей один раз.
-Методы `.auto()` и `.aauto()` загружают остальные ветви через `prefetch_related()`.
-Для широких схем может потребоваться несколько запросов. Учитывайте также
-дополнительные соединения, заданные в самом QuerySet.
+SQLite допускает 64 таблицы в одном соединении и обычно до 2 000 столбцов
+результата. Если план может превысить эти ограничения, Nova проверяет выборку
+на копии запроса. При этом учитываются родительские таблицы при многотабличном
+наследовании, соединения для сортировки через `order_by()` или `Meta.ordering`
+и выбор полей через `only()` и `defer()`. Для PostgreSQL предел
+составляет 1 664 столбца. Методы `.auto()` и `.aauto()` загружают остальные
+ветви через `prefetch_related()`. Явно заданные соединения сохраняются.
+Убедитесь, что ваш исходный запрос укладывается в ограничения базы данных.
 
 ## Projecting related fields
 
@@ -37,11 +43,36 @@ Nova читает один столбец, в том числе при дост�
 
 Calling `.auto()` or `.aauto()` after `.select_related()` without arguments
 keeps Django's implicit joins, including relations omitted from the schema.
-Nova prefetches additional schema paths such as nullable foreign keys.
+Nova adds nullable schema foreign keys to the same query where possible.
+Related `only()` and `defer()` projections still apply. A query using only
+joins supports `.iterator()` without arguments. If the plan also uses
+prefetches (for example, collections), Django requires an explicit batch
+size such as `.iterator(chunk_size=100)`.
 
 Если до `.auto()` или `.aauto()` вызвать `.select_related()` без аргументов,
-Django загрузит и обязательные связи, отсутствующие в схеме. Nova отдельно
-загрузит дополнительные пути схемы, например необязательные внешние ключи.
+Django загрузит и обязательные связи, отсутствующие в схеме. По возможности
+Nova добавит в тот же запрос необязательные внешние ключи из схемы.
+Ограничения `only()` и `defer()` для связанных полей сохраняются. Если
+используются только соединения, можно вызвать `.iterator()` без аргументов.
+При дополнительной предзагрузке, например коллекций, Django требует указать
+размер порции данных, например `.iterator(chunk_size=100)`.
+
+## Database selection
+
+Choose the database before planning, for example
+`Book.objects.using("replica").select_related().auto()`. With a database router,
+Nova binds each generated prefetch to that alias, including nested relations.
+The same applies to `.aauto()`. Matching string lookups in `prefetch_related()`
+follow this alias. An explicit Django `Prefetch` keeps its own queryset and
+database selection, including for automatically loaded descendants.
+
+Выберите базу данных до построения плана, например
+`Book.objects.using("replica").select_related().auto()`. При наличии маршрутизатора
+Nova направляет автоматически созданные запросы предзагрузки в указанную базу,
+включая запросы для вложенных связей. Это правило действует и для `.aauto()`.
+Для совпадающих строковых путей в `prefetch_related()` используется та же
+база. Явно заданный `Prefetch` сохраняет свой QuerySet и выбор базы данных,
+в том числе для автоматически загружаемых вложенных связей.
 
 ## Optional collections
 
@@ -52,6 +83,37 @@ Prefetching does not add collections to the scalar serializer.
 Для `list[Item] | None`, `Optional[list[Item]]` и `list[Item]` планировщик
 одинаково загружает коллекцию заранее. Она доступна через менеджер связи
 Django. Скалярная сериализация не включает такие коллекции.
+
+## Relations inside collections
+
+When a schema includes `entries: list[EntrySchema]` and each entry has a
+nested `guest`, Nova prefetches `entries__guest`. Reading the guest of every
+entry through `row.entries.all()` then needs no further queries. The same
+rule applies to nested collections. If a reverse collection item references
+its parent, Nova keeps the parent's fields available for that second schema.
+Recursion stops at a repeated ancestor schema. Nova skips nested properties and
+JSON contents and keeps the parent key needed for a foreign key's `to_field`.
+
+Если схема содержит `entries: list[EntrySchema]` и каждый элемент описывает
+вложенную связь `guest`, Nova заранее загружает `entries__guest`. При обходе
+`row.entries.all()` обращение к гостю каждого элемента не требует дополнительных
+запросов. Это правило действует и для вложенных коллекций. Если элемент
+обратной связи ссылается на родителя, Nova сохраняет поля родителя для
+вложенной схемы. Повтор схемы предка останавливает рекурсию. Nova пропускает
+вложенные свойства Python и содержимое JSON, а также сохраняет родительский
+ключ для внешней связи с `to_field`.
+
+## Reverse collections
+
+Use the attribute on a Django instance as the DTO field name. For a
+`Member.group` foreign key this defaults to `member_set`. With
+`related_name="memberships"` and `related_query_name="membership"`, declare
+`memberships: list[MemberSchema] | None`. The singular `membership` is for filters.
+
+Имя поля DTO должно совпадать с атрибутом экземпляра Django. Для внешнего
+ключа `Member.group` по умолчанию это `member_set`. Если заданы
+`related_name="memberships"` и `related_query_name="membership"`, укажите
+`memberships: list[MemberSchema] | None`. Имя `membership` используется в фильтрах.
 
 ::: nova.query.planner
 ::: nova.query.relations

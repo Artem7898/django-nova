@@ -295,3 +295,128 @@ if hasattr(models, "CompositePrimaryKey"):
                 Pair(owner=1, number=2, label="other").save(using=OTHER)
         assert not unexpected.captured_queries
         assert Pair.objects.using(OTHER).count() == 1
+
+
+@pytest.fixture
+def references(records):
+    record, _ = records
+
+    def reject_reserved(value):
+        if value == "reserved":
+            raise ValidationError("Reserved code", code="invalid_choice")
+
+    class Assignment(NovaModel):
+        parent = models.ForeignKey(
+            record,
+            to_field="code",
+            on_delete=models.CASCADE,
+            limit_choices_to=lambda: models.Q(number__gt=0),
+            validators=[reject_reserved],
+        )
+        reviewer = models.OneToOneField(
+            record, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+        )
+        note = models.CharField(max_length=32)
+
+        class Meta:
+            app_label = "tests"
+
+    for db in (connection, connections[OTHER]):
+        with db.schema_editor() as editor:
+            editor.create_model(Assignment)
+    try:
+        yield record, Assignment
+    finally:
+        with connection.schema_editor() as editor:
+            editor.delete_model(Assignment)
+
+
+@pytest.mark.parametrize("asynchronous", [True, False])
+def test_foreign_keys_validate_on_explicit_destination(references, asynchronous):
+    record, assignment = references
+    parent = record.objects.using(OTHER).create(**values("target"))
+    item = assignment(parent_id="target", reviewer_id=str(parent.pk), note="initial")
+    with CaptureQueriesContext(connection) as unexpected:
+        if asynchronous:
+            async_to_sync(item.asave)(using=OTHER)
+        else:
+            item.save(using=OTHER)
+        assert item.reviewer_id == parent.pk
+        item.note = "changed"
+        item.save(using=OTHER, update_fields=["note"])
+    assert not unexpected.captured_queries
+    assert assignment.objects.using(OTHER).get().note == "changed"
+
+
+@pytest.mark.parametrize("code", ["missing", "restricted", "reserved"])
+def test_foreign_key_rejected_before_writing_to_target(references, code):
+    record, assignment = references
+    record.objects.create(**values(code))
+    if code != "missing":
+        record.objects.using(OTHER).create(**(values(code) | {"number": int(code != "restricted")}))
+
+    with (
+        CaptureQueriesContext(connection) as unexpected,
+        CaptureQueriesContext(connections[OTHER]) as target,
+        pytest.raises(NovaValidationError) as error,
+    ):
+        assignment(parent_id=code, note="new").save(using=OTHER)
+    assert error.value.details == {"parent": "invalid_choice" if code == "reserved" else "invalid"}
+    assert not unexpected.captured_queries
+    assert not any("INSERT" in query["sql"] for query in target)
+    assert not assignment.objects.using(OTHER).exists()
+
+
+@override_settings(DATABASE_ROUTERS=[WriterRouter()])
+def test_foreign_key_uses_write_router_only_during_save(references):
+    from nova.validation.unified import validate_model_instance
+
+    record, assignment = references
+    record.objects.using(OTHER).create(**values("target"))
+    record.objects.using("default").create(**values("primary"))
+    item = assignment(parent_id="target", note="valid")
+    with CaptureQueriesContext(connection) as unexpected:
+        item.save()
+    assert not unexpected.captured_queries
+    with pytest.raises(NovaValidationError, match="parent=invalid"):
+        validate_model_instance(item)
+    with CaptureQueriesContext(connections[OTHER]) as unexpected:
+        assignment(parent_id="primary", note="explicit").save(using="default")
+    assert not unexpected.captured_queries
+
+
+def test_partial_save_checks_the_stored_reference_in_the_target(references):
+    record, assignment = references
+    rows = record.objects.using(OTHER)
+    rows.create(**values("first"))
+    rows.create(**values("second"))
+    item = assignment.objects.using(OTHER).create(parent_id="first", note="old")
+    rows.filter(code="first").update(number=0)
+    item.parent_id = "second"
+    item.note = "new"
+    with (
+        CaptureQueriesContext(connection) as unexpected,
+        pytest.raises(NovaValidationError, match="parent=invalid"),
+    ):
+        item.save(using=OTHER, update_fields=["note"])
+    assert not unexpected.captured_queries
+    assert assignment.objects.using(OTHER).get().note == "old"
+
+
+@pytest.mark.parametrize("method", ["clean", "validate"])
+def test_overridden_foreign_key_hooks_are_preserved(records, method):
+    record, _ = records
+
+    def reject(self, value, instance):
+        raise ValidationError("Custom field check", code="invalid_choice")
+
+    custom_key = type("CustomKey", (models.ForeignKey,), {method: reject})
+
+    class CustomAssignment(NovaModel):
+        parent = custom_key(record, on_delete=models.CASCADE)
+
+        class Meta:
+            app_label = "tests"
+
+    with pytest.raises(NovaValidationError, match="parent=invalid_choice"):
+        CustomAssignment(parent_id=1).save(using=OTHER)

@@ -270,6 +270,8 @@ def test_join_filter_tracks_related_changes_without_eager_loading(relations, cac
         "pk", flat=True
     )
     assert reader.get_or_set(query) == [relations.article.pk]
+    # A bypass would also read fresh data, but would lose the through-table hit.
+    assert reader.get(query) == [relations.article.pk]
     target.name = "changed"
     target.save(update_fields=["name"])
     assert reader.get(query) is None

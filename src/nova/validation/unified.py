@@ -17,6 +17,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 
 from nova.core.exceptions import NovaValidationError, django_validation_details
 from nova.typing.django import get_model_pk, is_concrete_field
+from nova.validation import database
 
 if TYPE_CHECKING:
     from nova.typing.models import NovaConfig, NovaModel
@@ -69,7 +70,7 @@ def _validate_django_fields(
             continue
 
         try:
-            cleaned_value = model_field.clean(value, instance)
+            cleaned_value = database.clean_field(instance, model_field, value)
         except DjangoValidationError as exc:
             details = django_validation_details(exc, fallback=model_field.name)
         else:

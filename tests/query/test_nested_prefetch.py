@@ -108,3 +108,80 @@ def test_optional_nested_collection_is_loaded_for_sync_and_async(
     finally:
         with connection.schema_editor() as ddl:
             ddl.delete_model(Envelope)
+
+
+class GuestSchema(BaseModel):
+    name: str
+
+
+class EntrySchema(BaseModel):
+    details: GuestSchema
+    schedule: GuestSchema
+    guest: GuestSchema | None
+    notes: list[GuestSchema]
+
+
+class ScheduleSchema(BaseModel):
+    entries: list[EntrySchema] | None
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("asynchronous", [False, True])
+@isolate_apps("tests")
+def test_collection_prefetches_foreign_keys_of_each_item(asynchronous, django_assert_num_queries):
+    class Schedule(NovaModel):
+        name = models.CharField(max_length=40)
+        _nova_config = NovaConfig(pydantic_schema=ScheduleSchema)
+        async_objects = AsyncNovaManager()
+
+        class Meta:
+            app_label = "tests"
+
+    class Entry(NovaModel):
+        schedule = models.ForeignKey(
+            Schedule, on_delete=models.CASCADE, related_name="entries", related_query_name="entry"
+        )
+        guest = models.ForeignKey(Author, on_delete=models.CASCADE, related_name="+", null=True)
+        notes = models.JSONField()
+
+        @property
+        def details(self):
+            return {"name": "computed"}
+
+        class Meta:
+            app_label = "tests"
+
+    with connection.schema_editor() as ddl:
+        ddl.create_model(Schedule)
+        ddl.create_model(Entry)
+    try:
+        (schedule,) = Schedule.objects.bulk_create([Schedule(name="Meeting")])
+        authors = Author.objects.bulk_create([Author(name=name) for name in "ABC"])
+        Entry.objects.bulk_create(
+            [Entry(schedule=schedule, guest=guest, notes=[{"name": "OK"}]) for guest in authors]
+        )
+
+        def verify(row):
+            guests = sorted(
+                (entry.guest.name, entry.notes[0]["name"]) for entry in row.entries.all()
+            )
+            assert guests == [("A", "OK"), ("B", "OK"), ("C", "OK")]
+            assert [entry.schedule.name for entry in row.entries.all()] == ["Meeting"] * 3
+            assert [entry.details["name"] for entry in row.entries.all()] == ["computed"] * 3
+
+        async def read():
+            (row,) = await Schedule.async_objects.all().aauto().alist()
+            verify(row)
+
+        if asynchronous:
+            with django_assert_num_queries(3):
+                async_to_sync(read)()
+        else:
+            with django_assert_num_queries(3):
+                row = Schedule.objects.all().auto().get()
+            with django_assert_num_queries(0):
+                verify(row)
+    finally:
+        with connection.schema_editor() as ddl:
+            ddl.delete_model(Entry)
+            ddl.delete_model(Schedule)

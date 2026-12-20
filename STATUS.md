@@ -7,8 +7,8 @@
 | Metric | Value |
 |---|---|
 | Python source files in src/nova | 85 |
-| XML overall line coverage | 92.6% |
-| XML covered / executable lines | 4465 / 4822 |
+| XML overall line coverage | 93.7% |
+| XML covered / executable lines | 4760 / 5082 |
 | Source files absent from XML | 0 |
 | Source files with measured 0% coverage | 2 |
 | XML class entries not matched to src/nova | 0 |
@@ -25,7 +25,7 @@ XML report, which may differ from the src/nova file table below.
 | `admin/api.py` | 109 | 137 | 79.6% | Measured |
 | `admin/components.py` | 0 | 22 | 0.0% | Measured |
 | `admin/types.py` | 9 | 9 | 100.0% | Measured |
-| `apps.py` | 16 | 16 | 100.0% | Measured |
+| `apps.py` | 22 | 22 | 100.0% | Measured |
 | `async_orm/__init__.py` | 8 | 11 | 72.7% | Measured |
 | `async_orm/manager.py` | 13 | 13 | 100.0% | Measured |
 | `async_orm/queryset.py` | 10 | 10 | 100.0% | Measured |
@@ -35,29 +35,29 @@ XML report, which may differ from the src/nova file table below.
 | `cache/backends/django_cache.py` | 59 | 61 | 96.7% | Measured |
 | `cache/backends/memcached.py` | 224 | 228 | 98.2% | Measured |
 | `cache/backends/memory.py` | 111 | 113 | 98.2% | Measured |
-| `cache/backends/null.py` | 64 | 65 | 98.5% | Measured |
+| `cache/backends/null.py` | 65 | 65 | 100.0% | Measured |
 | `cache/backends/pool.py` | 17 | 19 | 89.5% | Measured |
 | `cache/backends/protocol.py` | 40 | 40 | 100.0% | Measured |
 | `cache/backends/redis.py` | 213 | 221 | 96.4% | Measured |
 | `cache/backends/redis_backend.py` | 138 | 146 | 94.5% | Measured |
 | `cache/backends/serializers.py` | 138 | 141 | 97.9% | Measured |
-| `cache/dependencies.py` | 121 | 133 | 91.0% | Measured |
+| `cache/dependencies.py` | 132 | 136 | 97.1% | Measured |
 | `cache/generation.py` | 31 | 31 | 100.0% | Measured |
 | `cache/generation_transport.py` | 55 | 56 | 98.2% | Measured |
-| `cache/invalidation.py` | 59 | 61 | 96.7% | Measured |
-| `cache/queryset_cache.py` | 472 | 488 | 96.7% | Measured |
+| `cache/invalidation.py` | 61 | 63 | 96.8% | Measured |
+| `cache/queryset_cache.py` | 470 | 481 | 97.7% | Measured |
 | `cache/read_contract.py` | 6 | 6 | 100.0% | Measured |
-| `cache/remote_rows.py` | 134 | 139 | 96.4% | Measured |
+| `cache/remote_rows.py` | 137 | 142 | 96.5% | Measured |
 | `cache/result_snapshot.py` | 45 | 48 | 93.8% | Measured |
 | `cache/write_contract.py` | 6 | 6 | 100.0% | Measured |
-| `conf.py` | 49 | 50 | 98.0% | Measured |
+| `conf.py` | 51 | 52 | 98.1% | Measured |
 | `core/__init__.py` | 20 | 38 | 52.6% | Measured |
 | `core/checks.py` | 31 | 31 | 100.0% | Measured |
 | `core/config.py` | 25 | 26 | 96.2% | Measured |
 | `core/context.py` | 44 | 44 | 100.0% | Measured |
 | `core/exceptions.py` | 46 | 52 | 88.5% | Measured |
 | `core/observability.py` | 14 | 20 | 70.0% | Measured |
-| `core/tracing.py` | 93 | 98 | 94.9% | Measured |
+| `core/tracing.py` | 96 | 101 | 95.0% | Measured |
 | `db/__init__.py` | 4 | 23 | 17.4% | Measured |
 | `db/router.py` | 80 | 80 | 100.0% | Measured |
 | `db/splitter.py` | 23 | 23 | 100.0% | Measured |
@@ -71,22 +71,22 @@ XML report, which may differ from the src/nova file table below.
 | `metrics/exporters.py` | 19 | 19 | 100.0% | Measured |
 | `metrics/registry.py` | 29 | 29 | 100.0% | Measured |
 | `metrics/timers.py` | 16 | 16 | 100.0% | Measured |
-| `query/__init__.py` | 8 | 17 | 47.1% | Measured |
-| `query/planner.py` | 132 | 138 | 95.7% | Measured |
-| `query/relations.py` | 60 | 60 | 100.0% | Measured |
+| `query/__init__.py` | 16 | 17 | 94.1% | Measured |
+| `query/planner.py` | 248 | 254 | 97.6% | Measured |
+| `query/relations.py` | 68 | 68 | 100.0% | Measured |
 | `redis/__init__.py` | 16 | 38 | 42.1% | Measured |
-| `redis/client.py` | 101 | 108 | 93.5% | Measured |
+| `redis/client.py` | 131 | 131 | 100.0% | Measured |
 | `redis/health.py` | 37 | 37 | 100.0% | Measured |
 | `redis/locks.py` | 49 | 49 | 100.0% | Measured |
 | `redis/pubsub.py` | 28 | 28 | 100.0% | Measured |
 | `redis/rate_limiter.py` | 30 | 30 | 100.0% | Measured |
 | `tasks/__init__.py` | 9 | 17 | 52.9% | Measured |
 | `tasks/backends/__init__.py` | 20 | 20 | 100.0% | Measured |
-| `tasks/backends/asyncio_backend.py` | 189 | 189 | 100.0% | Measured |
+| `tasks/backends/asyncio_backend.py` | 225 | 225 | 100.0% | Measured |
 | `tasks/backends/celery_backend.py` | 6 | 6 | 100.0% | Measured |
 | `tasks/backends/protocol.py` | 12 | 17 | 70.6% | Measured |
 | `tasks/backends/redis_backend.py` | 6 | 6 | 100.0% | Measured |
-| `tasks/decorators.py` | 16 | 16 | 100.0% | Measured |
+| `tasks/decorators.py` | 21 | 21 | 100.0% | Measured |
 | `tasks/engine.py` | 20 | 23 | 87.0% | Measured |
 | `tasks/exceptions.py` | 7 | 7 | 100.0% | Measured |
 | `tasks/models.py` | 12 | 12 | 100.0% | Measured |
@@ -94,17 +94,17 @@ XML report, which may differ from the src/nova file table below.
 | `typing/django.py` | 58 | 59 | 98.3% | Measured |
 | `typing/fields.py` | 50 | 50 | 100.0% | Measured |
 | `typing/managers.py` | 10 | 10 | 100.0% | Measured |
-| `typing/models.py` | 126 | 129 | 97.7% | Measured |
+| `typing/models.py` | 146 | 150 | 97.3% | Measured |
 | `typing/querysets.py` | 29 | 29 | 100.0% | Measured |
 | `validation/__init__.py` | 6 | 8 | 75.0% | Measured |
-| `validation/database.py` | 73 | 74 | 98.6% | Measured |
+| `validation/database.py` | 93 | 93 | 100.0% | Measured |
 | `validation/field_compiler.py` | 53 | 53 | 100.0% | Measured |
 | `validation/field_contract.py` | 0 | 20 | 0.0% | Measured |
 | `validation/lifecycle.py` | 14 | 14 | 100.0% | Measured |
-| `validation/pydantic_bridge.py` | 99 | 101 | 98.0% | Measured |
+| `validation/pydantic_bridge.py` | 107 | 110 | 97.3% | Measured |
 | `validation/schema_registry.py` | 21 | 21 | 100.0% | Measured |
-| `validation/serialization.py` | 90 | 97 | 92.8% | Measured |
-| `validation/unified.py` | 45 | 45 | 100.0% | Measured |
+| `validation/serialization.py` | 107 | 107 | 100.0% | Measured |
+| `validation/unified.py` | 46 | 46 | 100.0% | Measured |
 
 ## Interpretation
 

@@ -110,3 +110,16 @@ redacts connection strings and payloads.
 сообщения больше не включают стек вызовов клиента. Дополнительную
 диагностику клиента собирайте с ограниченным доступом, удаляя адреса
 подключения и данные операций.
+
+## Disabling Nova spans
+
+Set `NOVA_TRACING_ENABLED = False` in Django settings to stop Nova from
+acquiring tracers or exporting spans. This includes previously decorated sync
+and async functions. Direct calls to OpenTelemetry by your application remain
+independent. The default is `True`.
+
+Установите `NOVA_TRACING_ENABLED = False` в настройках Django, чтобы Nova
+перестала запрашивать трассировщики и создавать интервалы трассировки.
+Настройка действует и для ранее декорированных синхронных и асинхронных
+функций. Прямые вызовы OpenTelemetry в приложении продолжают работать.
+Значение по умолчанию — `True`.

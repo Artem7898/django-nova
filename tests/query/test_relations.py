@@ -203,3 +203,27 @@ class TestFindDeepRelations:
             "select": [],
             "prefetch": [],
         }
+
+
+class DirectorySchema(BaseModel):
+    teams: list[TeamSchema]
+
+
+class TeamSchema(BaseModel):
+    directory: DirectorySchema
+    members: list[UserSchema]
+
+
+DirectorySchema.model_rebuild()
+
+
+def test_nested_collections_stop_at_ancestors_and_honor_excluded_paths() -> None:
+    assert find_deep_relations(DirectorySchema, exclude={"teams__members__company__address"}) == {
+        "select": [],
+        "prefetch": [
+            "teams",
+            "teams__directory",
+            "teams__members",
+            "teams__members__company",
+        ],
+    }

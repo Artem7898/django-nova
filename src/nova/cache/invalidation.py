@@ -87,12 +87,15 @@ def connect_invalidation(
 
     def _invalidate(sender: Any, **kwargs: Any) -> None:
         db = str(kwargs.get("using", "default") or "default")
-        _schedule(sender, db)
+        # Proxy writes use the proxy sender but change the concrete table.
+        concrete = sender._meta.concrete_model
+        _schedule(concrete, db)
         if kwargs.get("signal") is post_save:
             # Django saves parent tables without sending a separate post_save
             # for each one. Deletes already emit their own per-table signals.
-            for parent in sender._meta.get_parent_list():
-                _schedule(parent, db)
+            for parent in concrete._meta.get_parent_list():
+                if not parent._meta.proxy:
+                    _schedule(parent, db)
 
     for dependency in related_models:
         connection_key = (dependency, target_id)

@@ -89,6 +89,16 @@ rows = cache.get_or_set(Article.objects.order_by("pk"))
 The returned object is a list. Use a fresh queryset for a new read. Ordinary
 Django queryset evaluation without the cache API keeps Django's behavior.
 
+Cache tracing records hits, misses, row counts and invalidation counts.
+If the tracing provider raises an ordinary exception while recording a span
+attribute, the cache operation continues. Database errors and cancellation
+still propagate to the caller.
+
+Трассировка кэша фиксирует попадания, промахи, число строк и количество
+удалённых записей. Если при записи атрибута трассировки возникает обычное
+исключение, операция с кэшем продолжается. Ошибки БД и отмена операции
+по-прежнему передаются вызывающему коду.
+
 ## Invalidation and concurrent writes
 
 Signal-driven invalidation runs after a successful commit on the signal's
@@ -108,6 +118,19 @@ through tables. Save/delete signals and supported M2M manager changes invalidate
 those scopes. Query plans whose dependencies cannot be determined use uncached
 execution; custom `Prefetch`, raw SQL, subqueries, and routing can cross that
 boundary. Review `nova.cache.dependencies` when introducing a new query shape.
+
+A proxy and its concrete model have separate result keys so each query returns
+instances of the requested class. They share the concrete model's invalidation
+scope. A save or delete through either class invalidates direct reads, joins and
+prefetches that depend on that table after commit. Load proxy classes before
+connecting invalidation in each writer process.
+
+У прокси-модели и её конкретной модели разные ключи результатов, поэтому
+запрос возвращает экземпляры запрошенного класса. Обе модели используют общую
+область инвалидации конкретной модели. После фиксации записи или удаления
+через любой из этих классов кэш сбрасывает зависимые результаты прямых
+запросов, соединений и `prefetch_related()`. В каждом пишущем процессе
+загрузите прокси-классы до подключения обработчиков инвалидации.
 
 For multi-table inheritance, each model loaded along a supported prefetch path
 also depends on its concrete ancestors. If `Edition` inherits `title` from
@@ -182,12 +205,14 @@ Wrappers should forward the backend's `requires_data_rows` property. Queries wit
 with `only()` or `defer()` use the database to preserve Django's relation state.
 Unsupported field values also bypass caching.
 
-If any model loaded by the query overrides or inherits a custom `from_db()`,
-the default remote cache bypasses the entire query. This includes nested
-`select_related()` and `prefetch_related()` paths. Django applies the loader
-once to each instance. Rebuilding a model from its cached fields could apply
-the same conversion twice. Local memory snapshots and projections that return
-only values remain eligible for caching.
+The default remote cache bypasses the entire query if any loaded model has a
+custom `from_db()` or `__init__()`, including inherited overrides. It also
+bypasses queries when a model-specific or global receiver handles `pre_init`
+or `post_init` for any loaded model.
+This includes nested `select_related()` and `prefetch_related()` paths.
+Rebuilding an instance from its cached fields could apply the same conversion
+twice. Local memory snapshots and projections that return only values remain
+eligible for caching.
 
 Remote ORM snapshots now use `nova:rows:v2` and separate result keys. Expect
 a cold cache for models and named rows. If Django shares an instance across
@@ -229,10 +254,11 @@ ORM-кэш использует отдельные ключи. Он сохран
 или `defer()` Nova обращается к БД, чтобы сохранить состояние связей Django.
 Неподдерживаемые значения полей также не кэшируются.
 
-Если хотя бы одна загружаемая модель переопределяет `from_db()` или наследует
-пользовательскую реализацию этого метода, Nova обходит стандартный удалённый
-кэш для всего запроса. Это относится и к вложенным связям в `select_related()`
-и `prefetch_related()`. Django применяет метод один раз к каждому экземпляру.
+Nova обходит стандартный удалённый кэш для всего запроса, если хотя бы одна
+загружаемая модель переопределяет `from_db()` или `__init__()` либо наследует
+такую реализацию. То же правило действует, если для модели или глобально
+зарегистрирован обработчик `pre_init` или `post_init`. Проверка охватывает
+и вложенные связи в `select_related()` и `prefetch_related()`.
 Восстановление модели из кэшированных полей могло бы повторить преобразование.
 Локальные копии в памяти и запросы, возвращающие только значения полей,
 по-прежнему можно кэшировать.

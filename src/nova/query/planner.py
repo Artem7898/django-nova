@@ -5,10 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
+from django.db import DEFAULT_DB_ALIAS, connections, router
+from django.db.models import Prefetch
 from pydantic import BaseModel
 
 from nova.core.exceptions import NovaConfigurationError
-from nova.query.relations import find_deep_relations
+from nova.query.relations import find_deep_relations, prefetch_field
 from nova.typing.django import (
     get_concrete_fields,
     get_model_field,
@@ -130,15 +132,16 @@ def _validate_relations_exist(
     hints: dict[str, list[str]],
 ) -> None:
     """Fail fast when a schema references a missing Django relation."""
-    for path in [*hints["select"], *hints["prefetch"]]:
-        root = path.split("__", 1)[0]
-
-        if get_model_field(model_class, root) is None:
-            raise NovaConfigurationError(
-                f"Schema contract declares relation '{root}' missing on model "
-                f"{model_class.__name__}. Schema contract != ORM contract.",
-                setting=f"{model_class.__name__}._nova_config.pydantic_schema",
-            )
+    for strategy, paths in hints.items():
+        resolve = prefetch_field if strategy == "prefetch" else get_model_field
+        for path in paths:
+            root = path.split("__", 1)[0]
+            if resolve(model_class, root) is None:
+                raise NovaConfigurationError(
+                    f"Schema contract declares relation '{root}' missing on model "
+                    f"{model_class.__name__}. Schema contract != ORM contract.",
+                    setting=f"{model_class.__name__}._nova_config.pydantic_schema",
+                )
 
 
 def _parent_paths(paths: list[str]) -> set[str]:
@@ -173,6 +176,68 @@ def _split_wide_joins(paths: list[str]) -> tuple[list[str], list[str]]:
     return _remove_redundant_paths(list(selected)), overflow
 
 
+def _join_size(model: type[Model], joins: dict[str, Any]) -> tuple[int, int]:
+    """Upper bound before projections, including concrete parent models."""
+    tables = 1 + len(model._meta.get_parent_list())
+    columns = len(model._meta.concrete_fields)
+    for name, children in joins.items():
+        field = get_model_field(model, name)
+        if field is not None and field.related_model is not None:
+            nested_tables, nested_columns = _join_size(field.related_model, children)
+            tables += nested_tables
+            columns += nested_columns
+    return tables, columns
+
+
+def _fit_projection[QS: QuerySet[Any]](
+    queryset: QS, paths: list[str], original: dict[str, Any] | bool
+) -> tuple[QS, list[str]]:
+    """Move excess automatic paths to prefetch without discarding existing joins."""
+    query = queryset.query
+    if not isinstance(query.select_related, dict):
+        return queryset, []
+    # Keep common plans cheap. Only compile a copy when the full projection
+    # could overflow. Compilation adds table aliases to the query object.
+    tables, columns = _join_size(queryset.model, query.select_related)
+    tables += max(0, query.count_active_tables() - 1)
+    columns += len(query.annotation_select) + len(query.extra_select)
+    # Ordering may introduce joins only when Django resolves ORDER BY,
+    # including default related-model ordering and expression-based clauses.
+    if tables <= 64 and columns <= 1664 and not queryset.ordered:
+        return queryset, []
+
+    alias = getattr(queryset, "_db", None) or DEFAULT_DB_ALIAS
+    column_limit = 1664 if connections[alias].vendor == "postgresql" else 2000
+
+    def fits(candidate: QS) -> bool:
+        clone = candidate.query.clone()
+        compiler = clone.get_compiler(using=alias)
+        extra, _, _ = compiler.pre_sql_setup()
+        return (
+            clone.count_active_tables() <= 64 and len(compiler.select) + len(extra) <= column_limit
+        )
+
+    if fits(queryset):
+        return queryset, []
+
+    # The caller's joins are fixed. Search for the largest breadth-first
+    # prefix that fits, preserving the already reconciled FK projections.
+    base = queryset.select_related(None)
+    base.query.select_related = original
+    ordered = sorted(set(paths) | _parent_paths(paths), key=lambda path: (path.count("__"), path))
+    low, high = 0, len(ordered)
+    best = base
+    while low + 1 < high:
+        middle = (low + high) // 2
+        candidate = base.select_related(*ordered[:middle])
+        if fits(candidate):
+            low, best = middle, candidate
+        else:
+            high = middle
+    selected = set(ordered[:low])
+    return best, [path for path in paths if path not in selected]
+
+
 def analyze_schema_for_relations(
     schema: type[BaseModel],
     exclude: tuple[str, ...] = (),
@@ -205,6 +270,24 @@ def analyze_schema_for_relations(
     }
 
 
+def _keep_prefetch_columns(model: type[Model], paths: list[str], deferred: list[str]) -> list[str]:
+    """Keep parent values used to match and populate reverse FK collections."""
+    for root in {path.partition("__")[0] for path in paths}:
+        relation = prefetch_field(model, root)
+        if relation is None or not relation.one_to_many:
+            continue
+        forward = getattr(relation, "field", None)
+        if forward is None:
+            continue
+        # Django reuses the parent for back-references under a second schema.
+        if f"{root}__{forward.name}" in paths:
+            return []
+        # A ForeignKey with to_field may need a non-PK column on each parent.
+        keys = {column.name for column in forward.foreign_related_fields}
+        deferred = [name for name in deferred if name not in keys]
+    return deferred
+
+
 def build_query_plan(model_class: type[NovaModel]) -> QueryPlan:
     """Generate a QueryPlan from the Nova model's Pydantic contract."""
     config = getattr(model_class, "_nova_config", None)
@@ -230,6 +313,9 @@ def build_query_plan(model_class: type[NovaModel]) -> QueryPlan:
         schema=schema,
     )
 
+    if deferred and hints["prefetch"]:
+        deferred = _keep_prefetch_columns(model_class, hints["prefetch"], deferred)
+
     selected, overflow = _split_wide_joins(hints["select"])
     return QueryPlan(
         select_related=selected,
@@ -238,22 +324,78 @@ def build_query_plan(model_class: type[NovaModel]) -> QueryPlan:
     )
 
 
-def _implicit_join(model: type[Model], path: str, max_depth: int) -> bool:
-    """Unrestricted select_related follows non-null forward links up to max_depth."""
-    parts = path.split("__")
-    if len(parts) > max_depth:
-        return False
-    for part in parts:
-        field = get_model_field(model, part)
+def _implicit_paths(model: type[Model], depth: int, prefix: str = "") -> list[str]:
+    """Expand Django's unrestricted joins before adding named schema paths."""
+    if depth <= 0:
+        return []
+    paths: list[str] = []
+    for relation in model._meta.fields:
         if (
-            field is None
-            or not field.concrete
-            or field.null
-            or getattr(field.remote_field, "parent_link", False)
+            not relation.remote_field
+            or relation.null
+            or getattr(relation.remote_field, "parent_link", False)
         ):
-            return False
-        model = field.related_model
-    return True
+            continue
+        target = relation.related_model
+        if not isinstance(target, type):
+            continue
+        path = prefix + relation.name
+        children = _implicit_paths(target, depth - 1, path + "__")
+        paths.extend(children or [path])
+    return paths
+
+
+def _existing_prefetches(queryset: QuerySet[Any]) -> tuple[str | Prefetch[str], ...]:
+    return getattr(queryset, "_prefetch_related_lookups", ())
+
+
+def _prefetch[QS: QuerySet[Any]](queryset: QS, paths: list[str]) -> QS:
+    """Keep generated queries on an explicitly chosen database despite read routers."""
+    if not paths:
+        return queryset
+    alias: str | None = getattr(queryset, "_db", None)
+    if alias is None or not router.routers:
+        return queryset.prefetch_related(*paths)
+
+    # Django applies a Prefetch queryset only to the final path component.
+    # Bind each prefix once, leaving lookups supplied by the caller intact.
+    supplied = _existing_prefetches(queryset)
+    roots = {path.partition("__")[0] for path in paths}
+    requests = list(paths)
+    lookups: list[str | Prefetch[str]] = []
+    aliases = {"": alias}
+    for item in supplied:
+        if isinstance(item, str) and item.partition("__")[0] in roots:
+            # Django executes an earlier string before a later bound Prefetch.
+            # Merge matching strings into the plan to avoid that unbound read.
+            requests.append(item)
+        else:
+            lookups.append(item)
+            if not isinstance(item, str) and item.queryset is not None:
+                custom_alias = getattr(item.queryset, "_db", None)
+                if custom_alias:
+                    aliases[item.prefetch_to] = custom_alias
+    existing = [item if isinstance(item, str) else item.prefetch_to for item in lookups]
+    covered = set(existing) | _parent_paths(existing)
+    targets: dict[str, type[Model]] = {"": queryset.model}
+    for path in sorted(set(requests) | _parent_paths(requests)):
+        parent, _, name = path.rpartition("__")
+        model = targets.get(parent)
+        field = prefetch_field(model, name) if model is not None else None
+        if field is None or field.related_model is None:
+            # Django can resolve custom prefetch descriptors without field metadata.
+            if path in requests and path not in covered:
+                lookups.append(path)
+            continue
+        target = targets[path] = field.related_model
+        aliases.setdefault(path, aliases[parent])
+        if path in covered:
+            continue
+        many = field.one_to_many or field.many_to_many
+        manager = target._default_manager if many else target._base_manager
+        lookups.append(Prefetch(path, queryset=manager.using(aliases[path])))
+
+    return queryset.prefetch_related(None).prefetch_related(*lookups)
 
 
 def apply_plan[QS: QuerySet[Any]](
@@ -262,13 +404,27 @@ def apply_plan[QS: QuerySet[Any]](
 ) -> QS:
     """Apply a QueryPlan while preserving the original QuerySet type."""
     qs = queryset
-    unrestricted = qs.query.select_related is True
+    automatic: list[str] = plan.select_related
+    prefetches = list(plan.prefetch_related)
+    if automatic and qs.query.select_related is True:
+        # Named paths replace unrestricted joins. Spell out both sets so a
+        # nullable FK keeps its projection and doesn't force a second query.
+        implicit = _implicit_paths(qs.model, qs.query.max_depth)
+        qs = qs.select_related(None)
+        if implicit:
+            qs = qs.select_related(*implicit)
+    supplied = [item.prefetch_to for item in _existing_prefetches(qs) if not isinstance(item, str)]
+    if automatic and supplied:
+        automatic = []
+        for path in plan.select_related:
+            if any(path == name or path.startswith(name + "__") for name in supplied):
+                prefetches.append(path)
+            else:
+                automatic.append(path)
 
-    if plan.select_related:
-        qs = qs.select_related(*plan.select_related)
-
-    if plan.prefetch_related:
-        qs = qs.prefetch_related(*plan.prefetch_related)
+    original = qs.query.select_related
+    if automatic:
+        qs = qs.select_related(*automatic)
 
     if plan.defer:
         qs = qs.defer(*plan.defer)
@@ -278,25 +434,20 @@ def apply_plan[QS: QuerySet[Any]](
 
     joins = qs.query.select_related
     fields, deferred = qs.query.deferred_loading
+    if fields and automatic != plan.select_related:
+        # A user Prefetch still needs its FK connector on the original row.
+        joins = qs.select_related(*plan.select_related).query.select_related
     if fields and isinstance(joins, dict):
         columns = {_projection_path(qs.model, column) for column in fields}
         _keep_join_columns(qs.model, joins, columns, deferred)
         if columns != fields:
             qs = qs.defer(None).defer(*columns) if deferred else qs.only(*columns)
 
-    if unrestricted and plan.select_related:
-        # Named joins replace Django's unrestricted mode. Restore it after
-        # reconciling projection columns and fetch only paths it won't cover.
-        qs = qs.select_related()
-        remaining = [
-            path
-            for path in plan.select_related
-            if not _implicit_join(qs.model, path, qs.query.max_depth)
-        ]
-        if remaining:
-            qs = qs.prefetch_related(*remaining)
+    if automatic:
+        qs, overflow = _fit_projection(qs, automatic, original)
+        prefetches.extend(overflow)
 
-    return qs
+    return _prefetch(qs, prefetches)
 
 
 def apply_optimizations[QS: QuerySet[Any]](

@@ -38,10 +38,41 @@ function's business result. The decorator uses `get_engine()`, so starting an
 unrelated `NovaTaskEngine()` instance does not start the decorator's engine.
 `engine.get_status(task_id)` exposes the current result/status when available.
 
+On a `@nova_task()` call, `delay`, `max_retries` and `retry_delay` are scheduling
+options unless the handler explicitly accepts that name as a keyword. For
+example, with `async def deliver(*, delay: str)`, the call
+`await deliver(delay="overnight", max_retries=1)` passes `"overnight"` to the
+handler and allows one retry. A positional-only parameter or `**kwargs` alone
+leaves the option available for scheduling. Direct `engine.submit()` calls
+always treat all three names as scheduling options.
+
+При вызове `@nova_task()` параметры `delay`, `max_retries` и `retry_delay`
+управляют планированием, если обработчик явно не принимает одноимённый аргумент
+по имени. Например, для `async def deliver(*, delay: str)` вызов
+`await deliver(delay="overnight", max_retries=1)` передаст обработчику
+`"overnight"` и разрешит один повтор. Параметр только для позиционной передачи
+или один лишь `**kwargs` сохраняет действие настройки. При прямом вызове
+`engine.submit()` все три имени всегда управляют планированием.
+
 The default backend accepts work before startup. While `stop()` drains accepted
 work, `submit()` and `start()` raise `RuntimeError`. Concurrent calls to `stop()`
 share the drain. Once it finishes, you can start the same backend again, even in
 a new event loop. Completed results survive a backend restart until eviction or expiry.
+
+The asyncio backend checks scheduling options before reserving a slot or
+publishing a job. Set `max_retries` to a non-negative integer. Both `delay` and
+`retry_delay` accept finite, non-negative seconds as an `int` or `float`.
+Booleans and other unsupported types raise `TypeError`. Out-of-range values
+raise `ValueError`. If an initial or retry wait raises an ordinary exception,
+the job ends as `FAILED`. The wait adds no attempt and the worker stays available.
+
+Бэкенд asyncio проверяет параметры планирования до резервирования места
+и постановки задания в очередь. Укажите для `max_retries` целое неотрицательное
+число, а для `delay` и `retry_delay` — конечное неотрицательное число секунд
+типа `int` или `float`. Логические значения и другие неподдерживаемые типы
+вызывают `TypeError`, выход за допустимый диапазон — `ValueError`. Если при
+ожидании запуска или повтора возникнет обычное исключение, задание завершится
+со статусом `FAILED`. Ожидание не добавляет попытку, воркер остаётся доступен.
 
 A handler that raises `asyncio.CancelledError` or cancels its own task ends with
 status `CANCELLED` and a completion timestamp. Cancellation does not trigger a
@@ -132,6 +163,11 @@ cancellation it is `None`, including after a retry. Remove any code that parses
 exception messages. Use the task ID to correlate diagnostics. The handler's
 return value remains application data and can be sensitive.
 
+For tracing, the asyncio backend reads the callable's `__name__` once on
+submission and reuses it on all attempts. A missing or invalid name or an
+ordinary exception during lookup gives the trace name `unknown`. The task
+can still run.
+
 If a logging handler raises an ordinary exception while reporting a retry or
 final failure, the worker continues processing the queue. The log entry can be
 lost. The retry policy and task status stay unchanged.
@@ -145,6 +181,11 @@ lost. The retry policy and task status stay unchanged.
 выполнения или отмены в нём будет `None`, в том числе после повтора. Удалите
 разбор текста исключений и связывайте диагностические записи по ID задачи.
 Результат, который возвращает сам обработчик, может содержать закрытые данные.
+
+Для трассировки бэкенд asyncio читает `__name__` обработчика один раз при
+отправке и использует это имя для всех попыток. Если имя отсутствует,
+некорректно или при чтении возникло обычное исключение, в трассировку попадёт
+`unknown`. Задание по-прежнему выполняется.
 
 Если при записи о повторе или окончательном отказе обработчик журнала
 выбрасывает обычное исключение, воркер продолжает обрабатывать очередь.

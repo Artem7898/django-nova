@@ -17,6 +17,18 @@ if TYPE_CHECKING:
     from django.db.models import Model
 
 
+def prefetch_field(model: type[Model], name: str) -> Any | None:
+    """Resolve instance accessors, which can differ from reverse filter names."""
+    field = get_model_field(model, name)
+    if field is not None and not hasattr(field, "get_accessor_name"):
+        return field
+    for relation in model._meta.get_fields():
+        accessor = getattr(relation, "get_accessor_name", None)
+        if accessor is not None and accessor() == name:
+            return relation
+    return None
+
+
 def _unwrap_optional(annotation: Any) -> Any:
     """Expose the container in Optional[list[T]] without choosing a union branch."""
     if get_origin(annotation) in (Union, types.UnionType):
@@ -77,39 +89,41 @@ def find_deep_relations(
 
         # A DTO or list of DTOs can describe data stored in one JSON column.
         # Stop at scalar fields before inferring joins or walking their contents.
-        relation = get_model_field(model, field_name) if model is not None else None
+        relation = prefetch_field(model, field_name) if model is not None else None
         if relation is not None and not relation.is_relation:
+            continue
+        # Nested DTOs may come from properties. Only traverse a confirmed
+        # Django link when metadata is available. Root validation is separate.
+        if (
+            model is not None
+            and path_prefix
+            and (relation is None or relation.related_model is None)
+        ):
             continue
 
         annotation = _unwrap_optional(field_info.annotation)
         origin = get_origin(annotation)
         args = get_args(annotation)
 
-        if origin in (list, collections.abc.Container, collections.abc.Iterable):
-            if args:
-                inner_type = _unwrap_core_type(args[0])
-                # issubclass is required here because inner_type is type[Any]
-                if inner_type and issubclass(inner_type, BaseModel):
-                    prefetches.append(full_field_path)
+        collection = origin in (list, collections.abc.Container, collections.abc.Iterable)
+        resolved_type = _unwrap_core_type(args[0] if collection and args else annotation)
+        if not resolved_type or not issubclass(resolved_type, BaseModel):
+            continue
+        if not collection and resolved_type == schema:
             continue
 
-        resolved_type = _unwrap_core_type(annotation)
-        # issubclass is required here because resolved_type is type[Any]
-        if resolved_type and issubclass(resolved_type, BaseModel):
-            if resolved_type == schema:
-                continue
-
-            selects.append(full_field_path)
-
-            nested_hints = find_deep_relations(
-                schema=resolved_type,
-                path_prefix=full_field_path,
-                visited=current_visited,
-                exclude=current_exclude,
-                model=relation.related_model if relation is not None else None,
-            )
-
-            selects.extend(nested_hints["select"])
-            prefetches.extend(nested_hints["prefetch"])
+        # A JOIN cannot cross a collection. Prefetch both the collection
+        # and every single-valued path required inside its items.
+        targets = prefetches if collection else selects
+        targets.append(full_field_path)
+        nested_hints = find_deep_relations(
+            schema=resolved_type,
+            path_prefix=full_field_path,
+            visited=current_visited,
+            exclude=current_exclude,
+            model=relation.related_model if relation is not None else None,
+        )
+        targets.extend(nested_hints["select"])
+        prefetches.extend(nested_hints["prefetch"])
 
     return {"select": selects, "prefetch": prefetches}

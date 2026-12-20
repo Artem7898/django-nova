@@ -206,3 +206,17 @@ def test_callback_uses_signal_database(invalidation_case, django_db_blocker, rol
     finally:
         secondary.close()
         del connections[alias]
+
+
+@pytest.mark.parametrize("count", [0, 1])
+def test_only_positive_invalidation_counts_emit_debug_records(invalidation_case, count, caplog):
+    model, cache = invalidation_case
+    cache.invalidate_model.return_value = count
+    with caplog.at_level(logging.DEBUG, logger="nova.cache.invalidation"):
+        model.objects.create(value=1)
+    events = [
+        record.args
+        for record in caplog.records
+        if record.name == "nova.cache.invalidation" and record.levelno == logging.DEBUG
+    ]
+    assert events == ([(count, model._meta.label_lower)] if count else [])

@@ -74,6 +74,10 @@ class NovaSettings:
     def __post_init__(self) -> None:
         """Load values from Django settings when available."""
 
+        self.load_django_settings()
+
+    def load_django_settings(self) -> None:
+        """Update existing references once Django has loaded the settings module."""
         # Older settings modules may only retain the builder's nested mapping.
         nested = _get_setting("NOVA", None)
         legacy = cast(Mapping[str, Any], nested if isinstance(nested, Mapping) else {})

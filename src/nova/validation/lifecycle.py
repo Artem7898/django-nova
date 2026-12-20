@@ -5,7 +5,7 @@ from __future__ import annotations
 from django.db import models
 from pydantic import BaseModel
 
-from nova.validation.serialization import model_to_dict
+from nova.validation.serialization import model_to_dict, schema_input
 
 
 def validate_lifecycle(
@@ -19,8 +19,9 @@ def validate_lifecycle(
         data = model_to_dict(
             instance,
             schema_cls=schema_cls,
+            for_validation=True,
         )
-        schema_cls.model_validate(data)
+        schema_cls.model_validate(schema_input(schema_cls, data, model_cls=type(instance)))
 
     for field in instance._meta.concrete_fields:
         value = getattr(instance, field.attname, None)
