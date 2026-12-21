@@ -7,8 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## [0.7.2] - 2026-12-21
+
+### Overview
+
+Django Nova 0.7.2 fixes relation updates, partial saves, reads from replicas,
+cache invalidation and background task handling. No schema migration is
+required. See the [upgrade guide](docs/upgrade-0.7.2.md).
+
+В Django Nova 0.7.2 исправлены обновление связей, частичное сохранение,
+чтение с реплик, сброс кэша и обработка фоновых задач. Миграция схемы
+не требуется. См. [инструкцию по переходу](docs/upgrade-0.7.2.md).
+
 ### Changed
 
+- For writable many-to-many fields with integer primary keys, generated DRF
+  serializers check input and explicit `save()` overrides before writing.
+  They reject fractional and blank keys. On PATCH, omit the field to keep
+  existing links or send `[]` to clear them when the field allows it.
+  Imports can opt into the private `IntegerManyToManyWidget` adapter for
+  `django-import-export`. The default third-party widget is unchanged.
 - The database router picks up configured aliases after early imports. Foreign
   key checks use the write database. Automatic relation plans respect explicit
   aliases and custom prefetch querysets, load reverse accessors and relations
@@ -64,6 +82,14 @@ See the [upgrade checklist](docs/upgrade-0.7.2.md) before deploying.
 
 ### Изменения
 
+- Для доступных на запись связей «многие ко многим» с целочисленными
+  первичными ключами сгенерированные сериализаторы DRF проверяют входные
+  данные и значения, переданные в `save()`. Дробные и пустые ключи
+  отклоняются. В PATCH пропустите поле, чтобы сохранить связи, или
+  передайте `[]` для очистки, если поле допускает пустой список.
+  Для импорта можно явно подключить внутренний адаптер
+  `IntegerManyToManyWidget`. Стандартный виджет `django-import-export`
+  не изменился.
 - После раннего импорта маршрутизатор учитывает настроенные базы. Проверки
   внешних ключей выполняются в базе записи. Автоматический план учитывает
   явный выбор базы, пользовательские запросы предзагрузки, обратные связи,
@@ -953,6 +979,7 @@ None - fully backward compatible.
 
 [0.6.3]: https://github.com/Artem7898/django-nova/compare/v0.6.2...v0.6.3
 [0.6.4]: https://github.com/Artem7898/django-nova/compare/v0.6.3...v0.6.4
+[0.7.2]: https://github.com/Artem7898/django-nova/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/Artem7898/django-nova/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/Artem7898/django-nova/compare/v0.6.6...v0.7.0
 [0.6.6]: https://github.com/Artem7898/django-nova/compare/v0.6.5...v0.6.6

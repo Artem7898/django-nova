@@ -39,7 +39,7 @@ plugins:
 nav:
   - Home: index.md
   - Installation: installation.md
-  - Preparing for 0.7.2: upgrade-0.7.2.md
+  - Upgrading to 0.7.2: upgrade-0.7.2.md
   - Upgrading to 0.7.1: upgrade-0.7.1.md
   - Upgrading to 0.7.0: upgrade-0.7.md
   - Dogfooding demo: quickstart.md
