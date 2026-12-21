@@ -272,9 +272,12 @@ async def aclose_redis_clients() -> None:
     closed = False
     try:
         close_method = getattr(client, "aclose", None)
-        if close_method is None and pool is not None:
-            # redis-py 5.0.0 exposed only an awaitable close().
-            close_method = getattr(client, "close", None)
+        if close_method is None:
+            # redis-py 5.0.0 only has async close(). An injected client's
+            # synchronous close() could block the event loop.
+            legacy_close = getattr(client, "close", None)
+            if pool is not None or inspect.iscoroutinefunction(legacy_close):
+                close_method = legacy_close
 
         if close_method is None:
             logger.warning("Async Redis client does not provide an aclose() method.")

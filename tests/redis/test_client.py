@@ -474,6 +474,29 @@ async def test_owned_redis_5_pool_uses_legacy_async_close(monkeypatch: pytest.Mo
     pool.disconnect.assert_awaited_once_with()
 
 
+@pytest.mark.parametrize("owns_pool", [True, False])
+async def test_injected_redis_5_client_controls_pool_shutdown(owns_pool: bool) -> None:
+    """Expose the redis-py 5.0.0 API while retaining the driver's pool ownership rules."""
+    driver = redis_client.aioredis
+    url = "redis://localhost/5"
+    if owns_pool:
+        client = driver.Redis.from_url(url)
+    else:
+        client = driver.Redis(connection_pool=driver.ConnectionPool.from_url(url))
+    pool = client.connection_pool
+    close = AsyncMock(wraps=getattr(client, "aclose", None) or client.close)
+    legacy = SimpleNamespace(connection_pool=pool, close=close)
+    redis_client.set_async_redis_client(legacy)
+
+    with patch.object(pool, "disconnect") as disconnect:
+        await redis_client.aclose_redis_clients()
+        await redis_client.aclose_redis_clients()
+
+    close.assert_awaited_once_with()
+    assert disconnect.await_count == int(owns_pool)
+    assert redis_client.get_async_redis_client() is not legacy
+
+
 def test_sync_shutdown_releases_owned_pool_even_if_close_fails() -> None:
     client = redis_client.get_redis_client()
     with (
