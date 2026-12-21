@@ -280,3 +280,30 @@ if connection.vendor == "postgresql":
 
     def test_partial_save_preserves_exact_array_numbers(monkeypatch):
         check_exact_amount(ExactArray, monkeypatch, array=True)
+
+    class EventList(ArrayField):
+        """A subclass inherits the array storage format and a new internal type name."""
+
+    class EventBatch(NovaModel):
+        version = models.IntegerField()
+        events = EventList(models.JSONField())
+
+        class Meta:
+            app_label = "tests"
+
+        def clean(self):
+            self.events[0]["ok"] = 1 if self.version == 1 else True
+
+    def test_partial_save_preserves_json_types_in_array_subclass():
+        item = EventBatch.objects.create(version=1, events=[{"ok": 1}])
+        kind = models.Func(
+            "events__0__ok", function="jsonb_typeof", output_field=models.CharField()
+        )
+        stored = EventBatch.objects.values_list("version", kind)
+
+        item.version = 2
+        with pytest.raises(NovaValidationError):
+            item.save(update_fields=["version"])
+        assert stored.get() == (1, "number")
+        item.save(update_fields=["version", "events"])
+        assert stored.get() == (2, "boolean")

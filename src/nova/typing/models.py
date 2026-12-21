@@ -89,15 +89,26 @@ def _copy_partial_value(
     raise NovaValidationError("Partial update requires a full save for this field value.")
 
 
+def _is_array_field(field: Any) -> bool:
+    # ArrayField subclasses can report their own class name as the internal type.
+    # Avoid loading the optional PostgreSQL driver for ordinary list-valued fields.
+    if not hasattr(field, "base_field"):
+        return False
+    try:
+        from django.contrib.postgres.fields import ArrayField
+    except ImportError:
+        return False
+    return isinstance(field, ArrayField)
+
+
 def _partial_snapshot(field: Any, table: str, value: Any) -> object:
     """Compare each PostgreSQL array element using its own field's storage semantics."""
-    kind = field.get_internal_type()
-    if kind == "ArrayField" and isinstance(value, (list, tuple)):
-        # Follow base_field through all dimensions without importing the optional driver.
-        base = field.get_col(table).output_field.base_field
-        items = cast(Sequence[object], value)
-        return tuple(_partial_snapshot(base, table, item) for item in items)
-    if kind == "JSONField":
+    if isinstance(value, (list, tuple)):
+        output = field.get_col(table).output_field
+        if _is_array_field(output):
+            items = cast(Sequence[object], value)
+            return tuple(_partial_snapshot(output.base_field, table, item) for item in items)
+    if field.get_internal_type() == "JSONField":
         # Decode objects as dictionaries so key order is irrelevant. Keep the
         # exact numeric tokens as bytes, distinct from JSON strings and booleans.
         encoded = json.dumps(value, cls=_json_field(field, table).encoder)
