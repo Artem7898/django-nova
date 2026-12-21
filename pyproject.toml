@@ -279,6 +279,7 @@ dev = [
     "psycopg[binary]>=3.1.8,<4",
     "packaging>=26.0",
     "pymemcache>=4,<5",
+    "django-import-export>=4.4.8,<5",
 ]
 
 [tool.mutmut]

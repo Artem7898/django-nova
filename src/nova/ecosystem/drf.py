@@ -37,14 +37,17 @@ Validation ownership:
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any, cast, get_args
 
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import models
 from pydantic import BaseModel
 from pydantic import ValidationError as PydanticValidationError
 from pydantic_core.core_schema import ErrorType
 
 from nova.typing.django import get_model_pk
+from nova.validation._m2m import integer_key
 from nova.validation.serialization import model_to_dict, pending_reference, schema_input
 
 if TYPE_CHECKING:
@@ -182,8 +185,6 @@ def _build_validation_payload(
 
     This ensures that cross-field validators receive the complete object.
     """
-    from django.db import models
-
     instance = getattr(serializer, "instance", None)
     values = dict(attrs)
     for field in serializer.Meta.model._meta.concrete_fields:
@@ -230,6 +231,80 @@ def _translate_pydantic_errors(
         errors.setdefault(str(field_name), []).append(detail)
 
     return errors
+
+
+def _m2m_checks(
+    model_cls: type[NovaModel], serializer_fields: list[str], drf: Any
+) -> dict[str, Any]:
+    """Guard generated integer M2M fields before either DRF or Django resolves PKs."""
+    integer_relations: dict[str, type[models.Model]] = {}
+    for field in model_cls._meta.many_to_many:
+        if field.name in serializer_fields:
+            target = model_cls if field.related_model == "self" else field.related_model
+            if isinstance(get_model_pk(target), models.IntegerField):
+                integer_relations[field.name] = target
+
+    if not integer_relations:
+        return {}
+
+    def check_keys(name: str, raw: Any) -> None:
+        if not isinstance(raw, (list, tuple)):
+            raise drf.ValidationError({name: ["Expected a list of keys."]})
+        for key in cast(list[object] | tuple[object, ...], raw):
+            try:
+                integer_key(key)
+            except DjangoValidationError as exc:
+                raise drf.ValidationError(
+                    {name: ["Expected an integer key."]}, code=exc.code
+                ) from None
+
+    def generated_field(serializer: Any, name: str) -> Any:
+        field = serializer.fields.get(name)
+        if (
+            isinstance(field, drf.ManyRelatedField)
+            and not field.read_only
+            and type(field.child_relation) is drf.PrimaryKeyRelatedField
+            and field.child_relation.pk_field is None
+        ):
+            return field
+        return None
+
+    def to_internal_value(self: Any, data: Any) -> Any:
+        # ManyRelatedField resolves each key before validate() sees it.
+        if isinstance(data, Mapping):
+            for name in integer_relations:
+                if name in data and (field := generated_field(self, name)) is not None:
+                    check_keys(name, field.get_value(data))
+        return drf.ModelSerializer.to_internal_value(self, data)
+
+    def save(self: Any, **kwargs: Any) -> Any:
+        # DRF merges explicit save() overrides *after* is_valid(). Resolve
+        # raw keys before update() can save scalar fields or replace links.
+        for name in integer_relations:
+            if name not in kwargs or (field := generated_field(self, name)) is None:
+                continue
+            selection = kwargs[name]
+            if not isinstance(selection, Iterable) or isinstance(selection, (str, bytes, Mapping)):
+                raise drf.ValidationError({name: ["Expected a list of keys."]})
+            items = list(cast(Iterable[Any], selection))
+            target = integer_relations[name]
+            keys = [item.pk if isinstance(item, target) else item for item in items]
+            check_keys(name, keys)
+            if items and all(isinstance(item, target) for item in items):
+                # A stale model instance can outlive its row. Check the entire
+                # set in one query, preserving the caller's original instances.
+                allowed = field.child_relation.get_queryset().filter(pk__in=keys)
+                if set(allowed.values_list("pk", flat=True)) != set(keys):
+                    raise drf.ValidationError({name: ["Invalid selection."]}, code="invalid_choice")
+                kwargs[name] = items
+                continue
+            try:
+                kwargs[name] = field.run_validation(keys)
+            except drf.ValidationError as exc:
+                raise drf.ValidationError({name: exc.detail}) from None
+        return drf.ModelSerializer.save(self, **kwargs)
+
+    return {"to_internal_value": to_internal_value, "save": save}
 
 
 # ---------------------------------------------------------------------------
@@ -312,6 +387,7 @@ def to_drf_serializer(model_cls: type[NovaModel]) -> type[Any]:
         {
             "Meta": meta_class,
             "validate": validate,
+            **_m2m_checks(model_cls, serializer_fields, serializers_module),
         },
     )
 
