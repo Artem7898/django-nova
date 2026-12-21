@@ -15,6 +15,19 @@ from nova.query.relations import prefetch_field
 from nova.typing.django import get_model_field
 
 
+def pending_reference(instance: models.Model, field: models.Field[Any, Any]) -> models.Model | None:
+    """Return an assigned object whose key Django will copy during save."""
+    if isinstance(field, models.ForeignKey):
+        related = field.get_cached_value(instance, default=None)
+        if (
+            related
+            and related.pk is not None
+            and getattr(instance, field.attname) in field.empty_values
+        ):
+            return related
+    return None
+
+
 def _serialize_value(
     field: models.Field[Any, Any],
     value: Any,

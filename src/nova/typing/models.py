@@ -40,6 +40,7 @@ from nova.core.tracing import nova_span
 from nova.typing.django import get_model_pk
 from nova.typing.managers import NovaManager
 from nova.validation import database
+from nova.validation.serialization import pending_reference
 
 ModelT = TypeVar(
     "ModelT",
@@ -183,6 +184,20 @@ class NovaModel(database.ValidationModel):
         """Save the model after running Nova validation."""
         db = using or router.db_for_write(type(self), instance=self)
 
+        # An owner saved after assignment can leave the local FK empty.
+        # Mirror Django's reassignment before validating either write candidate.
+        if update_fields is not None:
+            update_fields = tuple(update_fields)
+        for field in self._meta.concrete_fields:
+            if (
+                update_fields is None
+                or field.name in update_fields
+                or field.attname in update_fields
+            ):
+                related = pending_reference(self, field)
+                if related is not None:
+                    setattr(self, field.name, related)
+
         pk_field = get_model_pk(type(self))
         pk_attname: str = pk_field.attname
         pk_value = getattr(
@@ -190,10 +205,6 @@ class NovaModel(database.ValidationModel):
             pk_attname,
             None,
         )
-
-        # Both validation and Django consume this iterable. Snapshot it once.
-        if update_fields is not None:
-            update_fields = tuple(update_fields)
 
         atomic = transaction.atomic(using=db) if update_fields else nullcontext()
         with (

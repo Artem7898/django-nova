@@ -45,7 +45,7 @@ from pydantic import ValidationError as PydanticValidationError
 from pydantic_core.core_schema import ErrorType
 
 from nova.typing.django import get_model_pk
-from nova.validation.serialization import model_to_dict, schema_input
+from nova.validation.serialization import model_to_dict, pending_reference, schema_input
 
 if TYPE_CHECKING:
     from nova.typing.models import NovaModel
@@ -190,6 +190,12 @@ def _build_validation_payload(
         if isinstance(field, models.FileField) and field.name in attrs:
             upload = attrs[field.name]
             values[field.name] = getattr(upload, "name", upload)
+        elif instance is not None and field.name not in attrs and field.name in schema.model_fields:
+            # ModelSerializer.update() performs a full save, even on PATCH.
+            # Preview late keys without mutating the instance or validated_data.
+            related = pending_reference(instance, field)
+            if related is not None:
+                values[field.name] = related
 
     # Pydantic output can omit required input fields or serialize values
     # differently. Validate the merged Django state once, after the overlay.

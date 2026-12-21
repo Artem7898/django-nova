@@ -811,3 +811,112 @@ def test_nested_alias_keeps_resolved_foreign_key_attributes(monkeypatch):
     request = to_drf_serializer(DrfNestedRecord)(data={"title": "Article", "owner": owner.pk})
     assert not request.is_valid()
     assert request.errors["owner"][0].code == "literal_error"
+
+
+class RestrictedScalar(BaseModel):
+    title: str
+    owner: Literal[7] | None
+
+
+class RestrictedMixed(BaseModel):
+    title: str
+    owner: Literal[7] | OwnerSchema | None
+
+
+@pytest.mark.parametrize("schema", [RestrictedScalar, RestrictedMixed])
+@pytest.mark.parametrize("action", ["insert", "update", "owner_id", "owner", "patch"])
+def test_late_foreign_key_is_checked_before_writing(schema, action, monkeypatch):
+    monkeypatch.setattr(DrfNestedRecord._nova_config, "pydantic_schema", schema)
+    row = DrfNestedRecord(title="Before")
+    if action != "insert":
+        row.save()
+
+    owner = DrfOwner(name="Pending")
+    row.owner = owner
+    owner.pk = 42
+    owner.save()
+    assert row.owner_id is None and row.owner.pk == 42
+
+    if action == "patch":
+        serializer = to_drf_serializer(DrfNestedRecord)(row, data={"title": "After"}, partial=True)
+        with pytest.raises(DRFValidationError):
+            serializer.is_valid(raise_exception=True)
+        assert "owner" in serializer.errors
+        assert row.owner_id is None
+    else:
+        row.title = "After"
+        fields = iter(["title", action]) if action in {"owner", "owner_id"} else None
+        with pytest.raises(NovaValidationError):
+            row.save(update_fields=fields)
+    expected = [] if action == "insert" else [("Before", None)]
+    assert list(DrfNestedRecord.objects.values_list("title", "owner_id")) == expected
+
+
+def test_database_allocated_key_cannot_be_saved_as_null(monkeypatch):
+    class OnlyNull(BaseModel):
+        owner: None
+
+    monkeypatch.setattr(DrfNestedRecord._nova_config, "pydantic_schema", OnlyNull)
+    owner = DrfOwner(name="New")
+    row = DrfNestedRecord(title="Before", owner=owner)
+    owner.save()
+    assert row.owner_id is None and owner.pk is not None
+    with pytest.raises(NovaValidationError):
+        row.save()
+    assert not DrfNestedRecord.objects.exists()
+
+
+@pytest.mark.parametrize("initial", [None, 7])
+def test_partial_title_omits_pending_key_and_patch_can_replace_it(initial, monkeypatch):
+    monkeypatch.setattr(DrfNestedRecord._nova_config, "pydantic_schema", RestrictedScalar)
+    DrfOwner.objects.create(pk=7, name="Valid")
+    row = DrfNestedRecord.objects.create(title="Before", owner_id=initial)
+    owner = DrfOwner(name="Pending")
+    row.owner = owner
+    owner.pk = 42
+    owner.save()
+    row.title = "After"
+    row.save(update_fields=["title"])
+    assert DrfNestedRecord.objects.values_list("title", "owner_id").get() == ("After", initial)
+
+    replacement = to_drf_serializer(DrfNestedRecord)(row, data={"owner": 7}, partial=True)
+    assert replacement.is_valid(), replacement.errors
+    replacement.save()
+    assert DrfNestedRecord.objects.get().to_pydantic().owner == 7
+
+
+@pytest.mark.parametrize("action", ["insert", "owner_id", "patch"])
+def test_late_allowed_foreign_key_is_persisted(action, monkeypatch, django_assert_num_queries):
+    monkeypatch.setattr(DrfNestedRecord._nova_config, "pydantic_schema", RestrictedMixed)
+    row = DrfNestedRecord(title="Before")
+    if action != "insert":
+        row.save()
+    owner = DrfOwner(name="Pending")
+    row.owner = owner
+    owner.pk = 7
+    owner.save()
+    assert row.owner_id is None
+    if action == "patch":
+        request = to_drf_serializer(DrfNestedRecord)(row, data={"title": "After"}, partial=True)
+        with django_assert_num_queries(0):
+            assert request.is_valid(), request.errors
+        assert request.validated_data == {"title": "After"} and row.owner_id is None
+        request.save()
+    else:
+        row.save(update_fields=["owner_id"] if action == "owner_id" else None)
+    assert row.owner_id == DrfNestedRecord.objects.get().to_pydantic().owner == 7
+
+
+def test_late_reference_to_non_primary_field_is_checked(monkeypatch):
+    class NamedReference(BaseModel):
+        title: str
+        owner: Literal["new-name"]
+
+    monkeypatch.setattr(DrfLinkedByNameRecord._nova_config, "pydantic_schema", NamedReference)
+    owner = DrfOwner(name="")
+    row = DrfLinkedByNameRecord(title="Before", owner=owner)
+    owner.name = "new-name"
+    owner.save()
+    assert row.owner_id == ""
+    row.save()
+    assert DrfLinkedByNameRecord.objects.get().to_pydantic().owner == owner.name
