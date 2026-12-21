@@ -98,10 +98,10 @@ def _partial_snapshot(field: Any, table: str, value: Any) -> object:
         items = cast(Sequence[object], value)
         return tuple(_partial_snapshot(base, table, item) for item in items)
     if kind == "JSONField":
-        # Normalize keys with the field encoder before sorting (keys may have
-        # mixed Python types). Compare JSON text to distinguish true from 1.
+        # Decode objects as dictionaries so key order is irrelevant. Keep the
+        # exact numeric tokens as bytes, distinct from JSON strings and booleans.
         encoded = json.dumps(value, cls=_json_field(field, table).encoder)
-        return json.dumps(json.loads(encoded), sort_keys=True)
+        return json.loads(encoded, parse_float=str.encode, parse_int=str.encode)
     return _copy_partial_value(field, table, value)
 
 

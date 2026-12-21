@@ -9,6 +9,7 @@ from django.core.files.storage import InMemoryStorage
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import connection, models
+from django.test.utils import CaptureQueriesContext
 
 from nova import NovaModel
 from nova.core.exceptions import NovaValidationError
@@ -177,6 +178,52 @@ def test_partial_save_rejects_json_array_or_type_change(monkeypatch, replacement
     assert (item.quantity, item.data) == (1, {"items": [1, 2]})
 
 
+class ExactEncoder(json.JSONEncoder):
+    def encode(self, obj):
+        if isinstance(obj, Decimal):
+            return format(obj, "f")
+        return super().encode(obj)
+
+
+class ExactDecoder(json.JSONDecoder):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, parse_float=Decimal, **kwargs)
+
+
+class ExactAmount(NovaModel):
+    version = models.IntegerField()
+    amount = models.JSONField(encoder=ExactEncoder, decoder=ExactDecoder)
+
+    class Meta:
+        app_label = "tests"
+
+
+def check_exact_amount(model, monkeypatch, *, array):
+    first = Decimal("1.00000000000000001")
+    second = Decimal("1.00000000000000002")
+
+    def clean(self):
+        value = first if self.version == 1 else second
+        self.amount = [value] if array else value
+
+    monkeypatch.setattr(model, "clean", clean)
+    initial = [first] if array else first
+    item = model.objects.create(version=1, amount=initial)
+    stored = model.objects.values_list("version", "amount")
+    assert stored.get() == (1, initial)
+    item.version = 2
+    with CaptureQueriesContext(connection) as queries, pytest.raises(NovaValidationError):
+        item.save(update_fields=["version"])
+    assert not any(q["sql"].startswith("UPDATE ") for q in queries)
+    assert stored.get() == (1, initial)
+    item.save(update_fields=["version", "amount"])
+    assert stored.get() == (2, [second] if array else second)
+
+
+def test_partial_save_preserves_exact_numbers(monkeypatch):
+    check_exact_amount(ExactAmount, monkeypatch, array=False)
+
+
 if connection.vendor == "postgresql":
     from django.contrib.postgres.fields import ArrayField
 
@@ -223,3 +270,13 @@ if connection.vendor == "postgresql":
         item.refresh_from_db()
         assert item.version == 2
         assert item.matrix == [[{"x": 2, "amount": "1.25"}]]
+
+    class ExactArray(NovaModel):
+        version = models.IntegerField()
+        amount = ArrayField(models.JSONField(encoder=ExactEncoder, decoder=ExactDecoder))
+
+        class Meta:
+            app_label = "tests"
+
+    def test_partial_save_preserves_exact_array_numbers(monkeypatch):
+        check_exact_amount(ExactArray, monkeypatch, array=True)
