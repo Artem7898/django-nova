@@ -1,13 +1,14 @@
 """Explicit database selection must cover automatic prefetches at every level."""
 
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
+from unittest.mock import patch
 
 import pytest
 from asgiref.sync import async_to_sync
 from django.db import connection, connections, models
 from django.db.utils import ConnectionHandler
 from django.test.utils import CaptureQueriesContext, isolate_apps, override_settings
-from pydantic import BaseModel
+from pydantic import BaseModel, create_model
 
 from nova import NovaConfig, NovaModel
 from nova.async_orm import AsyncNovaManager
@@ -32,6 +33,31 @@ class BookSchema(BaseModel):
 class RosterSchema(BaseModel):
     name: str
     writers: list[AgencySchema]
+
+
+@contextmanager
+def replicated_tables(*model_classes):
+    replica = ConnectionHandler(
+        {
+            "default": {},
+            "replica": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"},
+        }
+    )["replica"]
+    connections["replica"] = replica
+    try:
+        for db in (connection, replica):
+            with db.schema_editor() as editor:
+                for model in model_classes:
+                    editor.create_model(model)
+        try:
+            yield
+        finally:
+            with connection.schema_editor() as editor:
+                for model in reversed(model_classes):
+                    editor.delete_model(model)
+    finally:
+        del connections["replica"]
+        replica.close()
 
 
 @pytest.fixture
@@ -66,35 +92,12 @@ def catalog(transactional_db):
             class Meta:
                 app_label = "tests"
 
-        replica = ConnectionHandler(
-            {
-                "default": {},
-                "replica": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"},
-            }
-        )["replica"]
-        connections["replica"] = replica
-        try:
-            for db in (connection, replica):
-                with db.schema_editor() as editor:
-                    editor.create_model(Agency)
-                    editor.create_model(Writer)
-                    editor.create_model(Book)
-            try:
-                for alias in ("default", "replica"):
-                    Agency.objects.using(alias).bulk_create([Agency(pk=1, name=alias, slug=alias)])
-                    Writer.objects.using(alias).bulk_create(
-                        [Writer(pk=1, name=alias, agency_id=alias)]
-                    )
-                    Book.objects.using(alias).bulk_create([Book(pk=1, title=alias, writer_id=1)])
-                yield Book, Writer
-            finally:
-                with connection.schema_editor() as editor:
-                    editor.delete_model(Book)
-                    editor.delete_model(Writer)
-                    editor.delete_model(Agency)
-        finally:
-            del connections["replica"]
-            replica.close()
+        with replicated_tables(Agency, Writer, Book):
+            for alias in ("default", "replica"):
+                Agency.objects.using(alias).bulk_create([Agency(pk=1, name=alias, slug=alias)])
+                Writer.objects.using(alias).bulk_create([Writer(pk=1, name=alias, agency_id=alias)])
+                Book.objects.using(alias).bulk_create([Book(pk=1, title=alias, writer_id=1)])
+            yield Book, Writer
 
 
 @pytest.mark.parametrize("method", ["only", "defer"])
@@ -291,3 +294,120 @@ def test_custom_prefetch_propagates_alias_without_explicit_root(catalog):
     row = book.objects.prefetch_related(custom).auto().get()
     assert row.title == "default"
     assert row.writer.name == row.writer.agency.name == "replica"
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("strategy", ["custom", "schema-limit", "filter-limit"])
+@override_settings(DATABASE_ROUTERS=["nova.db.router.NovaDatabaseRouter"])
+@isolate_apps("tests")
+def test_reverse_one_to_one_keeps_the_parent_key_when_a_join_moves_to_prefetch(strategy):
+    # A filter adds a join that only becomes visible when compiling the actual query.
+    count = {"custom": 0, "schema-limit": 63, "filter-limit": 62}[strategy]
+    keys = [f"label_{i:02}" for i in range(count)]
+    schema = create_model(
+        "TeamSchema",
+        name=(str, ...),
+        bio=(AgencySchema | None, ...),
+        **{key: (AgencySchema, ...) for key in keys},
+    )
+
+    class Label(NovaModel):
+        name = models.CharField(max_length=32)
+
+        class Meta:
+            app_label = "tests"
+
+    class Team(NovaModel):
+        name = models.CharField(max_length=32)
+        slug = models.CharField(max_length=32, unique=True)
+        notes = models.TextField(default="")
+        async_objects = AsyncNovaManager()
+        _nova_config = NovaConfig(pydantic_schema=schema)
+
+        class Meta:
+            app_label = "tests"
+
+    class Bio(NovaModel):
+        team = models.OneToOneField(
+            Team,
+            to_field="slug",
+            related_name="bio",
+            related_query_name="profile",
+            on_delete=models.CASCADE,
+        )
+        name = models.CharField(max_length=32)
+        notes = models.TextField(default="")
+
+        class Meta:
+            app_label = "tests"
+
+    for key in [*keys, "other"]:
+        Team.add_to_class(key, models.ForeignKey(Label, related_name="+", on_delete=models.CASCADE))
+
+    custom = models.Prefetch("bio", queryset=Bio.objects.using("replica").defer("notes"))
+
+    def query(manager, projection):
+        qs = manager.filter(pk=1)
+        if strategy == "custom":
+            qs = qs.prefetch_related(custom)
+        elif strategy == "filter-limit":
+            qs = qs.filter(other__name="label")
+        if projection == "only":
+            return qs.only("name", "bio__name")
+        if projection == "defer":
+            return qs.defer("slug", "bio__notes")
+        return qs
+
+    def check(row, projection):
+        assert row.name == row.bio.name == row.to_pydantic().bio.name == "A"
+        assert row._state.db == row.bio._state.db == "replica"
+        assert row.slug == row.bio.team_id == "a"
+        assert row.get_deferred_fields() == (
+            {"other_id", "notes"} if projection == "only" else {"notes"}
+        )
+        if strategy == "custom" or projection != "automatic":
+            assert row.bio.get_deferred_fields() == {"notes"}
+
+    async def read(projection):
+        qs = query(Team.async_objects.db_manager("replica"), projection)
+        (row,) = await qs.aauto().alist()
+        check(row, projection)
+
+    with replicated_tables(Label, Team, Bio):
+        for db in ("default", "replica"):
+            # A's primary slug belongs to B on the replica.
+            pairs = [("A", "b")] if db == "default" else [("A", "a"), ("B", "b")]
+            (label,) = Label.objects.using(db).bulk_create([Label(name="label")])
+            Team.objects.using(db).bulk_create(
+                [
+                    Team(
+                        pk=i,
+                        name=name,
+                        slug=slug,
+                        other_id=label.pk,
+                        **{key + "_id": label.pk for key in keys},
+                    )
+                    for i, (name, slug) in enumerate(pairs, 1)
+                ]
+            )
+            Bio.objects.using(db).bulk_create(
+                [Bio(name=name, team_id=slug) for name, slug in pairs]
+            )
+        for projection in ("automatic", "only", "defer"):
+            for asynchronous in (False, True):
+                with (
+                    CaptureQueriesContext(connection) as primary,
+                    CaptureQueriesContext(connections["replica"]) as replica,
+                ):
+                    if asynchronous:
+                        # Async planning compiles SQL in another context.
+                        settings = connections["replica"].settings_dict
+                        with patch.dict(connections.databases, {"replica": settings}):
+                            async_to_sync(read)(projection)
+                    else:
+                        check(
+                            query(Team.objects.using("replica"), projection).auto().get(),
+                            projection,
+                        )
+                assert len(primary) == 0
+                assert len(replica) == 2

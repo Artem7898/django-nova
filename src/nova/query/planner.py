@@ -235,17 +235,26 @@ def _fit_projection[QS: QuerySet[Any]](
     base = queryset.select_related(None)
     base.query.select_related = original
     ordered = sorted(set(paths) | _parent_paths(paths), key=lambda path: (path.count("__"), path))
+
+    def projected(count: int) -> tuple[QS, list[str]]:
+        # A reverse one-to-one moved to prefetch may need a non-PK
+        # column on its parent. Include it in each candidate's SQL budget.
+        selected = set(ordered[:count])
+        overflow = [path for path in paths if path not in selected]
+        candidate = base.select_related(*ordered[:count]) if count else base
+        lookups = [_relation_path(candidate.model, path, mode="prefetch") for path in overflow]
+        return _project_relations(candidate, lookups), lookups
+
     low, high = 0, len(ordered)
-    best = base
+    best = projected(0)
     while low + 1 < high:
         middle = (low + high) // 2
-        candidate = base.select_related(*ordered[:middle])
-        if fits(candidate):
+        candidate = projected(middle)
+        if fits(candidate[0]):
             low, best = middle, candidate
         else:
             high = middle
-    selected = set(ordered[:low])
-    return best, [path for path in paths if path not in selected]
+    return best
 
 
 def analyze_schema_for_relations(
@@ -494,6 +503,20 @@ def _prefetch[QS: QuerySet[Any]](queryset: QS, paths: list[str]) -> QS:
     return queryset.prefetch_related(None).prefetch_related(*lookups)
 
 
+def _project_relations[QS: QuerySet[Any]](qs: QS, prefetches: list[str]) -> QS:
+    """Keep matching keys using only joins that will run in the root query."""
+    joins = qs.query.select_related
+    fields, deferred = qs.query.deferred_loading
+    if fields and (isinstance(joins, dict) or prefetches):
+        columns = {_relation_path(qs.model, column, mode="projection") for column in fields}
+        if isinstance(joins, dict):
+            _keep_join_columns(qs.model, joins, columns, deferred)
+        _keep_prefetch_keys(qs.model, prefetches, joins, columns, deferred)
+        if columns != fields:
+            qs = qs.defer(None).defer(*columns) if deferred else qs.only(*columns)
+    return qs
+
+
 def apply_plan[QS: QuerySet[Any]](
     queryset: QS,
     plan: QueryPlan,
@@ -529,22 +552,10 @@ def apply_plan[QS: QuerySet[Any]](
     if plan.only:
         qs = qs.only(*plan.only)
 
-    joins = qs.query.select_related
-    fields, deferred = qs.query.deferred_loading
-    if fields and automatic != plan.select_related:
-        # A user Prefetch still needs its FK connector on the original row.
-        joins = qs.select_related(*plan.select_related).query.select_related
-    if fields and (isinstance(joins, dict) or prefetches):
-        columns = {_relation_path(qs.model, column, mode="projection") for column in fields}
-        if isinstance(joins, dict):
-            _keep_join_columns(qs.model, joins, columns, deferred)
-        _keep_prefetch_keys(qs.model, prefetches, joins, columns, deferred)
-        if columns != fields:
-            qs = qs.defer(None).defer(*columns) if deferred else qs.only(*columns)
-
+    qs = _project_relations(qs, prefetches)
     if automatic:
         qs, overflow = _fit_projection(qs, automatic, original)
-        prefetches.extend(_relation_path(qs.model, path, mode="prefetch") for path in overflow)
+        prefetches.extend(overflow)
 
     return _prefetch(qs, prefetches)
 
