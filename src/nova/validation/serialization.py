@@ -149,12 +149,15 @@ def _model_to_dict(
             continue
         related = getattr(instance, name, None)
         if from_attributes and related is not None:
-            # Reassigning a profile can leave the old owner's reverse cache
-            # populated. Assignment loads the FK even for a deferred profile.
-            # Do not fetch an unmodified column omitted from a joined read.
+            # Django can defer either join column. A joined profile also
+            # caches its exact owner. Reassignment replaces or clears this
+            # forward cache, even when the old reverse cache remains intact.
             link = cast(Any, reverse).field
-            if link.attname in vars(related):
-                _check_reference_key(getattr(related, link.attname), link.target_field, instance)
+            target = link.target_field
+            if link.attname in vars(related) and target.attname in vars(instance):
+                _check_reference_key(getattr(related, link.attname), target, instance)
+            elif link.get_cached_value(related, default=None) is not instance:
+                raise ValueError("The related object no longer references its cached owner.")
         result[name] = (
             _model_to_dict(
                 related,

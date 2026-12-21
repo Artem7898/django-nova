@@ -377,3 +377,53 @@ def test_moved_reverse_profile_checks_to_field_even_after_direct_key_change(
     first.refresh_from_db()
     assert first.to_pydantic().by_code is None
     assert second.to_pydantic().by_code.name == "Ada"
+
+
+@pytest.mark.parametrize("mode", ["auto", "deferred"])
+@pytest.mark.parametrize("move", ["person", "person_id"])
+def test_joined_reverse_profile_with_deferred_target(
+    holders, monkeypatch, django_assert_num_queries, mode, move
+):
+    class NamedHolder(BaseModel):
+        title: str
+        by_code: ProfileData
+
+    monkeypatch.setattr(ProfileHolder._nova_config, "pydantic_schema", NamedHolder)
+    first, second = holders
+    NamedProfile.objects.create(person=first, name="Ada")
+    qs = ProfileHolder.objects.filter(pk=first.pk)
+    qs = qs.auto() if mode == "auto" else qs.select_related("by_code").defer("code")
+    with django_assert_num_queries(1):
+        row = qs.get()
+        assert row.to_pydantic().by_code.name == "Ada"
+
+    profile = row.by_code
+    if move == "person":
+        profile.person = second
+    else:
+        profile.person_id = second.code
+    profile.save()
+    with django_assert_num_queries(0), pytest.raises(NovaValidationError):
+        row.to_pydantic()
+    assert second.to_pydantic().by_code.name == "Ada"
+
+
+@pytest.mark.parametrize("method", ["only", "defer"])
+def test_auto_retains_reverse_join_keys_when_owner_code_changes(
+    holders, monkeypatch, django_assert_num_queries, method
+):
+    class NamedHolder(BaseModel):
+        title: str
+        by_code: ProfileData
+
+    monkeypatch.setattr(ProfileHolder._nova_config, "pydantic_schema", NamedHolder)
+    first, _ = holders
+    NamedProfile.objects.create(person=first, name="Ada")
+    qs = ProfileHolder.objects.filter(pk=first.pk)
+    qs = qs.only("title", "by_code__name") if method == "only" else qs.defer("by_code__person_id")
+    with django_assert_num_queries(1):
+        row = qs.auto().get()
+        assert row.to_pydantic().by_code.name == "Ada"
+    row.code = "changed"
+    with django_assert_num_queries(0), pytest.raises(NovaValidationError):
+        row.to_pydantic()

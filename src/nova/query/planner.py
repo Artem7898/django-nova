@@ -129,6 +129,12 @@ def _keep_join_columns(
         path = prefix + name
         aliases = {path, prefix + getattr(relation, "attname", name)}
         has_projection = any(column.startswith(path + "__") for column in columns)
+        if relation.one_to_one and hasattr(relation, "field"):
+            # Reverse validation compares both sides of a to_field join.
+            # An unprojected child already includes every concrete column.
+            _keep_matching_keys(relation, columns, deferred, prefix=prefix)
+            if deferred or has_projection:
+                _keep_matching_keys(relation, columns, deferred, prefix=path + "__", target=True)
         if deferred:
             columns.difference_update(aliases)
         elif not has_projection and aliases.isdisjoint(columns):
