@@ -512,3 +512,109 @@ def test_nested_prefetch_keeps_foreign_key_in_intermediate_projection(path):
                     assert len(primary) + len(replica) == 3
                     assert custom.queryset is original
                     assert original.query.deferred_loading == projection
+
+
+@override_settings(DATABASE_ROUTERS=["nova.db.router.NovaDatabaseRouter"])
+def test_automatic_prefetch_binds_a_longer_user_string_lookup(catalog):
+    _, writer = catalog
+    agency = writer._meta.get_field("agency").related_model
+    original = agency.objects.using("replica").prefetch_related("writers__book_set")
+    with (
+        CaptureQueriesContext(connection) as primary,
+        CaptureQueriesContext(connections["replica"]) as replica,
+    ):
+        row = original.auto().get()
+        (author,) = row.writers.all()
+        (book,) = author.book_set.all()
+        assert row.name == author.name == book.title == "replica"
+    assert len(primary) == 0
+    assert len(replica) == 3
+
+
+@override_settings(DATABASE_ROUTERS=["nova.db.router.NovaDatabaseRouter"])
+def test_custom_leaf_binds_every_prefix_beyond_the_schema(catalog):
+    book, writer = catalog
+    custom = models.Prefetch(
+        "writer__agency__writers",
+        queryset=writer.objects.using("replica").annotate(marker=models.Value(42)),
+        to_attr="authors",
+    )
+    original = book.objects.using("replica").prefetch_related(custom)
+    with (
+        CaptureQueriesContext(connection) as primary,
+        CaptureQueriesContext(connections["replica"]) as replica,
+    ):
+        row = original.apply_plan(QueryPlan(prefetch_related=["writer"])).get()
+        (author,) = row.writer.agency.authors
+        assert row.title == row.writer.name == row.writer.agency.name == author.name == "replica"
+        assert author.marker == 42
+    assert len(primary) == 0
+    assert len(replica) == 4
+
+
+@override_settings(DATABASE_ROUTERS=[])
+def test_projection_keeps_unprojected_children_and_siblings(catalog, django_assert_num_queries):
+    _, writer = catalog
+    plan = QueryPlan(prefetch_related=["agency__writers", "book_set"])
+    with django_assert_num_queries(4):
+        row = writer.objects.only("agency__name").apply_plan(plan).get()
+    with django_assert_num_queries(0):
+        (author,) = row.agency.writers.all()
+        (book,) = row.book_set.all()
+        assert row.agency.name == author.name == book.title == "default"
+        assert row.agency.get_deferred_fields() == {"notes"}
+
+
+@override_settings(DATABASE_ROUTERS=[])
+def test_custom_only_retains_both_keys_without_a_router(catalog, django_assert_num_queries):
+    book, writer = catalog
+    only_title = book.objects.only("title")
+    custom = models.Prefetch("book_set", queryset=only_title)
+    plan = QueryPlan(prefetch_related=["book_set"])
+    with django_assert_num_queries(2):
+        row = writer.objects.prefetch_related(custom).apply_plan(plan).get()
+        (child,) = row.book_set.all()
+        assert child.writer_id == row.pk
+        assert child.title == "default"
+    assert custom.queryset is only_title
+
+
+@override_settings(DATABASE_ROUTERS=["nova.db.router.NovaDatabaseRouter"])
+def test_projected_grandparent_keeps_its_nested_matching_key(catalog):
+    book, _ = catalog
+    plan = QueryPlan(
+        select_related=["writer__agency"], prefetch_related=["writer__agency__writers"]
+    )
+    original = book.objects.using("replica").only("writer__name", "writer__agency__name")
+    with (
+        CaptureQueriesContext(connection) as primary,
+        CaptureQueriesContext(connections["replica"]) as replica,
+    ):
+        agency = original.apply_plan(plan).get().writer.agency
+        (author,) = agency.writers.all()
+        assert agency.name == agency.slug == author.name == "replica"
+        assert agency.get_deferred_fields() == {"notes"}
+    assert len(primary) == 0
+    assert len(replica) == 2
+
+
+@pytest.mark.parametrize("custom", [False, True])
+@override_settings(DATABASE_ROUTERS=["nova.db.router.NovaDatabaseRouter"])
+def test_collection_does_not_hide_the_following_foreign_key(catalog, custom):
+    book, writer = catalog
+    original = writer.objects.using("replica").only("name")
+    if custom:
+        books = models.Prefetch("book_set", queryset=book.objects.using("replica"), to_attr="items")
+        original = original.prefetch_related(books)
+    first = "items__writer" if custom else "book_set"
+    plan = QueryPlan(prefetch_related=[first, "agency"])
+    with (
+        CaptureQueriesContext(connection) as primary,
+        CaptureQueriesContext(connections["replica"]) as replica,
+    ):
+        row = original.apply_plan(plan).get()
+        (item,) = row.items if custom else row.book_set.all()
+        assert item.writer is row
+        assert item.title == row.name == row.agency_id == row.agency.name == "replica"
+    assert len(primary) == 0
+    assert len(replica) == 3
