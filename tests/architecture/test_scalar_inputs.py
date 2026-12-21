@@ -145,3 +145,43 @@ def test_json_column_alias_cannot_supply_an_excluded_or_omitted_column():
         row = PricedRecord.from_pydantic(dto)
         assert row.metadata == {"a": 1}
         assert row.details == {}
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("by_alias", [True, False])
+def test_json_payload_wins_over_same_named_extra(by_alias, monkeypatch):
+    class Item(BaseModel):
+        model_config = ConfigDict(serialize_by_alias=True, populate_by_name=True)
+        count: int = Field(alias="quantity")
+
+    class Input(BaseModel):
+        model_config = ConfigDict(extra="allow", serialize_by_alias=by_alias)
+        metadata: Item = Field(alias="public")
+        details: list[Item] = Field(validation_alias="items")
+
+        @field_serializer("details")
+        def quantities(self, values):
+            return [item.model_dump() for item in values[: self.model_extra["limit"]]]
+
+    monkeypatch.setattr(PricedRecord._nova_config, "pydantic_schema", Input)
+    extras = {"metadata": {"quantity": 9}, "details": [{"quantity": 10}], "limit": 1}
+    dto = Input.model_validate({"public": {"quantity": 4}, "items": [{"quantity": 5}], **extras})
+    assert dto.model_extra == extras
+    assert dto.metadata.count == 4 and dto.details[0].count == 5
+    row = PricedRecord.from_pydantic(dto)
+    assert dto.model_extra == extras
+    row.save()
+    row.refresh_from_db()
+    assert row.metadata == dto.metadata.model_dump()
+    assert row.details == [dto.details[0].model_dump()]
+
+
+def test_extra_does_not_supply_excluded_json_column():
+    class Input(BaseModel):
+        model_config = ConfigDict(serialize_by_alias=True, extra="allow")
+        metadata: dict[str, int] = Field(alias="public", exclude=True)
+
+    original = Input.model_validate({"public": {"value": 4}, "metadata": {"value": 9}})
+    row = PricedRecord.from_pydantic(original)
+    assert row.metadata == {}
+    assert original.model_extra == {"metadata": {"value": 9}}

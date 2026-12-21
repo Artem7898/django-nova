@@ -247,7 +247,16 @@ def schema_to_model(
         if field.get_internal_type() == "JSONField":
             # Dump each supplied column independently: two output aliases can
             # collide. Forcing by_alias=False would also rewrite nested JSON.
-            data = schema.model_dump(include={field.name}, exclude_unset=True)
+            column = schema
+            if schema.model_extra and field.name in schema.model_extra:
+                # An alias can leave a second value under the field name in
+                # extras. Pydantic includes both, even for an excluded field.
+                # Remove only this collision from a copy, keeping serializers
+                # and their other inputs intact.
+                column = schema.model_copy()
+                if column.model_extra is not None:
+                    del column.model_extra[field.name]
+            data = column.model_dump(include={field.name}, exclude_unset=True)
             alias = type(schema).model_fields[field.name].serialization_alias
             if field.name in data:
                 kwargs[field.name] = data[field.name]
