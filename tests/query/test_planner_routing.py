@@ -411,3 +411,104 @@ def test_reverse_one_to_one_keeps_the_parent_key_when_a_join_moves_to_prefetch(s
                         )
                 assert len(primary) == 0
                 assert len(replica) == 2
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("path", ["guest", "guest-attr", "entries"])
+@override_settings(DATABASE_ROUTERS=["nova.db.router.NovaDatabaseRouter"])
+@isolate_apps("tests")
+def test_nested_prefetch_keeps_foreign_key_in_intermediate_projection(path):
+    class EntrySchema(BaseModel):
+        name: str
+        guest: AgencySchema
+
+    item_type = EntrySchema if path == "entries" else AgencySchema
+    schema = create_model("GroupSchema", entries=(list[item_type], ...))
+
+    class Group(NovaModel):
+        name = models.CharField(max_length=32)
+        async_objects = AsyncNovaManager()
+        _nova_config = NovaConfig(pydantic_schema=schema)
+
+        class Meta:
+            app_label = "tests"
+
+    class Guest(NovaModel):
+        name = models.CharField(max_length=32)
+
+        class Meta:
+            app_label = "tests"
+
+    class Entry(NovaModel):
+        group = models.ForeignKey(Group, related_name="entries", on_delete=models.CASCADE)
+        guest = models.ForeignKey(Guest, on_delete=models.CASCADE)
+        name = models.CharField(max_length=32)
+        notes = models.TextField(default="")
+
+        class Meta:
+            app_label = "tests"
+
+    def projected(manager, method, prefix=""):
+        if method == "only":
+            return manager.only(prefix + "name")
+        return manager.defer(prefix + "guest_id", prefix + "notes")
+
+    def prepare(method, leaf_db):
+        if path == "entries":
+            entries = Entry.objects.using("replica").filter(pk=1).annotate(marker=models.Value(7))
+            return models.Prefetch("entries", queryset=projected(entries, method))
+        guests = Guest.objects.using(leaf_db).annotate(marker=models.Value(7))
+        return models.Prefetch(
+            "entries__guest", queryset=guests, to_attr="person" if path == "guest-attr" else None
+        )
+
+    def query(manager, method, custom):
+        qs = manager.all().prefetch_related(custom)
+        return qs if path == "entries" else projected(qs, method, "entries__")
+
+    def check(row, leaf_db):
+        (entry,) = row.entries.all()
+        assert entry.name == entry._state.db == "replica"
+        assert entry.guest_id == 1
+        assert entry.get_deferred_fields() == {"notes"}
+        guest = entry.person if path == "guest-attr" else entry.guest
+        assert guest.name == "A-" + leaf_db
+        assert guest._state.db == leaf_db
+        assert (entry if path == "entries" else guest).marker == 7
+        if path == "guest-attr":
+            assert not Entry._meta.get_field("guest").is_cached(entry)
+
+    async def read(method, custom, leaf_db):
+        qs = query(Group.async_objects.db_manager("replica"), method, custom)
+        (row,) = await qs.aauto().alist()
+        check(row, leaf_db)
+
+    with replicated_tables(Group, Guest, Entry):
+        for db in ("default", "replica"):
+            Group.objects.using(db).bulk_create([Group(pk=1, name=db)])
+            Guest.objects.using(db).bulk_create(
+                [Guest(pk=i, name=name + "-" + db) for i, name in enumerate("AB", 1)]
+            )
+            Entry.objects.using(db).bulk_create(
+                [Entry(pk=1, group_id=1, guest_id=1 if db == "replica" else 2, name=db)]
+            )
+
+        for method in ("only", "defer"):
+            for leaf_db in ("replica",) if path == "entries" else ("replica", "default"):
+                custom = prepare(method, leaf_db)
+                original = custom.queryset
+                projection = original.query.deferred_loading
+                for asynchronous in (False, True):
+                    with (
+                        CaptureQueriesContext(connection) as primary,
+                        CaptureQueriesContext(connections["replica"]) as replica,
+                    ):
+                        if asynchronous:
+                            async_to_sync(read)(method, custom, leaf_db)
+                        else:
+                            qs = query(Group.objects.using("replica"), method, custom)
+                            check(qs.auto().get(), leaf_db)
+                    assert len(primary) == int(leaf_db == "default")
+                    assert len(primary) + len(replica) == 3
+                    assert custom.queryset is original
+                    assert original.query.deferred_loading == projection
