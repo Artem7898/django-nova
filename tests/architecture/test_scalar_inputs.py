@@ -2,6 +2,7 @@
 
 import pytest
 from django.db import models
+from django.test.utils import isolate_apps
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_serializer
 
 from nova import NovaConfig, NovaModel, TypedField
@@ -185,3 +186,24 @@ def test_extra_does_not_supply_excluded_json_column():
     row = PricedRecord.from_pydantic(original)
     assert row.metadata == {}
     assert original.model_extra == {"metadata": {"value": 9}}
+
+
+@isolate_apps()
+def test_generated_column_is_absent_before_insert():
+    class DoubledInput(BaseModel):
+        value: int
+        total: int | None
+
+    class Doubled(NovaModel):
+        value = models.IntegerField()
+        total = models.GeneratedField(
+            expression=models.F("value") * 2, output_field=models.IntegerField(), db_persist=True
+        )
+        _nova_config = NovaConfig(pydantic_schema=DoubledInput)
+
+        class Meta:
+            app_label = "scalar_inputs"
+
+    row = Doubled(value=4)
+    assert row.to_dict() == {"value": 4, "total": None}
+    assert row.to_pydantic() == DoubledInput(value=4, total=None)

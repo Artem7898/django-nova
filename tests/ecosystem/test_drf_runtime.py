@@ -920,3 +920,21 @@ def test_late_reference_to_non_primary_field_is_checked(monkeypatch):
     assert row.owner_id == ""
     row.save()
     assert DrfLinkedByNameRecord.objects.get().to_pydantic().owner == owner.name
+
+
+def test_plain_dictionary_does_not_load_unselected_matching_key(
+    monkeypatch, django_assert_num_queries
+):
+    class Identity(BaseModel):
+        id: int
+
+    class Reference(BaseModel):
+        owner: Identity
+
+    monkeypatch.setattr(DrfLinkedByNameRecord._nova_config, "pydantic_schema", Reference)
+    owner = DrfOwner.objects.create(name="Ada")
+    DrfLinkedByNameRecord.objects.create(title="Item", owner=owner)
+    row = DrfLinkedByNameRecord.objects.select_related("owner").defer("owner__name").get()
+    with django_assert_num_queries(0):
+        assert row.to_dict() == {"owner": {"id": owner.pk}}
+    assert "name" in row.owner.get_deferred_fields()
