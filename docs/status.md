@@ -13,15 +13,15 @@ SQLite run may execute different sets of tests.
 Use the [verification guide](testing.md) to refresh the report and interpret skips.
 Keep the source revision, command, dependency versions, and coverage XML together.
 
-The 0.7.1 release checks used CPython 3.12 with PostgreSQL, Redis and
-Memcached. **2,906 tests passed** with no failures or skips. Coverage reached
-**92.60%** of lines (4,465 of 4,822) and **83.83%** of branches (1,363 of
-1,626). Combined coverage was **90.38%**.
+The 0.7.2 release checks used CPython 3.12 with PostgreSQL, Redis and
+Memcached. **3,468 tests passed** with no failures or skips. Coverage reached
+**94.28%** of lines (5,089 of 5,398) and **88.08%** of branches (1,677 of
+1,904). Combined coverage was **92.66%**.
 
-При проверке версии 0.7.1 на CPython 3.12 с PostgreSQL, Redis и Memcached
-прошли **2 906 тестов** без ошибок и пропусков. Покрытие строк составило
-**92,60%** (4 465 из 4 822), ветвей — **83,83%** (1 363 из 1 626).
-Общее покрытие составило **90,38%**.
+При проверке версии 0.7.2 на CPython 3.12 с PostgreSQL, Redis и Memcached
+прошли **3 468 тестов** без ошибок и пропусков. Покрытие строк составило
+**94,28%** (5 089 из 5 398), ветвей — **88,08%** (1 677 из 1 904).
+Общее покрытие составило **92,66%**.
 
 To reproduce the snapshot, start the three services and run the
 [full verification commands](testing.md). These commands also check the
@@ -44,8 +44,8 @@ generated status and the README badge.
   the 85% target. This is a module-level result, not whole-project coverage.
 - [DRF adapter](drf.md): real serializer/ORM creation and updates, partial updates,
   defaults, field rules, foreign keys, uploads, validation errors, and viewset
-  integration. The focused SQLite suite measures 94% combined line-and-branch
-  coverage, above the 85% target; the full service run confirms 94%.
+  integration. The many-to-many checks cover submitted integer keys,
+  explicit save overrides and unchanged links after a rejected update.
 
 ## Remaining work order
 

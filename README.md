@@ -17,17 +17,18 @@ tasks, and optional OpenTelemetry tracing.
 [Coverage report](STATUS.md) ·
 [Roadmap](ROADMAP.md)
 
-[![Coverage](https://img.shields.io/badge/coverage-94.2%25-brightgreen.svg)](STATUS.md)
+[![Coverage](https://img.shields.io/badge/coverage-94.3%25-brightgreen.svg)](STATUS.md)
 
 > **Development status: Beta.** This README describes the current development
 > workflow and the reviewed source implementation. Recent source changes may not
 > yet be included in the published PyPI package. Check the
 > [changelog](CHANGELOG.md) and the version you install before adopting an API.
 
-**Upgrading to 0.7.1**
+**Upgrading to 0.7.2**
 
-Check your cache settings, Redis connection and validation error handling
-before deploying. [Upgrade guide · Инструкция по переходу](https://github.com/Artem7898/django-nova/blob/v0.7.1/docs/upgrade-0.7.1.md).
+Review many-to-many updates, partial saves and reads from replicas. On PATCH,
+omit a relation to keep its links. Use `[]` to clear it when the field allows
+an empty list. [Upgrade guide · Инструкция по переходу](https://github.com/Artem7898/django-nova/blob/v0.7.2/docs/upgrade-0.7.2.md).
 
 ## Used in AI Agents Platform
 

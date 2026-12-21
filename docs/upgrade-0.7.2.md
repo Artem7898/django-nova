@@ -66,6 +66,51 @@ staging environment before changing all readers and writers.
   without a readable span status, a failed task attempt now retains `ERROR`
   even if a later retry succeeds.
 
+### Many-to-many imports
+
+Check clients sending integer IDs to [generated DRF
+serializers](drf.md#integer-many-to-many-keys). Compare previously imported
+links with the original files if they contained fractions, blanks or unknown
+IDs. The upgrade cannot reconstruct the original selection.
+
+If you already use `django-import-export`, select Nova's internal widget
+explicitly on the resource. It was tested with `django-import-export==4.4.8`.
+This package is optional. The private module is outside Nova's stable API.
+Existing resources continue to use their configured widgets.
+
+```python
+from import_export import fields, resources
+from nova.ecosystem._import_export import IntegerManyToManyWidget
+
+from .models import Article, Tag
+
+
+class ArticleResource(resources.ModelResource):
+    tags = fields.Field(
+        column_name="tags",
+        attribute="tags",
+        widget=IntegerManyToManyWidget(Tag),
+    )
+
+    class Meta:
+        model = Article
+        fields = ("id", "title", "tags")
+
+
+def import_articles(dataset):
+    return ArticleResource().import_data(
+        dataset, use_transactions=True, rollback_on_validation_errors=True
+    )
+```
+
+Use this widget only with integer primary keys. It accepts `7`, `" 7 "`,
+`"1, 7"` and lists of keys. ID `0` is looked up like any other ID. Omit the
+column to retain links. Only an explicit empty list clears links in
+replacement mode. A blank cell, a fractional number, `"1.0"` or an unknown ID
+rejects the selection. An empty CSV cell cannot express a clear operation.
+Import resources save scalar fields before M2M fields. The two transaction
+options in this example roll back the entire dataset on validation errors.
+
 ## Подготовка к переходу с 0.7.1
 
 Изменения не требуют миграции схемы Django. Проверьте эти сценарии на
@@ -133,3 +178,24 @@ staging environment before changing all readers and writers.
 - Проверьте закрытие асинхронного клиента в том цикле событий, где работал
   Redis. Если адаптер трассировки не даёт прочитать статус интервала, ошибка
   отдельной попытки теперь сохраняет статус `ERROR` и при успешном повторе.
+
+### Импорт связей многие ко многим
+
+Проверьте передачу ключей в [сериализаторы DRF](drf.md#integer-many-to-many-keys).
+Если в ранее импортированных файлах встречались дробные значения, пустые
+ячейки или неизвестные ключи, сверьте связи с исходными данными. Обновление
+не восстанавливает прежний выбор автоматически.
+
+Для импорта подключите `IntegerManyToManyWidget` в ресурсе, как в
+[примере выше](#many-to-many-imports). Виджет находится во внутреннем
+модуле вне стабильного API Nova. Он проверен с необязательным пакетом
+`django-import-export==4.4.8`. Существующие ресурсы продолжают
+использовать выбранные в них виджеты.
+
+Виджет предназначен для целочисленных первичных ключей. Допустимы `7`,
+`" 7 "`, `"1, 7"` и списки ключей. Ключ `0` проверяется наравне с остальными.
+Пропустите колонку для сохранения связей. В режиме замены только явный
+пустой список очищает связи. Пустая ячейка CSV, дробное число, `"1.0"`
+или неизвестный ключ приводят к отказу. Ресурс сохраняет простые поля
+раньше связей M2M. Чтобы при ошибке проверки откатить весь набор данных,
+используйте вместе `use_transactions=True` и `rollback_on_validation_errors=True`.
