@@ -285,7 +285,7 @@
   <span class="md-ellipsis">
     
   
-    Preparing for 0.7.2
+    Upgrading to 0.7.2
   
 
     
@@ -1417,14 +1417,14 @@ and pytest's <code>skipped</code> count refers to test cases. A full service run
 SQLite run may execute different sets of tests.</p>
 <p>Use the <a href="../testing/">verification guide</a> to refresh the report and interpret skips.
 Keep the source revision, command, dependency versions, and coverage XML together.</p>
-<p>The 0.7.1 release checks used CPython 3.12 with PostgreSQL, Redis and
-Memcached. <strong>2,906 tests passed</strong> with no failures or skips. Coverage reached
-<strong>92.60%</strong> of lines (4,465 of 4,822) and <strong>83.83%</strong> of branches (1,363 of
-1,626). Combined coverage was <strong>90.38%</strong>.</p>
-<p>При проверке версии 0.7.1 на CPython 3.12 с PostgreSQL, Redis и Memcached
-прошли <strong>2 906 тестов</strong> без ошибок и пропусков. Покрытие строк составило
-<strong>92,60%</strong> (4 465 из 4 822), ветвей — <strong>83,83%</strong> (1 363 из 1 626).
-Общее покрытие составило <strong>90,38%</strong>.</p>
+<p>The 0.7.2 release checks used CPython 3.12 with PostgreSQL, Redis and
+Memcached. <strong>3,468 tests passed</strong> with no failures or skips. Coverage reached
+<strong>94.28%</strong> of lines (5,089 of 5,398) and <strong>88.08%</strong> of branches (1,677 of
+1,904). Combined coverage was <strong>92.66%</strong>.</p>
+<p>При проверке версии 0.7.2 на CPython 3.12 с PostgreSQL, Redis и Memcached
+прошли <strong>3 468 тестов</strong> без ошибок и пропусков. Покрытие строк составило
+<strong>94,28%</strong> (5 089 из 5 398), ветвей — <strong>88,08%</strong> (1 677 из 1 904).
+Общее покрытие составило <strong>92,66%</strong>.</p>
 <p>To reproduce the snapshot, start the three services and run the
 <a href="../testing/">full verification commands</a>. These commands also check the
 generated status and the README badge.</p>
@@ -1445,8 +1445,8 @@ generated status and the README badge.</p>
   the 85% target. This is a module-level result, not whole-project coverage.</li>
 <li><a href="../drf/">DRF adapter</a>: real serializer/ORM creation and updates, partial updates,
   defaults, field rules, foreign keys, uploads, validation errors, and viewset
-  integration. The focused SQLite suite measures 94% combined line-and-branch
-  coverage, above the 85% target; the full service run confirms 94%.</li>
+  integration. The many-to-many checks cover submitted integer keys,
+  explicit save overrides and unchanged links after a rejected update.</li>
 </ul>
 <h2 id="remaining-work-order">Remaining work order</h2>
 <ol>

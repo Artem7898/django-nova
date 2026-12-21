@@ -25,7 +25,7 @@
     
     
       
-        <title>Preparing for 0.7.2 - Django Nova</title>
+        <title>Upgrading to 0.7.2 - Django Nova</title>
       
     
     
@@ -104,7 +104,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Preparing for 0.7.2
+              Upgrading to 0.7.2
             
           </span>
         </div>
@@ -294,7 +294,7 @@
   <span class="md-ellipsis">
     
   
-    Preparing for 0.7.2
+    Upgrading to 0.7.2
   
 
     
@@ -312,7 +312,7 @@
   <span class="md-ellipsis">
     
   
-    Preparing for 0.7.2
+    Upgrading to 0.7.2
   
 
     
@@ -371,6 +371,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#many-to-many-imports" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Many-to-many imports
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -404,6 +415,17 @@
     <span class="md-ellipsis">
       
         Проверки существующих данных
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Импорт связей многие ко многим
       
     </span>
   </a>
@@ -1454,6 +1476,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#many-to-many-imports" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Many-to-many imports
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1487,6 +1520,17 @@
     <span class="md-ellipsis">
       
         Проверки существующих данных
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Импорт связей многие ко многим
       
     </span>
   </a>
@@ -1584,6 +1628,45 @@ staging environment before changing all readers and writers.</p>
   without a readable span status, a failed task attempt now retains <code>ERROR</code>
   even if a later retry succeeds.</li>
 </ul>
+<h3 id="many-to-many-imports">Many-to-many imports</h3>
+<p>Check clients sending integer IDs to <a href="../drf/#integer-many-to-many-keys">generated DRF
+serializers</a>. Compare previously imported
+links with the original files if they contained fractions, blanks or unknown
+IDs. The upgrade cannot reconstruct the original selection.</p>
+<p>If you already use <code>django-import-export</code>, select Nova's internal widget
+explicitly on the resource. It was tested with <code>django-import-export==4.4.8</code>.
+This package is optional. The private module is outside Nova's stable API.
+Existing resources continue to use their configured widgets.</p>
+<pre><code class="language-python">from import_export import fields, resources
+from nova.ecosystem._import_export import IntegerManyToManyWidget
+
+from .models import Article, Tag
+
+
+class ArticleResource(resources.ModelResource):
+    tags = fields.Field(
+        column_name=&quot;tags&quot;,
+        attribute=&quot;tags&quot;,
+        widget=IntegerManyToManyWidget(Tag),
+    )
+
+    class Meta:
+        model = Article
+        fields = (&quot;id&quot;, &quot;title&quot;, &quot;tags&quot;)
+
+
+def import_articles(dataset):
+    return ArticleResource().import_data(
+        dataset, use_transactions=True, rollback_on_validation_errors=True
+    )
+</code></pre>
+<p>Use this widget only with integer primary keys. It accepts <code>7</code>, <code>" 7 "</code>,
+<code>"1, 7"</code> and lists of keys. ID <code>0</code> is looked up like any other ID. Omit the
+column to retain links. Only an explicit empty list clears links in
+replacement mode. A blank cell, a fractional number, <code>"1.0"</code> or an unknown ID
+rejects the selection. An empty CSV cell cannot express a clear operation.
+Import resources save scalar fields before M2M fields. The two transaction
+options in this example roll back the entire dataset on validation errors.</p>
 <h2 id="071">Подготовка к переходу с 0.7.1</h2>
 <p>Изменения не требуют миграции схемы Django. Проверьте эти сценарии на
 тестовой среде до обновления всех процессов чтения и записи.</p>
@@ -1651,6 +1734,23 @@ staging environment before changing all readers and writers.</p>
   Redis. Если адаптер трассировки не даёт прочитать статус интервала, ошибка
   отдельной попытки теперь сохраняет статус <code>ERROR</code> и при успешном повторе.</li>
 </ul>
+<h3 id="_3">Импорт связей многие ко многим</h3>
+<p>Проверьте передачу ключей в <a href="../drf/#integer-many-to-many-keys">сериализаторы DRF</a>.
+Если в ранее импортированных файлах встречались дробные значения, пустые
+ячейки или неизвестные ключи, сверьте связи с исходными данными. Обновление
+не восстанавливает прежний выбор автоматически.</p>
+<p>Для импорта подключите <code>IntegerManyToManyWidget</code> в ресурсе, как в
+<a href="#many-to-many-imports">примере выше</a>. Виджет находится во внутреннем
+модуле вне стабильного API Nova. Он проверен с необязательным пакетом
+<code>django-import-export==4.4.8</code>. Существующие ресурсы продолжают
+использовать выбранные в них виджеты.</p>
+<p>Виджет предназначен для целочисленных первичных ключей. Допустимы <code>7</code>,
+<code>" 7 "</code>, <code>"1, 7"</code> и списки ключей. Ключ <code>0</code> проверяется наравне с остальными.
+Пропустите колонку для сохранения связей. В режиме замены только явный
+пустой список очищает связи. Пустая ячейка CSV, дробное число, <code>"1.0"</code>
+или неизвестный ключ приводят к отказу. Ресурс сохраняет простые поля
+раньше связей M2M. Чтобы при ошибке проверки откатить весь набор данных,
+используйте вместе <code>use_transactions=True</code> и <code>rollback_on_validation_errors=True</code>.</p>
 
 
 
