@@ -28,6 +28,13 @@ def pending_reference(instance: models.Model, field: models.Field[Any, Any]) -> 
     return None
 
 
+def _check_reference_key(key: Any, target: models.Field[Any, Any], owner: models.Model) -> None:
+    """Compare the referenced column, including equivalent input forms of a key."""
+    current = getattr(owner, target.attname)
+    if key != current and target.to_python(key) != target.to_python(current):
+        raise ValueError("The related object no longer matches the foreign key.")
+
+
 def _serialize_value(
     field: models.Field[Any, Any],
     value: Any,
@@ -116,10 +123,7 @@ def _model_to_dict(
                 # key. Its save-time cache check runs after Nova validation.
                 key = getattr(instance, field.attname)
                 if key is not None:  # An assigned unsaved object can acquire its key later.
-                    target: models.Field[Any, Any] = cast(Any, field).target_field
-                    current = getattr(related, target.attname)
-                    if key != current and target.to_python(key) != target.to_python(current):
-                        raise ValueError("The related object no longer matches the foreign key.")
+                    _check_reference_key(key, cast(Any, field).target_field, related)
 
             result[field.name] = _model_to_dict(
                 related,
@@ -138,11 +142,19 @@ def _model_to_dict(
         if name in result or name in exclude:
             continue
         nested_schema = _get_nested_schema(schema_field.annotation)
-        if nested_schema is None or not isinstance(
-            prefetch_field(type(instance), name), models.OneToOneRel
-        ):
+        if nested_schema is None:
+            continue
+        reverse = prefetch_field(type(instance), name)
+        if not isinstance(reverse, models.OneToOneRel):
             continue
         related = getattr(instance, name, None)
+        if from_attributes and related is not None:
+            # Reassigning a profile can leave the old owner's reverse cache
+            # populated. Assignment loads the FK even for a deferred profile.
+            # Do not fetch an unmodified column omitted from a joined read.
+            link = cast(Any, reverse).field
+            if link.attname in vars(related):
+                _check_reference_key(getattr(related, link.attname), link.target_field, instance)
         result[name] = (
             _model_to_dict(
                 related,
