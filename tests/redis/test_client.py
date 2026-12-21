@@ -24,6 +24,14 @@ def reset_clients() -> None:
     redis_client.reset_redis_clients()
 
 
+def _client_events(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
+    return [
+        record
+        for record in caplog.records
+        if record.name == redis_client.__name__ and record.levelno >= logging.INFO
+    ]
+
+
 def test_get_redis_client_returns_singleton(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -274,7 +282,10 @@ def test_close_redis_clients_handles_missing_close_method(
 
     redis_client.close_redis_clients()
 
-    assert "does not provide a close()" in caplog.text
+    (warning,) = _client_events(caplog)
+    assert warning.levelno == logging.WARNING
+    assert warning.getMessage().casefold().startswith("sync redis ")
+    assert "does not provide a close()" in warning.getMessage()
 
     assert redis_client._sync_client is None
     assert redis_client._async_client is async_client
@@ -307,14 +318,14 @@ async def test_aclose_redis_clients_awaits_async_close() -> None:
         nonlocal closed
         closed = True
 
-    client = MagicMock(name="async-client")
-    client.aclose = aclose
+    client = SimpleNamespace(aclose=aclose, close=AsyncMock())
 
     redis_client.set_async_redis_client(client)
 
     await redis_client.aclose_redis_clients()
 
     assert closed is True
+    client.close.assert_not_called()
     assert redis_client._async_client is None
 
 
@@ -362,22 +373,30 @@ async def test_redis_lifecycle_logs_omit_credentials(monkeypatch, caplog, asynch
     monkeypatch.setattr(redis_client, "NovaSettings", lambda: settings)
     module = MagicMock()
     monkeypatch.setattr(redis_client, "aioredis" if asynchronous else "redis", module)
+    pool = SimpleNamespace(disconnect=AsyncMock() if asynchronous else MagicMock())
     monkeypatch.setattr(
-        redis_client, "_get_async_pool" if asynchronous else "_get_sync_pool", object
+        redis_client, "_get_async_pool" if asynchronous else "_get_sync_pool", lambda: pool
     )
     try:
         if asynchronous:
             client = redis_client.get_async_redis_client()
+            assert redis_client.get_async_redis_client() is client
             client.aclose.side_effect = RuntimeError(settings.redis_url)
             with pytest.raises(RuntimeError, match=marker):
                 await redis_client.aclose_redis_clients()
         else:
             client = redis_client.get_redis_client()
+            assert redis_client.get_redis_client() is client
             client.close.side_effect = RuntimeError(settings.redis_url)
             redis_client.close_redis_clients()
 
-        assert "Initializing" in caplog.text
-        assert "Error closing" in caplog.text
+        started, failed = _client_events(caplog)
+        kind = "Async" if asynchronous else "Sync"
+        assert started.levelno == logging.INFO
+        assert started.getMessage().startswith("Initializing ")
+        assert f"{kind} Redis" in started.getMessage()
+        assert failed.levelno == logging.ERROR
+        assert failed.getMessage().startswith(f"Error closing {kind} Redis")
         assert marker not in caplog.text
     finally:
         redis_client.reset_redis_clients()
@@ -495,6 +514,37 @@ async def test_injected_redis_5_client_controls_pool_shutdown(owns_pool: bool) -
     close.assert_awaited_once_with()
     assert disconnect.await_count == int(owns_pool)
     assert redis_client.get_async_redis_client() is not legacy
+
+
+async def test_injected_legacy_close_failure_allows_retry() -> None:
+    close = AsyncMock(side_effect=[OSError("busy"), None])
+    client = SimpleNamespace(close=close)
+    redis_client.set_async_redis_client(client)
+
+    with pytest.raises(OSError, match="busy"):
+        await redis_client.aclose_redis_clients()
+    assert redis_client.get_async_redis_client() is client
+    await redis_client.aclose_redis_clients()
+    assert close.await_count == 2
+    assert redis_client._async_client is None
+
+
+async def test_injected_sync_close_is_never_called_on_the_event_loop(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    client = SimpleNamespace(close=MagicMock())
+    redis_client.set_async_redis_client(client)
+    await redis_client.aclose_redis_clients()
+    (warning,) = _client_events(caplog)
+    assert warning.levelno == logging.WARNING
+    assert warning.getMessage().casefold().startswith("async redis ")
+    assert "aclose()" in warning.getMessage()
+    assert redis_client.get_async_redis_client() is client
+
+    client.aclose = AsyncMock()
+    await redis_client.aclose_redis_clients()
+    client.aclose.assert_awaited_once_with()
+    client.close.assert_not_called()
 
 
 def test_sync_shutdown_releases_owned_pool_even_if_close_fails() -> None:
@@ -640,18 +690,21 @@ async def test_reinstalling_same_singletons_preserves_ownership_and_reports_shut
     asynchronous = redis_client.get_async_redis_client()
     redis_client.set_sync_redis_client(sync)
     redis_client.set_async_redis_client(asynchronous)
+    caplog.clear()
     with (
         patch.object(sync.connection_pool, "disconnect") as sync_disconnect,
         patch.object(asynchronous.connection_pool, "disconnect") as async_disconnect,
         caplog.at_level("INFO", logger=redis_client.__name__),
     ):
-        redis_client.close_redis_clients()
-        await redis_client.aclose_redis_clients()
+        for _ in range(2):
+            redis_client.close_redis_clients()
+            await redis_client.aclose_redis_clients()
         sync_disconnect.assert_called_once_with()
         async_disconnect.assert_awaited_once_with()
-    messages = [r.getMessage() for r in caplog.records if r.name == redis_client.__name__]
-    for kind in ("Sync", "Async"):
-        assert any(f"{kind} Redis" in message and "closed" in message for message in messages)
+    for kind, event in zip(("Sync", "Async"), _client_events(caplog), strict=True):
+        assert event.levelno == logging.INFO
+        assert event.getMessage().startswith(f"{kind} Redis ")
+        assert "closed" in event.getMessage()
 
 
 async def test_unavailable_legacy_close_keeps_owned_async_pool_for_recovery(
