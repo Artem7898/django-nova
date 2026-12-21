@@ -460,3 +460,53 @@ def test_overridden_foreign_key_hooks_are_preserved(records, method):
 
     with pytest.raises(NovaValidationError, match="parent=invalid_choice"):
         CustomAssignment(parent_id=1).save(using=OTHER)
+
+
+def test_standalone_validation_uses_the_loaded_database_for_a_foreign_key(references):
+    from nova.validation.unified import validate_model_instance
+
+    record, assignment = references
+    record.objects.using(OTHER).create(**values("active"))
+    assignment.objects.using(OTHER).create(parent_id="active", note="stored")
+    item = assignment.objects.using(OTHER).get()
+    with CaptureQueriesContext(connection) as unexpected:
+        validate_model_instance(item)
+        record.objects.using(OTHER).update(number=0)
+        with pytest.raises(NovaValidationError, match="parent=invalid"):
+            validate_model_instance(item)
+    assert not unexpected.captured_queries
+
+
+def test_foreign_key_limit_uses_the_managers_write_database(records):
+    class ScopeManager(models.Manager):
+        def get_queryset(self):
+            return super().get_queryset().annotate(active_scope=models.Value(self.db))
+
+    class Account(models.Model):
+        scope = models.CharField(max_length=32)
+        objects = ScopeManager()
+
+        class Meta:
+            app_label = "tests"
+            base_manager_name = "objects"
+
+    class Invoice(NovaModel):
+        account = models.ForeignKey(
+            Account, on_delete=models.CASCADE, limit_choices_to={"scope": models.F("active_scope")}
+        )
+
+        class Meta:
+            app_label = "tests"
+
+    with connections[OTHER].schema_editor() as editor:
+        editor.create_model(Account)
+        editor.create_model(Invoice)
+
+    local = Account.objects.using(OTHER).create(scope=OTHER)
+    foreign = Account.objects.using(OTHER).create(scope="default")
+    with CaptureQueriesContext(connection) as unexpected:
+        Invoice(account_id=local.pk).save(using=OTHER)
+        with pytest.raises(NovaValidationError, match="account=invalid"):
+            Invoice(account_id=foreign.pk).save(using=OTHER)
+    assert not unexpected.captured_queries
+    assert Invoice.objects.using(OTHER).get().account_id == local.pk
