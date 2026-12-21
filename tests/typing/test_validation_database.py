@@ -403,6 +403,46 @@ def test_partial_save_checks_the_stored_reference_in_the_target(references):
     assert assignment.objects.using(OTHER).get().note == "old"
 
 
+def test_save_supplies_model_and_instance_to_write_router(records):
+    record, _ = records
+    item = record(**values("new"))
+
+    class InstanceRouter:
+        def db_for_write(self, model, **hints):
+            return OTHER if model is record and hints.get("instance") is item else "default"
+
+    with override_settings(DATABASE_ROUTERS=[InstanceRouter()]):
+        item.save()
+    assert record.objects.using(OTHER).get().code == "new"
+    assert not record.objects.exists()
+
+
+@pytest.mark.parametrize("column", ["parent", "parent_id"])
+def test_repair_deferred_fk_by_name_or_attname(references, column):
+    record, assignment = references
+    parents = record.objects.using(OTHER)
+    parents.create(**values("old"))
+    parents.create(**values("new"))
+    rows = assignment.objects.using(OTHER)
+    rows.create(parent_id="old", note="original")
+    parents.filter(code="old").update(number=0)  # No longer meets limit_choices_to.
+
+    item = rows.only("note").get()
+    assert "parent_id" in item.get_deferred_fields()
+    item.parent_id = "new"
+    item.note = "draft"
+    item.save(using=OTHER, update_fields=iter([column]))
+    stored = rows.get()
+    assert (stored.parent_id, stored.note) == ("new", "original")
+    assert item.note == "draft"
+    # A generated scalar DTO must not traverse the foreign key.
+    with CaptureQueriesContext(connections[OTHER]) as queries:
+        payload = stored.to_dict()
+    assert not queries.captured_queries
+    assert "parent" not in payload
+    assert payload["note"] == "original"
+
+
 @pytest.mark.parametrize("method", ["clean", "validate"])
 def test_overridden_foreign_key_hooks_are_preserved(records, method):
     record, _ = records

@@ -9,7 +9,7 @@ from django.core.files.storage import InMemoryStorage
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import connection, models
-from django.test.utils import CaptureQueriesContext
+from django.test.utils import CaptureQueriesContext, isolate_apps
 
 from nova import NovaModel, TypedField
 from nova.core.exceptions import NovaValidationError
@@ -350,3 +350,52 @@ if connection.vendor == "postgresql":
         assert model.objects.get().version == 1
         item.save(update_fields=["version", "events"])
         assert model.objects.get().events[0]["ok"] is True
+
+
+def test_deep_copy_uses_both_field_codecs(monkeypatch):
+    class AmountDecoder(json.JSONDecoder):
+        def __init__(self, *args, **kwargs):
+            def convert(obj):
+                return {"amount": Decimal(obj["amount"])}
+
+            super().__init__(*args, object_hook=convert, **kwargs)
+
+    field = JsonMirror._meta.get_field("data")
+    monkeypatch.setattr(field, "encoder", DjangoJSONEncoder)
+    monkeypatch.setattr(field, "decoder", AmountDecoder)
+    payload = {"amount": Decimal("1.25")}
+    for _ in range(525):
+        payload = [payload]
+
+    item = JsonMirror.objects.create(quantity=1, data=payload)
+    observed = []
+
+    def check_amount(self):
+        value = self.data
+        while isinstance(value, list):
+            (value,) = value
+        observed.append(value["amount"])
+
+    monkeypatch.setattr(JsonMirror, "clean", check_amount)
+    item.save(update_fields=["data"])
+    assert observed == [Decimal("1.25"), Decimal("1.25")]
+
+
+@isolate_apps()
+def test_nested_array_snapshot_preserves_types_and_order_without_database():
+    from django.contrib.postgres.fields import ArrayField
+
+    class Matrix(NovaModel):
+        values = TypedField(ArrayField(ArrayField(TypedField(models.JSONField()))))
+
+        class Meta:
+            app_label = "tests"
+
+    item = Matrix(values=[[{"ok": 1, "key": "x"}, "second"]])
+    before = item._partial_update_values()
+    item.values = (({"key": "x", "ok": 1}, "second"),)
+    assert item._partial_update_values() == before
+    item.values[0][0]["ok"] = True
+    assert item._partial_update_values() != before
+    item.values = [["second", {"ok": 1, "key": "x"}]]
+    assert item._partial_update_values() != before

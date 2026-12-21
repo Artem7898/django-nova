@@ -409,6 +409,12 @@ class TestDjangoValidationBoundary:
         assert exc_info.value.__cause__ is None
         assert exc_info.value.__context__ is None
 
+    def test_standalone_constraint_validation_respects_excluded_fields(self) -> None:
+        invalid = ConstraintModel(age=16)
+        invalid.validate_constraints(exclude={"age"})
+        with pytest.raises(DjangoValidationError):
+            invalid.validate_constraints()
+
     def test_check_constraint_violation_is_rejected(self) -> None:
         invalid = ConstraintModel(age=16)
 
