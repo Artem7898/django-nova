@@ -103,6 +103,76 @@ use `bio` in the schema. Django uses `profile` to build the join.
 `related_query_name="profile"` укажите в схеме `bio`. Для построения
 соединения Django использует `profile`.
 
+### Matching rows on a replica
+
+A reverse one-to-one relation may use a unique column other than the
+primary key. For example, if `Bio.team` points to `Team.slug`, Nova
+keeps `slug` when the plan loads `bio` in a separate query. This also
+applies when a filter consumes the last available join.
+
+With a reverse join, `.auto()` retains both matching columns to validate
+the cached owner without an extra query. For a manual `select_related()`
+query, include both keys before changing a natural key in memory. If the
+child key is deferred, the cached object alone cannot reveal a change to
+the owner's key.
+
+On Django 5.0 and 5.1, prefetching a reverse foreign key assigns the
+parent to each child. If you put the child queryset on another database,
+the router can reject this assignment. Use the same alias for both
+levels unless your router explicitly permits this relation. Django 5.2
+populates the prefetch cache directly. Direct assignments still follow
+the router on all three versions.
+
+For a nested lookup, the intermediate row needs its own connecting key.
+The following query also loads `Entry.guest_id` on `replica`, even if the
+entry schema only requests `name`.
+
+```python
+from django.db.models import Prefetch
+
+teams = (
+    Team.objects.using("replica")
+    .only("name", "entries__name")
+    .prefetch_related(Prefetch("entries__guest", queryset=Guest.objects.using("replica")))
+    .auto()
+)
+```
+
+When checking this behavior, give the same entry different guest IDs in
+the two databases. Check the guest's identity and capture SQL on both
+connections. Counting queries on the replica alone can miss a deferred
+read on the default connection.
+
+### Сопоставление строк на реплике
+
+Обратная связь один к одному может использовать уникальный столбец
+вместо первичного ключа. Например, если `Bio.team` ссылается на
+`Team.slug`, Nova загружает `slug`, когда план выносит чтение `bio`
+в отдельный запрос. Это правило действует и тогда, когда последнее
+доступное соединение таблиц потребовалось для фильтра.
+
+Для обратного JOIN метод `.auto()` загружает оба ключа. Это позволяет
+проверить владельца в кэше без дополнительного SQL. При ручном
+`select_related()` выберите оба ключа до изменения естественного ключа
+в памяти. Если ключ дочерней строки отложен, по одному объекту в кэше
+нельзя обнаружить смену ключа владельца.
+
+В Django 5.0 и 5.1 при предзагрузке обратного внешнего ключа Django
+присваивает каждой дочерней записи родителя. Если для дочернего запроса
+выбрана другая база, маршрутизатор может отклонить присваивание.
+Выбирайте одну базу для обоих уровней, если маршрутизатор явно не
+разрешает такую связь. Django 5.2 заполняет кэш предзагрузки напрямую.
+Во всех трёх версиях прямое присваивание проверяет маршрутизатор.
+
+Для вложенной связи промежуточной записи нужен собственный ключ.
+В примере выше Nova загружает `Entry.guest_id` на `replica`, даже
+если схема записи запрашивает только `name`.
+
+Для проверки задайте разные значения `guest_id` у одной и той же
+записи в двух базах. Сверьте полученного гостя и SQL на обоих
+подключениях. Если считать запросы только на реплике, можно пропустить
+отложенную загрузку поля из основной базы.
+
 ## Optional collections
 
 Both `list[Item] | None` and `Optional[list[Item]]` request the same prefetch

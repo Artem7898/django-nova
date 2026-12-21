@@ -490,6 +490,28 @@ completed tests is detected changes divided by detected changes plus survivors.
 The two tools use different operators. Compare each with its own previous run
 and record the commit, module selection and number of generated changes.
 
+### PostgreSQL array checks
+
+SQLite cannot exercise the storage format of PostgreSQL arrays. In another
+fresh export, repeat the sync and mutmut installation above. Make sure port
+55432 is available. Run one worker so that mutations never share a test
+database. The following commands start and remove a temporary PostgreSQL
+server for this check.
+
+```bash
+set -e
+compose=(docker compose -p nova-partial-check -f compose.test.yaml)
+trap '"${compose[@]}" down' EXIT
+"${compose[@]}" up -d --wait postgres
+export DJANGO_SETTINGS_MODULE=tests.example_project.settings_postgres
+.venv/bin/python -m pytest -q tests/typing/test_partial_save_values.py
+.venv/bin/mutmut run --max-children 1 'nova.typing.models.x__partial_snapshot*'
+```
+
+Keep this result separate from the ten-module run. The same mutation can
+survive on SQLite and fail on PostgreSQL. Adding both counts would include
+that change twice.
+
 ## Мутационное тестирование
 
 Для каждого инструмента создайте отдельную временную копию коммита через
@@ -512,3 +534,16 @@ Cosmic Ray используйте новые имена файлов сесси�
 обнаруженных и выживших. Эквивалентность каждой выжившей мутации требует
 проверки кода. Инструменты вносят разные изменения, поэтому для сравнения
 сохраняйте коммит, список модулей и число мутаций по каждому инструменту.
+
+### Проверка массивов PostgreSQL
+
+SQLite не воспроизводит формат хранения массивов PostgreSQL. Подготовьте
+ещё одну чистую копию, повторите установку зависимостей и mutmut, затем
+выполните команды из раздела [PostgreSQL array checks](#postgresql-array-checks).
+Потребуются свободный порт 55432 и Docker Compose. Команды поднимают
+временный сервер PostgreSQL и удаляют его при выходе. Используйте один
+процесс, чтобы параллельные проверки не обращались к одной тестовой базе.
+
+Учитывайте результат отдельно от прогона десяти модулей. Один и тот же
+вариант кода может пройти тесты на SQLite и вызвать ошибку на PostgreSQL.
+При сложении результатов он попадёт в статистику дважды.

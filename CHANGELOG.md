@@ -47,6 +47,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Mutation tests now include model saves, task decorators and remote row
   decoding. The README badge uses the same precision as STATUS.md.
 
+- Query plans retain the keys for reverse one-to-one and nested prefetches
+  on the selected database, including when a join moves to a separate
+  query (B01, B02).
+- Write validation checks newly assigned parent keys and rejects stale
+  reverse profiles. JSON writes keep the validated field when an extra
+  key shares its name (B03, B04, B08).
+- Partial updates preserve exact JSON numbers in PostgreSQL arrays and
+  support array subclasses. Typed arrays and typed JSON elements retain
+  their values across a database round trip (B05–B07).
+- Async Redis shutdown supports the legacy asynchronous close method.
+  Task attempts preserve their error status with write-only tracing
+  adapters (B09, B10).
+
 See the [upgrade checklist](docs/upgrade-0.7.2.md) before deploying.
 
 ### Изменения
@@ -94,6 +107,19 @@ See the [upgrade checklist](docs/upgrade-0.7.2.md) before deploying.
   при передаче по имени (A11, A12).
 - Мутационные тесты охватывают сохранение моделей, декораторы задач и
   чтение удалённого кэша. Точность бейджа README совпадает с STATUS.md.
+
+- При загрузке обратной связи один к одному и вложенных коллекций Nova
+  читает ключи сопоставления из выбранной базы, в том числе при замене
+  соединения таблиц отдельным запросом (B01, B02).
+- Перед записью проверяется ключ, который родитель получил после назначения
+  связи. Устаревшая обратная связь отклоняется. Дополнительный ключ с именем
+  поля больше не подменяет проверенное значение JSON (B03, B04, B08).
+- Частичное сохранение учитывает точность чисел JSON и наследников
+  массивов PostgreSQL. Массивы и элементы JSON с обёрткой `TypedField`
+  сохраняют значения при записи и чтении (B05–B07).
+- Закрытие клиента Redis поддерживает прежний асинхронный метод.
+  Ошибка попытки сохраняет статус даже у адаптеров трассировки, которые
+  разрешают только запись статуса (B09, B10).
 
 Перед развёртыванием пройдите [проверки для перехода](docs/upgrade-0.7.2.md).
 

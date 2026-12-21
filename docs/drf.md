@@ -145,6 +145,31 @@ does not acquire those locks automatically. An application that needs the same
 concurrency policy must arrange locking, fresh-state validation and persistence
 inside its own transaction; validating a stale instance is insufficient.
 
+### Related objects that change before a PATCH
+
+Django can fill in a missing foreign key when saving an object whose
+parent received a key after assignment. The adapter checks the key
+Django will write, including when a PATCH changes only the title.
+DRF's default update calls a full model save. An explicit
+`save(update_fields=["title"])` leaves the stored foreign key unchanged.
+
+If a reverse one-to-one profile moved to another owner, reload the
+original owner before using its nested data. A cached profile whose
+foreign key points to a different owner fails nested validation.
+
+### Изменение связанных объектов перед PATCH
+
+Если при назначении связи у родителя ещё не было ключа, Django может
+подставить его при сохранении дочерней записи. Адаптер проверяет ключ,
+который попадёт в базу, даже если PATCH меняет только заголовок.
+Стандартный метод обновления DRF вызывает полное сохранение модели.
+При явном вызове `save(update_fields=["title"])` внешний ключ в базе
+остаётся прежним.
+
+После переноса профиля к другому владельцу перечитайте прежнего
+владельца перед использованием вложенных данных. Кэшированный профиль
+с ключом другого владельца не проходит вложенную проверку.
+
 ## Fields, defaults, and updates
 
 | Case | Behavior |

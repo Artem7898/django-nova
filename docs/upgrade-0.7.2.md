@@ -49,6 +49,23 @@ staging environment before changing all readers and writers.
 - Set `max_concurrent` to an integer greater than zero. Monitor failed
   attempts separately from final task results, especially when using retries.
 
+### Checks for existing data
+
+- Test a [nested prefetch on a replica](api/query.md#matching-rows-on-a-replica)
+  with different values on the two databases. Retire cached results from the
+  previous plans when deploying new readers.
+- Check rows written after assigning an unsaved parent or moving a one-to-one
+  profile. Reload those rows and validate the nested data. An update that
+  previously went through can now fail validation. See [DRF](drf.md#related-objects-that-change-before-a-patch).
+- Compare stored JSON with the original input for requests that included
+  both the field and its alias. For previously wrapped PostgreSQL arrays,
+  check the JSON type of each element before replaying any write. A string
+  can be a valid value. Only restore objects when you can verify the intended
+  type against the source data. No existing rows are rewritten automatically.
+- Check async client shutdown on the event loop that used Redis. On adapters
+  without a readable span status, a failed task attempt now retains `ERROR`
+  even if a later retry succeeds.
+
 ## Подготовка к переходу с 0.7.1
 
 Изменения не требуют миграции схемы Django. Проверьте эти сценарии на
@@ -99,3 +116,20 @@ staging environment before changing all readers and writers.
   на примере с разными данными в каждой базе.
 - Задайте для `max_concurrent` целое число больше нуля. Различайте ошибки
   попыток и итоговый результат задания, особенно при повторах.
+
+### Проверки существующих данных
+
+- Проверьте [вложенную загрузку на реплике](api/query.md) при разных значениях
+  в двух базах. При развёртывании сбросьте кэш результатов старых планов.
+- Перечитайте строки, сохранённые после назначения ещё не записанного
+  родителя или переноса профиля один к одному. Проверьте вложенные данные.
+  Обновление, которое раньше проходило, теперь может вернуть ошибку
+  валидации. Подробнее в [документации DRF](drf.md).
+- Для запросов, содержавших и имя поля, и его псевдоним, сравните JSON
+  в базе с исходными данными. Перед повторной записью массива PostgreSQL,
+  где применялся `TypedField`, проверьте тип каждого элемента JSON. Строка
+  тоже может быть допустимым значением. Восстанавливайте объекты только
+  после сверки с источником. Автоматического изменения прежних записей нет.
+- Проверьте закрытие асинхронного клиента в том цикле событий, где работал
+  Redis. Если адаптер трассировки не даёт прочитать статус интервала, ошибка
+  отдельной попытки теперь сохраняет статус `ERROR` и при успешном повторе.

@@ -124,6 +124,17 @@ Nova запрашивает трассировщик только после н�
 различает `RETRYING` и `FAILED`. Для следующей успешной попытки создаётся
 отдельный интервал.
 
+Some OpenTelemetry adapters implement `set_status()` without exposing
+a readable `span.status`. Nova remembers a handled failure for that span
+and preserves `ERROR` when the attempt ends. A successful retry still
+has its own outcome. This applies to failures Nova reports itself.
+
+У некоторых адаптеров OpenTelemetry есть метод `set_status()`, но нет
+доступного для чтения свойства `span.status`. Nova запоминает обработанную
+ошибку в пределах конкретного интервала и сохраняет `ERROR` при завершении
+попытки. Успешный повтор имеет собственный результат. Это правило относится
+к ошибкам, которые отмечает сама Nova.
+
 ## Disabling Nova spans
 
 Set `NOVA_TRACING_ENABLED = False` in Django settings to stop Nova from
