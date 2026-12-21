@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_serial
 
 from nova import NovaConfig, NovaModel
 from nova.core.exceptions import NovaValidationError
-from nova.validation.serialization import schema_input, schema_to_model
+from nova.validation.serialization import model_to_dict, schema_input, schema_to_model
 
 
 class HiddenReference(BaseModel):
@@ -331,3 +331,82 @@ def test_mixed_union_keeps_the_reference_scalar_without_fetching(reference_model
     _, record = reference_models
     record._nova_config.pydantic_schema = Either
     assert record(owner_id=42).to_pydantic() == Either(owner=42)
+
+
+def test_nested_reference_projects_properties_declared_after_pk(nested_models, monkeypatch):
+    class Person(BaseModel):
+        pk: int
+        badge: str
+
+    class Article(BaseModel):
+        owner: Person
+
+    author, entry = nested_models
+    monkeypatch.setattr(author, "badge", property(lambda obj: f"#{obj.pk}"), raising=False)
+    entry._nova_config.pydantic_schema = Article
+    row = entry(owner=author(pk=7))
+    assert row.to_pydantic().owner == Person(pk=7, badge="#7")
+
+
+@isolate_apps()
+def test_abstract_self_reference_maps_aliases_at_each_depth():
+    class NodeInput(BaseModel):
+        title: str = Field(validation_alias="label")
+        parent: "NodeInput | None"
+
+    class AbstractNode(NovaModel):
+        title = models.CharField(max_length=20)
+        parent = models.ForeignKey("self", null=True, on_delete=models.SET_NULL)
+
+        class Meta:
+            abstract = True
+            app_label = "reference_inputs"
+
+    values = {"title": "A", "parent": {"title": "B", "parent": {"title": "C", "parent": None}}}
+    payload = schema_input(NodeInput, values, model_cls=AbstractNode)
+    assert NodeInput.model_validate(payload).parent.parent.title == "C"
+
+
+def test_mixed_mapping_reference_preserves_pydantic_input(reference_models):
+    class Identity(BaseModel):
+        pk: int
+
+    class Either(BaseModel):
+        owner: int | Identity
+
+    _, record = reference_models
+    payload = schema_input(Either, {"owner": {"pk": 7}}, model_cls=record)
+    assert Either.model_validate(payload).owner == Identity(pk=7)
+
+
+@isolate_apps("tests")
+def test_reverse_chain_respects_exclusions_and_the_same_depth_limit():
+    class StepInput(BaseModel):
+        title: str
+        description: str | None = None
+        extra: HiddenReference | None = None
+        following: "StepInput | None"
+
+    class Step(NovaModel):
+        title = models.CharField(max_length=20)
+        previous = models.OneToOneField(
+            "self", null=True, on_delete=models.SET_NULL, related_name="following"
+        )
+        _nova_config = NovaConfig(pydantic_schema=StepInput)
+
+        class Meta:
+            app_label = "tests"
+
+    first = last = Step(title="0")
+    for index in range(1, 32):
+        last = Step(previous=last, title=str(index))
+    assert model_to_dict(first, schema_cls=StepInput, exclude={"following"}) == {"title": "0"}
+    dto = first.to_pydantic()
+    for index in range(32):
+        assert dto.title == str(index)
+        dto = dto.following
+    assert dto is None
+
+    Step(previous=last, title="32")
+    with pytest.raises(ValueError, match="Nested serialization exceeded"):
+        first.to_dict()

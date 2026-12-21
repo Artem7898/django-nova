@@ -4,7 +4,7 @@ import pytest
 from asgiref.sync import async_to_sync
 from django.db import connection, models
 from django.test.utils import isolate_apps
-from pydantic import BaseModel, create_model
+from pydantic import BaseModel, Field, create_model
 
 from nova import NovaConfig, NovaModel
 from nova.async_orm import AsyncNovaManager
@@ -80,3 +80,91 @@ def test_optional_reverse_manager_uses_accessor(
         with connection.schema_editor() as ddl:
             ddl.delete_model(Member)
             ddl.delete_model(Group)
+
+
+@pytest.mark.django_db(transaction=True)
+@isolate_apps("tests")
+def test_reverse_one_to_one_joins_by_query_name_and_serializes_by_accessor(
+    django_assert_num_queries,
+):
+    class Biography(BaseModel):
+        name: str = Field(validation_alias="display")
+
+    class PersonSchema(BaseModel):
+        bio: Biography | None
+
+    class Person(NovaModel):
+        _nova_config = NovaConfig(pydantic_schema=PersonSchema)
+        async_objects = AsyncNovaManager()
+
+        class Meta:
+            app_label = "tests"
+
+    class PersonProfile(NovaModel):
+        person = models.OneToOneField(
+            Person, related_name="bio", related_query_name="profile", on_delete=models.CASCADE
+        )
+        name = models.CharField(max_length=32)
+        notes = models.TextField()
+
+        class Meta:
+            app_label = "tests"
+
+    class InvitationSchema(BaseModel):
+        guest: PersonSchema
+
+    class Invitation(NovaModel):
+        guest = models.ForeignKey(Person, on_delete=models.CASCADE)
+        _nova_config = NovaConfig(pydantic_schema=InvitationSchema)
+
+        class Meta:
+            app_label = "tests"
+
+    def verify(rows):
+        first, second = rows
+        assert first.bio.name == "Ada"
+        assert first.to_dict() == {"bio": {"name": "Ada"}}
+        assert first.to_pydantic().bio.name == "Ada"
+        assert second.to_pydantic().bio is None
+
+    async def read():
+        verify(await Person.async_objects.order_by("pk").aauto().alist())
+
+    with connection.schema_editor() as ddl:
+        ddl.create_model(Person)
+        ddl.create_model(PersonProfile)
+        ddl.create_model(Invitation)
+    try:
+        first, _ = Person.objects.bulk_create([Person(), Person()])
+        PersonProfile.objects.bulk_create(
+            [PersonProfile(person=first, name="Ada", notes="private")]
+        )
+        assert build_query_plan(Person).select_related == ["profile"]
+        Invitation.objects.bulk_create([Invitation(guest=first)])
+        assert build_query_plan(Invitation).select_related == ["guest__profile"]
+        with django_assert_num_queries(1):
+            invitation = Invitation.objects.all().auto().get()
+            assert invitation.to_pydantic().guest.bio.name == "Ada"
+
+        qs = Person.objects.order_by("pk")
+        with django_assert_num_queries(1):
+            rows = list(qs.only("bio__name").auto())
+        with django_assert_num_queries(0):
+            verify(rows)
+            assert "notes" in rows[0].bio.get_deferred_fields()
+        with django_assert_num_queries(1):
+            async_to_sync(read)()
+        with django_assert_num_queries(1):
+            verify(list(qs.only("bio").auto()))
+
+        custom = models.Prefetch("bio", queryset=PersonProfile.objects.defer("notes"))
+        with django_assert_num_queries(2):
+            rows = list(qs.prefetch_related(custom).auto())
+        with django_assert_num_queries(0):
+            verify(rows)
+            assert "notes" in rows[0].bio.get_deferred_fields()
+    finally:
+        with connection.schema_editor() as ddl:
+            ddl.delete_model(Invitation)
+            ddl.delete_model(PersonProfile)
+            ddl.delete_model(Person)

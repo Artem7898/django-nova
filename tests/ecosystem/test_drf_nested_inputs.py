@@ -108,6 +108,55 @@ def test_nested_reference_uses_one_lookup_for_the_candidate(key, action, django_
         assert list(GuardedRecord.objects.values_list("title", "owner_id")) == expected
 
 
+class OwnerKey(BaseModel):
+    pk: int
+
+
+class MixedScalarInput(BaseModel):
+    title: str
+    owner: int | AllowedOwner
+
+
+class LimitedScalarInput(BaseModel):
+    title: str
+    owner: Literal[7] | OwnerKey
+
+
+@pytest.mark.parametrize("schema", [MixedScalarInput, LimitedScalarInput])
+@pytest.mark.parametrize("action", ["post", "patch", "patch-omitted"])
+def test_mixed_reference_uses_the_same_scalar_branch_as_the_orm(
+    schema, action, monkeypatch, django_assert_num_queries
+):
+    monkeypatch.setattr(GuardedRecord._nova_config, "pydantic_schema", schema)
+    owner = GuardedOwner.objects.create(pk=42, name="Ada")
+    row = GuardedRecord(title="Old", owner=owner)
+    data = {"title": "New"}
+    if action != "patch-omitted":
+        data["owner"] = owner.pk
+    current = None
+    if action != "post":
+        GuardedRecord.objects.bulk_create([row])
+        current = GuardedRecord.objects.get()
+
+    request = to_drf_serializer(GuardedRecord)(current, data=data, partial=current is not None)
+    with django_assert_num_queries(0 if action == "patch-omitted" else 1):
+        valid = request.is_valid()
+    if schema is MixedScalarInput:
+        assert row.to_pydantic().owner == 42
+        assert valid, request.errors
+        if "owner" in data:
+            assert request.validated_data["owner"] == owner
+        request.save()
+        assert GuardedRecord.objects.values_list("title", "owner_id").get() == ("New", 42)
+    else:
+        with pytest.raises(NovaValidationError):
+            row.to_pydantic()
+        assert not valid
+        assert "owner" in request.errors
+        expected = [] if action == "post" else [("Old", 42)]
+        assert list(GuardedRecord.objects.values_list("title", "owner_id")) == expected
+
+
 class CheckedOwner(BaseModel):
     checked: bool
 
@@ -214,3 +263,167 @@ def test_orm_nested_property_non_validation_errors_propagate(monkeypatch, operat
         getattr(row, operation)()
     assert caught.value is original
     assert not GuardedRecord.objects.exists()
+
+
+class ProfileData(BaseModel):
+    name: str = Field(validation_alias="display")
+    pk: int
+
+
+class HolderData(BaseModel):
+    title: str
+    bio: ProfileData
+
+
+class ProfileHolder(NovaModel):
+    title = models.CharField(max_length=30)
+    code = models.CharField(max_length=20, unique=True)
+    _nova_config = NovaConfig(pydantic_schema=HolderData)
+
+    class Meta:
+        app_label = "tests"
+
+
+class HolderProfile(NovaModel):
+    person = models.OneToOneField(
+        ProfileHolder, related_name="bio", related_query_name="profile", on_delete=models.CASCADE
+    )
+    name = models.CharField(max_length=30)
+
+    class Meta:
+        app_label = "tests"
+
+
+class NamedProfile(NovaModel):
+    person = models.OneToOneField(
+        ProfileHolder, to_field="code", related_name="by_code", on_delete=models.CASCADE
+    )
+    name = models.CharField(max_length=30)
+
+    class Meta:
+        app_label = "tests"
+
+
+class InviteData(BaseModel):
+    guest: HolderData
+
+
+class ProfileInvite(NovaModel):
+    guest = models.ForeignKey(ProfileHolder, on_delete=models.CASCADE)
+    _nova_config = NovaConfig(pydantic_schema=InviteData)
+
+    class Meta:
+        app_label = "tests"
+
+
+@pytest.fixture
+def holders():
+    return ProfileHolder.objects.bulk_create(
+        [ProfileHolder(title="Before", code="first"), ProfileHolder(title="Other", code="second")]
+    )
+
+
+@pytest.mark.parametrize("action", ["dto", "update", "insert", "patch"])
+def test_moved_reverse_profile_is_not_valid_for_previous_holder(
+    holders, action, django_assert_num_queries
+):
+    first, second = holders
+    profile = HolderProfile.objects.create(person=first, name="Ada")
+    assert first.to_pydantic().bio.pk == profile.pk
+    profile.person = second
+    profile.save()
+    assert first.bio.person_id == second.pk
+    with django_assert_num_queries(0):
+        assert second.to_pydantic().bio.name == "Ada"
+        if action == "patch":
+            request = to_drf_serializer(ProfileHolder)(first, data={"title": "After"}, partial=True)
+            with pytest.raises(DRFValidationError):
+                request.is_valid(raise_exception=True)
+            assert "non_field_errors" in request.errors
+        else:
+            with pytest.raises(NovaValidationError):
+                if action == "dto":
+                    first.to_pydantic()
+                elif action == "update":
+                    first.title = "After"
+                    first.save()
+                else:
+                    ProfileInvite(guest=first).save()
+
+    assert not ProfileInvite.objects.exists()
+    stored = ProfileHolder.objects.get(pk=first.pk)
+    assert stored.title == "Before"
+    with pytest.raises(NovaValidationError):
+        stored.to_pydantic()
+    assert ProfileHolder.objects.get(pk=second.pk).to_pydantic().bio.pk == profile.pk
+    invite = ProfileInvite.objects.create(guest=second)
+    assert ProfileInvite.objects.get(pk=invite.pk).to_pydantic().guest.bio.name == "Ada"
+
+
+def test_moved_reverse_profile_checks_to_field_even_after_direct_key_change(
+    holders, monkeypatch, django_assert_num_queries
+):
+    class NamedHolder(BaseModel):
+        by_code: ProfileData | None
+
+    monkeypatch.setattr(ProfileHolder._nova_config, "pydantic_schema", NamedHolder)
+    first, second = holders
+    profile = NamedProfile.objects.create(person=first, name="Ada")
+    assert first.to_pydantic().by_code.pk == profile.pk
+    profile.person_id = second.code
+    profile.save()
+    with django_assert_num_queries(0), pytest.raises(NovaValidationError):
+        first.to_pydantic()
+    first.refresh_from_db()
+    assert first.to_pydantic().by_code is None
+    assert second.to_pydantic().by_code.name == "Ada"
+
+
+@pytest.mark.parametrize("mode", ["auto", "deferred"])
+@pytest.mark.parametrize("move", ["person", "person_id"])
+def test_joined_reverse_profile_with_deferred_target(
+    holders, monkeypatch, django_assert_num_queries, mode, move
+):
+    class NamedHolder(BaseModel):
+        title: str
+        by_code: ProfileData
+
+    monkeypatch.setattr(ProfileHolder._nova_config, "pydantic_schema", NamedHolder)
+    first, second = holders
+    NamedProfile.objects.create(person=first, name="Ada")
+    qs = ProfileHolder.objects.filter(pk=first.pk)
+    qs = qs.auto() if mode == "auto" else qs.select_related("by_code").defer("code")
+    with django_assert_num_queries(1):
+        row = qs.get()
+        assert row.to_pydantic().by_code.name == "Ada"
+
+    profile = row.by_code
+    if move == "person":
+        profile.person = second
+    else:
+        profile.person_id = second.code
+    profile.save()
+    with django_assert_num_queries(0), pytest.raises(NovaValidationError):
+        row.to_pydantic()
+    assert second.to_pydantic().by_code.name == "Ada"
+
+
+@pytest.mark.parametrize("method", ["only", "defer"])
+def test_auto_retains_reverse_join_keys_when_owner_code_changes(
+    holders, monkeypatch, django_assert_num_queries, method
+):
+    class NamedHolder(BaseModel):
+        title: str
+        by_code: ProfileData
+
+    monkeypatch.setattr(ProfileHolder._nova_config, "pydantic_schema", NamedHolder)
+    first, _ = holders
+    NamedProfile.objects.create(person=first, name="Ada")
+    qs = ProfileHolder.objects.filter(pk=first.pk)
+    qs = qs.only("title", "by_code__name") if method == "only" else qs.defer("by_code__person_id")
+    with django_assert_num_queries(1):
+        row = qs.auto().get()
+        assert row.to_pydantic().by_code.name == "Ada"
+    row.code = "changed"
+    with django_assert_num_queries(0), pytest.raises(NovaValidationError):
+        row.to_pydantic()

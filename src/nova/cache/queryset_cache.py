@@ -15,6 +15,7 @@ from io import BytesIO
 from threading import RLock
 from typing import TYPE_CHECKING, Any, cast
 
+from django.conf import settings
 from django.core.exceptions import EmptyResultSet, ImproperlyConfigured
 from django.db import connections
 from django.db import models as django_models
@@ -112,6 +113,7 @@ class _QuerySetCacheState:
     key_models: dict[str, set[str]] = field(default_factory=_key_models_factory)
     index_limit: int = DEFAULT_CACHE_MAXSIZE
     default_ttl: int = _DEFAULT_QUERY_TTL
+    provisional: bool = False
     query_namespace: str | None = None
     local_deadlines: dict[str, float] = field(default_factory=lambda: dict[str, float]())
     scope_keys: dict[str, tuple[str, set[str]]] = field(
@@ -216,12 +218,23 @@ class QuerySetCache[T: django_models.Model]:
         _state: _QuerySetCacheState | None = None,
     ) -> None:
         if _state is not None:
-            self._state = _state
+            self._cache_state = _state
         elif backend is None:
-            self._state = _get_default_state()
+            self._cache_state = _get_default_state()
         else:
-            self._state = _QuerySetCacheState(backend=backend)
-        self._ttl = self._state.default_ttl if ttl is None else ttl
+            self._cache_state = _QuerySetCacheState(backend=backend)
+        self._ttl_override = ttl
+
+    @property
+    def _state(self) -> _QuerySetCacheState:
+        # Keep early handles usable without carrying over pre-setup entries.
+        if self._cache_state.provisional and settings.configured:
+            self._cache_state = _get_default_state()
+        return self._cache_state
+
+    @property
+    def _ttl(self) -> int:
+        return self._state.default_ttl if self._ttl_override is None else self._ttl_override
 
     #
     # Internal helpers
@@ -770,7 +783,8 @@ def _get_default_state() -> _QuerySetCacheState:
     global _default_state
 
     with _default_lock:
-        if _default_state is None:
+        configured = settings.configured
+        if _default_state is None or (_default_state.provisional and configured):
             config = NovaSettings(cache_ttl=_DEFAULT_QUERY_TTL)
             if type(config.cache_maxsize) is not int or config.cache_maxsize < 0:
                 raise ImproperlyConfigured("NOVA_CACHE_MAXSIZE must be a nonnegative integer")
@@ -778,6 +792,7 @@ def _get_default_state() -> _QuerySetCacheState:
                 raise ImproperlyConfigured("NOVA_CACHE_TTL must be an integer number of seconds")
             _default_state = _QuerySetCacheState(
                 backend=_configured_backend(config),
+                provisional=not configured,
                 default_ttl=config.cache_ttl,
                 index_limit=config.cache_maxsize,
                 # The Django alias can outlive this process-local invalidation index.

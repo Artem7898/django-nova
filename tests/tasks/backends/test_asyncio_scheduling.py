@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from nova.tasks.backends.asyncio_backend import AsyncioBackend
+from nova.tasks.engine import NovaTaskEngine
 
 
 async def test_invalid_retry_count_cannot_publish_an_untracked_job() -> None:
@@ -103,3 +104,9 @@ async def test_wait_failure_is_terminal_and_releases_worker_and_capacity(
         await asyncio.wait_for(backend.stop(), timeout=2)
 
     assert backend.get_result(other) == "ok"
+
+
+@pytest.mark.parametrize("limit", [True, False, 1.0, 1.5, float("nan"), "2", None])
+def test_invalid_worker_count_rejected_before_engine_can_accept_jobs(limit: Any) -> None:
+    with pytest.raises(ValueError, match="max_concurrent"):
+        NovaTaskEngine(max_concurrent=limit)

@@ -4,9 +4,9 @@ from unittest.mock import patch
 
 import fakeredis
 import pytest
-from django.db import connection
+from django.db import connection, models
 from django.db.models import Model
-from django.test.utils import CaptureQueriesContext
+from django.test.utils import CaptureQueriesContext, isolate_apps
 
 from nova.cache.backends.memcached import MemcachedCacheBackend
 from nova.cache.backends.memory import MemoryCacheBackend
@@ -92,6 +92,51 @@ def test_remote_queryset_rebuilds_rows_from_local_schema(transactional_db, remot
     assert cache.get(query) is None
 
 
+@pytest.mark.parametrize(
+    "fields",
+    [(), ("value", "name"), ("value", "metadata", "name")],
+    ids=["implicit", "reordered", "interleaved-annotation"],
+)
+def test_remote_named_rows_keep_django_column_order(
+    transactional_db, remote_pair, fields, django_assert_num_queries
+):
+    backend, make = remote_pair
+    CachedItem.objects.create(name="first", value=17)
+    CachedItem.objects.create(name="second", value=21)
+    query = (
+        CachedItem.objects.order_by("pk")
+        .annotate(metadata=models.Value({"n": 47}, output_field=models.JSONField()))
+        .values_list(*fields, named=True)
+    )
+    expected = list(query)
+    with django_assert_num_queries(1):
+        cold = QuerySetCache(backend=backend).get_or_set(query.all())
+    with django_assert_num_queries(0):
+        hit = QuerySetCache(backend=make()).get(query.all())
+        for rows in (cold, hit):
+            assert rows == expected
+            assert rows[0]._fields == expected[0]._fields
+            assert [(row.name, row.value) for row in rows] == [("first", 17), ("second", 21)]
+
+
+def test_remote_reader_rejects_incompatible_version_or_join_projection(remote_pair, relations):
+    backend, make = remote_pair
+    writer = QuerySetCache(backend=backend)
+    reader = QuerySetCache(backend=make())
+    articles = relations.Article.objects.select_related("author")
+    names = articles.only("pk", "author__name")
+    profiles = articles.only("pk", "author__profile")
+    writer.get_or_set(names)
+    assert reader.get(names)[0].author.name == relations.author.name
+    key = writer._generate_key(names)[0]
+    payload = backend.get(key)
+    # Both projections have the same root columns and the same width in the join.
+    backend.set(writer._generate_key(profiles)[0], payload)
+    assert reader.get(profiles) is None
+    backend.set(key, ("unknown-version", *payload[1:]))
+    assert reader.get(names) is None
+
+
 @pytest.mark.parametrize("version", ["nova:rows:v1", "nova:rows:v2"])
 def test_remote_queryset_rejects_forged_schema_and_wrong_row_width(
     transactional_db, remote_pair, version
@@ -149,19 +194,90 @@ def test_remote_graph_uses_local_relation_plan_without_pickle(remote_pair, relat
     backend, make = remote_pair
     query = (
         relations.Article.objects.select_related("author__profile")
+        .annotate(metadata=models.Value({"labels": ["news"]}, output_field=models.JSONField()))
         .prefetch_related("tags", "comments")
         .filter(pk=relations.article.pk)
     )
     with patch("pickle.loads", side_effect=AssertionError("unsafe read")) as decoder:
-        QuerySetCache(backend=backend).get_or_set(query)
+        original = QuerySetCache(backend=backend).get_or_set(query)[0]
+        original.metadata["labels"].append("draft")
         with CaptureQueriesContext(connection) as queries:
             row = QuerySetCache(backend=make()).get(query)[0]
+            assert row.metadata == {"labels": ["news"]}
+            assert row.author.profile._state.db == query.db
             assert row.author.profile.label == "profile-old"
             assert row.author.profile.author is row.author
             assert row.comments.all()[0].article is row
             assert row.tags.all()[0].name == "tag-old"
         assert len(queries) == 0
         decoder.assert_not_called()
+
+
+@pytest.mark.django_db(transaction=True)
+@isolate_apps("tests")
+def test_remote_reverse_join_and_prefetch_share_the_accessor(
+    remote_pair, django_assert_num_queries
+):
+    class Revision(Model):
+        previous = models.OneToOneField(
+            "self",
+            null=True,
+            on_delete=models.CASCADE,
+            related_name="successor",
+            related_query_name="next_version",
+        )
+        template = models.ForeignKey(
+            "self", null=True, on_delete=models.SET_NULL, related_name="copies"
+        )
+
+        class Meta:
+            app_label = "tests"
+
+    backend, make = remote_pair
+    with connection.schema_editor() as editor:
+        editor.create_model(Revision)
+    try:
+        first = Revision.objects.create()
+        second = Revision.objects.create(previous=first, template=first)
+        copy = Revision.objects.create(template=second)
+        query = (
+            Revision.objects.filter(pk__in=[first.pk, second.pk])
+            .order_by("pk")
+            .select_related("next_version__template")
+            .prefetch_related("successor__copies")
+        )
+        with django_assert_num_queries(2):
+            cold = QuerySetCache(backend=backend).get_or_set(query)
+        with django_assert_num_queries(0):
+            hit = QuerySetCache(backend=make()).get(query)
+            assert hit is not None
+            for start, end in (cold, hit):
+                assert start.successor.pk == second.pk
+                assert start.successor.previous is start
+                assert start.successor.template.pk == first.pk
+                assert list(start.successor.copies.all()) == [copy]
+                with pytest.raises(Revision.DoesNotExist):
+                    _ = end.successor
+    finally:
+        with connection.schema_editor() as editor:
+            editor.delete_model(Revision)
+
+
+def test_remote_reverse_many_to_many_keeps_empty_and_populated_results(
+    remote_pair, relations, django_assert_num_queries
+):
+    backend, make = remote_pair
+    query = relations.Tag.objects.order_by("pk").prefetch_related("articles__comments__article")
+    with django_assert_num_queries(3):
+        QuerySetCache(backend=backend).get_or_set(query)
+    with django_assert_num_queries(0):
+        hit = QuerySetCache(backend=make()).get(query)
+        assert hit is not None
+        tagged, empty = hit
+        [article] = tagged.articles.all()
+        assert article == relations.article
+        assert article.comments.all()[0].article is article
+        assert list(empty.articles.all()) == []
 
 
 @pytest.fixture
@@ -251,6 +367,27 @@ def test_remote_related_manager_preserves_parent_identity(remote_pair, relations
     assert cache.get(query) is None
 
 
+def test_remote_custom_iterable_keeps_attributes_added_after_loading(
+    remote_pair, relations, django_assert_num_queries
+):
+    from django.db.models.query import ModelIterable
+
+    class LabeledProfiles(ModelIterable):
+        def __iter__(self):
+            for profile in super().__iter__():
+                profile.caption = profile.label.upper()
+                yield profile
+
+    backend, _ = remote_pair
+    cache = QuerySetCache(backend=backend)
+    query = relations.Profile.objects.all()
+    query._iterable_class = LabeledProfiles
+    for _ in range(2):
+        with django_assert_num_queries(1):
+            assert cache.get_or_set(query)[0].caption == "PROFILE-OLD"
+    assert cache.get(query) is None
+
+
 def test_remote_filtered_relation_uses_django_alias(remote_pair, relations):
     from django.db.models import FilteredRelation, Q
 
@@ -327,9 +464,11 @@ def test_remote_reference_requires_an_earlier_row_of_the_same_plan(
     ("plan", "sql_count"),
     [("root", 1), ("joined", 1), ("prefetch", 3), ("mixed", 2)],
 )
-def test_remote_post_init_runs_once_per_loaded_instance(
-    remote_pair, relations, plan, sql_count, django_assert_num_queries
+@pytest.mark.parametrize("hook", ["post_init", "setattr", "descriptor"])
+def test_remote_initialization_runs_once_per_loaded_instance(
+    remote_pair, relations, plan, sql_count, hook, monkeypatch, django_assert_num_queries
 ):
+    from django.db.models.query_utils import DeferredAttribute
     from django.db.models.signals import post_init
 
     backend, _ = remote_pair
@@ -345,7 +484,20 @@ def test_remote_post_init_runs_once_per_loaded_instance(
     def suffix(instance, **kwargs):
         instance.label += "!"
 
-    post_init.connect(suffix, sender=relations.Profile)
+    def assign(self, name, value):
+        object.__setattr__(self, name, value + "!" if name == "label" else value)
+
+    class LabelDescriptor(DeferredAttribute):
+        def __set__(self, instance, value):
+            instance.__dict__[self.field.attname] = value + "!"
+
+    if hook == "setattr":
+        monkeypatch.setattr(relations.Profile, "__setattr__", assign)
+    elif hook == "descriptor":
+        field = relations.Profile._meta.get_field("label")
+        monkeypatch.setattr(relations.Profile, "label", LabelDescriptor(field))
+    else:
+        post_init.connect(suffix, sender=relations.Profile)
     try:
         with patch.object(backend, "get_generations", wraps=backend.get_generations) as generations:
             for _ in range(2):
@@ -366,7 +518,8 @@ def test_remote_post_init_runs_once_per_loaded_instance(
             assert cache.get(labels) == ["profile-old"]
             assert cache.get(articles)[0].pk == relations.article.pk
     finally:
-        post_init.disconnect(suffix, sender=relations.Profile)
+        if hook == "post_init":
+            post_init.disconnect(suffix, sender=relations.Profile)
 
 
 @pytest.mark.parametrize("hook", ["pre_init", "post_init", "constructor"])
@@ -408,3 +561,22 @@ def test_remote_initialization_hook_bypasses_warm_rows(
     finally:
         if signal is not None:
             signal.disconnect(record)
+
+
+def test_remote_annotation_with_write_descriptor_bypasses_snapshot(
+    remote_pair, relations, monkeypatch, django_assert_num_queries
+):
+    from django.db.models import JSONField, Value
+
+    class Marker:
+        def __set__(self, instance, value):
+            instance.__dict__["metadata"] = [*value, "loaded"]
+
+    monkeypatch.setattr(relations.Profile, "metadata", Marker(), raising=False)
+    query = relations.Profile.objects.annotate(metadata=Value([1], output_field=JSONField()))
+    backend, _ = remote_pair
+    cache = QuerySetCache(backend=backend)
+    for _ in range(2):
+        with django_assert_num_queries(1):
+            assert cache.get_or_set(query)[0].metadata == [1, "loaded"]
+    assert cache.get(query) is None

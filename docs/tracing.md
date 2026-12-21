@@ -111,6 +111,30 @@ redacts connection strings and payloads.
 диагностику клиента собирайте с ограниченным доступом, удаляя адреса
 подключения и данные операций.
 
+## Startup and task attempts
+
+Nova waits for Django settings before requesting a tracer. Each execution
+span describes one task attempt. A failed attempt has OpenTelemetry status
+`ERROR` even if the queue schedules a retry. Use `task.status` to tell
+`RETRYING` from `FAILED`. A later successful attempt has its own span.
+
+Nova запрашивает трассировщик только после настройки Django. Каждый интервал
+исполнения описывает одну попытку. При ошибке попытки OpenTelemetry получает
+статус `ERROR`, даже если запланирован повтор. Атрибут `task.status`
+различает `RETRYING` и `FAILED`. Для следующей успешной попытки создаётся
+отдельный интервал.
+
+Some OpenTelemetry adapters implement `set_status()` without exposing
+a readable `span.status`. Nova remembers a handled failure for that span
+and preserves `ERROR` when the attempt ends. A successful retry still
+has its own outcome. This applies to failures Nova reports itself.
+
+У некоторых адаптеров OpenTelemetry есть метод `set_status()`, но нет
+доступного для чтения свойства `span.status`. Nova запоминает обработанную
+ошибку в пределах конкретного интервала и сохраняет `ERROR` при завершении
+попытки. Успешный повтор имеет собственный результат. Это правило относится
+к ошибкам, которые отмечает сама Nova.
+
 ## Disabling Nova spans
 
 Set `NOVA_TRACING_ENABLED = False` in Django settings to stop Nova from

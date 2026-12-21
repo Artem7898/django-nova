@@ -403,6 +403,46 @@ def test_partial_save_checks_the_stored_reference_in_the_target(references):
     assert assignment.objects.using(OTHER).get().note == "old"
 
 
+def test_save_supplies_model_and_instance_to_write_router(records):
+    record, _ = records
+    item = record(**values("new"))
+
+    class InstanceRouter:
+        def db_for_write(self, model, **hints):
+            return OTHER if model is record and hints.get("instance") is item else "default"
+
+    with override_settings(DATABASE_ROUTERS=[InstanceRouter()]):
+        item.save()
+    assert record.objects.using(OTHER).get().code == "new"
+    assert not record.objects.exists()
+
+
+@pytest.mark.parametrize("column", ["parent", "parent_id"])
+def test_repair_deferred_fk_by_name_or_attname(references, column):
+    record, assignment = references
+    parents = record.objects.using(OTHER)
+    parents.create(**values("old"))
+    parents.create(**values("new"))
+    rows = assignment.objects.using(OTHER)
+    rows.create(parent_id="old", note="original")
+    parents.filter(code="old").update(number=0)  # No longer meets limit_choices_to.
+
+    item = rows.only("note").get()
+    assert "parent_id" in item.get_deferred_fields()
+    item.parent_id = "new"
+    item.note = "draft"
+    item.save(using=OTHER, update_fields=iter([column]))
+    stored = rows.get()
+    assert (stored.parent_id, stored.note) == ("new", "original")
+    assert item.note == "draft"
+    # A generated scalar DTO must not traverse the foreign key.
+    with CaptureQueriesContext(connections[OTHER]) as queries:
+        payload = stored.to_dict()
+    assert not queries.captured_queries
+    assert "parent" not in payload
+    assert payload["note"] == "original"
+
+
 @pytest.mark.parametrize("method", ["clean", "validate"])
 def test_overridden_foreign_key_hooks_are_preserved(records, method):
     record, _ = records
@@ -420,3 +460,53 @@ def test_overridden_foreign_key_hooks_are_preserved(records, method):
 
     with pytest.raises(NovaValidationError, match="parent=invalid_choice"):
         CustomAssignment(parent_id=1).save(using=OTHER)
+
+
+def test_standalone_validation_uses_the_loaded_database_for_a_foreign_key(references):
+    from nova.validation.unified import validate_model_instance
+
+    record, assignment = references
+    record.objects.using(OTHER).create(**values("active"))
+    assignment.objects.using(OTHER).create(parent_id="active", note="stored")
+    item = assignment.objects.using(OTHER).get()
+    with CaptureQueriesContext(connection) as unexpected:
+        validate_model_instance(item)
+        record.objects.using(OTHER).update(number=0)
+        with pytest.raises(NovaValidationError, match="parent=invalid"):
+            validate_model_instance(item)
+    assert not unexpected.captured_queries
+
+
+def test_foreign_key_limit_uses_the_managers_write_database(records):
+    class ScopeManager(models.Manager):
+        def get_queryset(self):
+            return super().get_queryset().annotate(active_scope=models.Value(self.db))
+
+    class Account(models.Model):
+        scope = models.CharField(max_length=32)
+        objects = ScopeManager()
+
+        class Meta:
+            app_label = "tests"
+            base_manager_name = "objects"
+
+    class Invoice(NovaModel):
+        account = models.ForeignKey(
+            Account, on_delete=models.CASCADE, limit_choices_to={"scope": models.F("active_scope")}
+        )
+
+        class Meta:
+            app_label = "tests"
+
+    with connections[OTHER].schema_editor() as editor:
+        editor.create_model(Account)
+        editor.create_model(Invoice)
+
+    local = Account.objects.using(OTHER).create(scope=OTHER)
+    foreign = Account.objects.using(OTHER).create(scope="default")
+    with CaptureQueriesContext(connection) as unexpected:
+        Invoice(account_id=local.pk).save(using=OTHER)
+        with pytest.raises(NovaValidationError, match="account=invalid"):
+            Invoice(account_id=foreign.pk).save(using=OTHER)
+    assert not unexpected.captured_queries
+    assert Invoice.objects.using(OTHER).get().account_id == local.pk

@@ -68,6 +68,25 @@ client before replacing it. A failed asynchronous close can be retried.
 не закрывает соединения. До замены закройте текущий клиент. При ошибке
 асинхронного закрытия вызов можно повторить.
 
+Concurrent first calls to a shared factory return one client per mode
+(sync or async) in each process. Wait for outstanding operations before
+shutdown. Keep the async client on the event loop that owns its connections.
+
+При одновременном первом обращении из разных потоков фабрика возвращает
+один общий клиент каждого вида на процесс. Перед закрытием дождитесь
+завершения операций. Используйте асинхронный клиент в том цикле событий,
+где открыты его соединения.
+
+For a client registered with `set_async_redis_client()`, Nova prefers
+`aclose()`. With redis-py 5.0.0 it awaits the older asynchronous
+`close()` method. The client closes its own connections. If you passed
+a separate pool to the client, disconnect that pool yourself after use.
+
+Для клиента, переданного в `set_async_redis_client()`, Nova в первую
+очередь вызывает `aclose()`. В redis-py 5.0.0 Nova дожидается завершения
+асинхронного метода `close()`. Клиент закрывает собственные соединения.
+Если вы передали клиенту отдельный пул, отключите его после использования.
+
 ## API
 
 ::: nova.redis.client

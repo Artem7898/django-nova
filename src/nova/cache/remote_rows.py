@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from inspect import getattr_static
+from inspect import getattr_static, isdatadescriptor
 from typing import Any, cast
 
 from django.db.models import Model
+from django.db.models.fields.files import FileDescriptor, ImageFileDescriptor
+from django.db.models.fields.related_descriptors import ForeignKeyDeferredAttribute
 from django.db.models.query import (
     FlatValuesListIterable,
     ModelIterable,
@@ -21,6 +23,7 @@ from django.db.models.utils import create_namedtuple_class
 from .dependencies import UncacheableQueryError, relation_field
 
 _VERSION = "nova:rows:v2"
+_DJANGO_WRITE_DESCRIPTORS = (ForeignKeyDeferredAttribute, FileDescriptor, ImageFileDescriptor)
 type _EncodedRow = tuple[Any, ...] | int
 
 
@@ -48,10 +51,17 @@ class _Model:
         # initialization signals. Include global listeners and nested models.
         if (
             getattr_static(self.model, "__init__") is not getattr_static(Model, "__init__")
+            or getattr_static(self.model, "__setattr__") is not getattr_static(Model, "__setattr__")
             or pre_init.has_listeners(self.model)
             or post_init.has_listeners(self.model)
         ):
             raise UncacheableQueryError("Initialization hooks require Django model loading")
+        # Django assigns both constructor fields and annotations. An unknown
+        # descriptor can transform an already hydrated value a second time.
+        for name in self.fields + self.annotations:
+            descriptor = getattr_static(self.model, name, None)
+            if isdatadescriptor(descriptor) and type(descriptor) not in _DJANGO_WRITE_DESCRIPTORS:
+                raise UncacheableQueryError("Custom assignment requires Django model loading")
 
     def schema(self) -> tuple[Any, ...]:
         nested = tuple((name, child.schema()) for name, (_, child) in self.relations.items())
@@ -116,9 +126,9 @@ def _cache_name(relation: Any, name: str) -> str:
     return name
 
 
-def _selected_model(compiler: Any, info: Any) -> _Model:
+def _selected_model(compiler: Any, info: Any, annotations: tuple[str, ...] = ()) -> _Model:
     fields = tuple(compiler.select[index][0].target.attname for index in info["select_fields"])
-    plan = _Model(info["model"], fields)
+    plan = _Model(info["model"], fields, annotations)
     for child in info.get("related_klass_infos", ()):
         relation = child["field"]
         if child["reverse"]:
@@ -184,8 +194,7 @@ def remote_rows(queryset: object, compiler: Any) -> RemoteRows | None:
         raise UncacheableQueryError("No local schema for remote rows")
 
     # Use the same projection as Django's ModelIterable, including only()/defer().
-    model = _selected_model(compiler, compiler.klass_info)
-    model.annotations = tuple(qs.query.annotation_select)
+    model = _selected_model(compiler, compiler.klass_info, tuple(qs.query.annotation_select))
     # query_dependencies has already restricted prefetches to plain string paths.
     for path in qs._prefetch_related_lookups:
         node = model

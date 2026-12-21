@@ -11,7 +11,28 @@ from django.core.exceptions import ObjectDoesNotExist
 from django.db import models
 from pydantic import BaseModel
 
+from nova.query.relations import prefetch_field
 from nova.typing.django import get_model_field
+
+
+def pending_reference(instance: models.Model, field: models.Field[Any, Any]) -> models.Model | None:
+    """Return an assigned object whose key Django will copy during save."""
+    if isinstance(field, models.ForeignKey):
+        related = field.get_cached_value(instance, default=None)
+        if (
+            related
+            and related.pk is not None
+            and getattr(instance, field.attname) in field.empty_values
+        ):
+            return related
+    return None
+
+
+def _check_reference_key(key: Any, target: models.Field[Any, Any], owner: models.Model) -> None:
+    """Compare the referenced column, including equivalent input forms of a key."""
+    current = getattr(owner, target.attname)
+    if key != current and target.to_python(key) != target.to_python(current):
+        raise ValueError("The related object no longer matches the foreign key.")
 
 
 def _serialize_value(
@@ -97,6 +118,13 @@ def _model_to_dict(
                     f"{type(instance).__name__}.{field.name} must resolve to a Django model."
                 )
 
+            if from_attributes and isinstance(field, models.ForeignKey):
+                # Django may still cache a related instance copied under a new
+                # key. Its save-time cache check runs after Nova validation.
+                key = getattr(instance, field.attname)
+                if key is not None:  # An assigned unsaved object can acquire its key later.
+                    _check_reference_key(key, cast(Any, field).target_field, related)
+
             result[field.name] = _model_to_dict(
                 related,
                 schema_cls=nested_schema,
@@ -107,6 +135,39 @@ def _model_to_dict(
 
         value = getattr(instance, field.attname, None)
         result[field.name] = _serialize_value(field, value)
+
+    # Reverse one-to-one descriptors have no concrete column on this row.
+    # Read only those explicitly named by the schema, using the accessor.
+    for name, schema_field in schema_cls.model_fields.items():
+        if name in result or name in exclude:
+            continue
+        nested_schema = _get_nested_schema(schema_field.annotation)
+        if nested_schema is None:
+            continue
+        reverse = prefetch_field(type(instance), name)
+        if not isinstance(reverse, models.OneToOneRel):
+            continue
+        related = getattr(instance, name, None)
+        if from_attributes and related is not None:
+            # Django can defer either join column. A joined profile also
+            # caches its exact owner. Reassignment replaces or clears this
+            # forward cache, even when the old reverse cache remains intact.
+            link = cast(Any, reverse).field
+            target = link.target_field
+            if link.attname in vars(related) and target.attname in vars(instance):
+                _check_reference_key(getattr(related, link.attname), target, instance)
+            elif link.get_cached_value(related, default=None) is not instance:
+                raise ValueError("The related object no longer references its cached owner.")
+        result[name] = (
+            _model_to_dict(
+                related,
+                schema_cls=nested_schema,
+                depth=depth + 1,
+                from_attributes=from_attributes,
+            )
+            if related is not None
+            else None
+        )
 
     if from_attributes and depth > 0:
         # A nested schema may require pk or a property absent from the list
@@ -145,9 +206,11 @@ def schema_input(
         if model_cls is not None and field is not None and isinstance(value, (dict, models.Model)):
             nested = _get_nested_schema(field.annotation)
             relation = get_model_field(model_cls, name)
+            if relation is None and nested is not None:
+                relation = prefetch_field(model_cls, name)
             # Only Django references contain canonical model dictionaries.
             # JSON keys are already input and must reach Pydantic unchanged.
-            if nested is not None and isinstance(relation, models.ForeignKey):
+            if nested is not None and isinstance(relation, (models.ForeignKey, models.OneToOneRel)):
                 child = (
                     _model_to_dict(value, schema_cls=nested, depth=depth + 1, from_attributes=True)
                     if isinstance(value, models.Model)
@@ -160,6 +223,11 @@ def schema_input(
                     model_cls=model_cls if target == "self" else target,
                     depth=depth + 1,
                 )
+            elif isinstance(relation, models.ForeignKey) and isinstance(value, models.Model):
+                # DRF resolves supplied keys to objects. Use the storage value
+                # for scalar and mixed annotations, just as _model_to_dict does.
+                target_field: models.Field[Any, Any] = cast(Any, relation).target_field
+                value = getattr(value, target_field.attname)
         alias = field.validation_alias if field is not None else None
         if isinstance(alias, str) and schema.model_config.get("validate_by_alias", True):
             payload[alias] = value
@@ -175,13 +243,28 @@ def schema_to_model(
 ) -> models.Model:
     """Create a Django model from a validated Pydantic schema."""
     supplied = schema.model_fields_set.intersection(type(schema).model_fields)
-    json_fields: set[str] = set()
     kwargs: dict[str, Any] = {}
     for field in model_cls._meta.concrete_fields:
         if field.name not in supplied:
             continue
         if field.get_internal_type() == "JSONField":
-            json_fields.add(field.name)
+            # Dump each supplied column independently: two output aliases can
+            # collide. Forcing by_alias=False would also rewrite nested JSON.
+            column = schema
+            if schema.model_extra and field.name in schema.model_extra:
+                # An alias can leave a second value under the field name in
+                # extras. Pydantic includes both, even for an excluded field.
+                # Remove only this collision from a copy, keeping serializers
+                # and their other inputs intact.
+                column = schema.model_copy()
+                if column.model_extra is not None:
+                    del column.model_extra[field.name]
+            data = column.model_dump(include={field.name}, exclude_unset=True)
+            alias = type(schema).model_fields[field.name].serialization_alias
+            if field.name in data:
+                kwargs[field.name] = data[field.name]
+            elif alias is not None and alias in data:
+                kwargs[field.name] = data[alias]
             continue
 
         # Output rules can hide, rename or mask validated scalar values.
@@ -194,14 +277,6 @@ def schema_to_model(
             if not isinstance(value, models.Model):
                 key = field.attname
         kwargs[key] = value
-
-    if json_fields:
-        # JSON needs the existing nested DTO serialization, including omission
-        # of unset fields. Restrict both the dump and its use to JSON columns.
-        data = schema.model_dump(include=json_fields, exclude_unset=True)
-        for name in json_fields:
-            if name in data:
-                kwargs[name] = data[name]
 
     return model_cls(**kwargs)
 

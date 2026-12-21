@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 from django.db import transaction
 from django.db.models.signals import m2m_changed, post_delete, post_save
 
-from .dependencies import related_model_graph
+from .dependencies import models_updated_on_delete, related_model_graph
 from .queryset_cache import QuerySetCache, get_default_cache
 
 if TYPE_CHECKING:
@@ -92,10 +92,13 @@ def connect_invalidation(
         _schedule(concrete, db)
         if kwargs.get("signal") is post_save:
             # Django saves parent tables without sending a separate post_save
-            # for each one. Deletes already emit their own per-table signals.
+            # for each one.
             for parent in concrete._meta.get_parent_list():
                 if not parent._meta.proxy:
                     _schedule(parent, db)
+        elif kwargs.get("signal") is post_delete:
+            for affected in models_updated_on_delete(sender):
+                _schedule(affected, db)
 
     for dependency in related_models:
         connection_key = (dependency, target_id)

@@ -338,6 +338,35 @@ Django и принимайте старый ключ через `owner: int = Fi
 
 See the [validation API](api/validation.md) for signatures.
 
+For JSON columns, each supplied field is serialized separately. An outer
+`serialization_alias` can rename the output key while the value still goes
+to the declared Django column. Aliases and serializers inside the JSON
+value remain in effect. If two columns share an output alias, each receives
+its own value.
+
+Каждый переданный JSON-столбец сериализуется отдельно. Внешний
+`serialization_alias` меняет ключ при выводе, а значение сохраняется
+в объявленный столбец Django. Вложенные псевдонимы и сериализаторы
+продолжают действовать внутри JSON. При совпадении внешних псевдонимов
+каждый столбец получает своё значение.
+
+When a Pydantic schema allows extra keys and a JSON column has an alias,
+two inputs can use the alias and the column name at the same time. Nova
+writes the validated field. For example, given `left = Field(alias="details")`
+and both `details={"count": 4}` and `left={"count": 9}`, Pydantic can
+retain the second value in `model_extra`. The JSON column receives
+`{"count": 4}`. A field excluded from output stays excluded. Nested
+serializers and unrelated extra inputs remain available.
+
+Если схема Pydantic разрешает дополнительные ключи и у столбца JSON
+есть псевдоним, во входных данных могут встретиться сразу оба имени.
+Nova записывает проверенное поле. Например, для `left = Field(alias="details")`
+при одновременной передаче `details={"count": 4}` и `left={"count": 9}`
+Pydantic может сохранить второе значение в `model_extra`. В столбец JSON
+попадёт `{"count": 4}`. Если поле исключено из вывода, одноимённый
+дополнительный ключ его не подставит. Вложенные сериализаторы по-прежнему
+могут использовать остальные входные данные.
+
 ## Mutable values in partial saves
 
 Nova checks the proposed row using independent copies of mutable fields,
@@ -367,6 +396,31 @@ different order. Array order and value types still matter. For example,
 порядок ключей объектов, в том числе вложенных. PostgreSQL может вернуть
 ключи `jsonb` в другом порядке. Порядок элементов массива и типы значений
 по-прежнему важны. Например, `[true, 2]` и `[1, 2]` различаются.
+
+The same comparison applies to JSON values inside PostgreSQL
+`ArrayField`, including multidimensional arrays. If `clean()` changes
+`{"ok": 1}` to `{"ok": true}`, include the array in `update_fields`
+or save the whole instance.
+
+Это правило распространяется на JSON в `ArrayField` PostgreSQL, в том
+числе в многомерных массивах. Если `clean()` заменяет `{"ok": 1}` на
+`{"ok": true}`, включите массив в `update_fields` или сохраните объект целиком.
+
+For JSON numbers, the comparison preserves the digits written by the
+field's encoder. A custom codec can distinguish `1.00000000000000001`
+from `1.00000000000000002` even though the two values round to the
+same Python float. This check also applies to subclasses of PostgreSQL
+`ArrayField`. With `TypedField(ArrayField(JSONField()))` and
+`ArrayField(TypedField(JSONField()))`, check a write followed by
+`refresh_from_db()`. Each JSON object should still be a dictionary.
+
+При сравнении чисел JSON учитываются цифры, которые записывает кодировщик
+поля. Пользовательский кодек может различать `1.00000000000000001` и
+`1.00000000000000002`, хотя Python округляет оба числа до одного значения
+типа float. Проверка распространяется и на наследников `ArrayField`
+PostgreSQL. Для `TypedField(ArrayField(JSONField()))` и
+`ArrayField(TypedField(JSONField()))` после записи вызовите
+`refresh_from_db()`. Каждый JSON-объект должен остаться словарём.
 
 ## Foreign keys on the write database
 

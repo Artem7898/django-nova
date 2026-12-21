@@ -2,13 +2,14 @@
 
 import json
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, call, patch
 
 import pytest
-from django.db import models
+from django.db import connection, connections, models, transaction
 from django.db.models.signals import m2m_changed
 from django.test.utils import isolate_apps
 
+from nova.cache.backends.memory import MemoryCacheBackend
 from nova.cache.dependencies import UncacheableQueryError, query_dependencies, related_model_graph
 from nova.cache.invalidation import connect_invalidation
 from nova.cache.queryset_cache import QuerySetCache
@@ -119,3 +120,61 @@ def test_only_plain_json_literals_have_known_annotation_conversion():
     ):
         with pytest.raises(UncacheableQueryError):
             dependencies(expression)
+
+
+@pytest.mark.parametrize(
+    ("policy", "expected"),
+    [
+        pytest.param(models.SET_NULL, [None], id="set-null"),
+        pytest.param(models.SET_DEFAULT, [1], id="set-default"),
+        pytest.param(models.SET(1), [1], id="set-value"),
+        pytest.param(models.CASCADE, [], id="cascade"),
+    ],
+)
+@isolate_apps("tests.cache.relations_app")
+def test_delete_updates_hidden_fk_on_signal_database(
+    relations, django_db_blocker, policy, expected
+):
+    class Team(models.Model):
+        class Meta:
+            app_label = "nova_cache_relations_tests"
+
+    class Member(models.Model):
+        team = models.ForeignKey(Team, null=True, default=1, on_delete=policy, related_name="+")
+        _nova_config = SimpleNamespace(cache_enabled=True)
+
+        class Meta:
+            app_label = "nova_cache_relations_tests"
+
+    with connection.schema_editor() as editor:
+        editor.create_model(Team)
+        editor.create_model(Member)
+    # A second connection to the same test database makes a wrong callback alias observable.
+    alias = "nova_delete_secondary"
+    secondary = connection.copy(alias=alias)
+    connections[alias] = secondary
+    try:
+        with django_db_blocker.unblock():
+            Team.objects.using(alias).create(pk=1)
+            removed = Team.objects.using(alias).create(pk=2)
+            member = Member.objects.using(alias).create(team=removed)
+            cache = QuerySetCache(backend=MemoryCacheBackend())
+            connect_invalidation(Member, cache=cache)
+            direct = Member.objects.using(alias).filter(pk=member.pk)
+            assert cache.get_or_set(direct)[0].team_id == 2
+            assert cache.get(direct)[0].team_id == 2
+            with patch.object(
+                cache, "invalidate_model", wraps=cache.invalidate_model
+            ) as invalidate:
+                with transaction.atomic(using=alias):
+                    removed.delete(using=alias)
+                    invalidate.assert_not_called()
+                assert cache.get(direct) is None
+                assert [row.team_id for row in cache.get_or_set(direct)] == expected
+                assert invalidate.call_args_list.count(call(Member._meta.label_lower, alias)) == 1
+    finally:
+        secondary.close()
+        del connections[alias]
+        with connection.schema_editor() as editor:
+            editor.delete_model(Member)
+            editor.delete_model(Team)

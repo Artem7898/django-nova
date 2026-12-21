@@ -31,15 +31,16 @@ from typing import (
 )
 
 from django.db import DatabaseError, router, transaction
-from django.db.models import JSONField
 from django.db.models.fields.files import FieldFile
 from pydantic import BaseModel
 
 from nova.core.exceptions import NovaValidationError
 from nova.core.tracing import nova_span
 from nova.typing.django import get_model_pk
+from nova.typing.fields import TypedField
 from nova.typing.managers import NovaManager
 from nova.validation import database
+from nova.validation.serialization import pending_reference
 
 ModelT = TypeVar(
     "ModelT",
@@ -47,9 +48,13 @@ ModelT = TypeVar(
 )
 
 
-def _json_field(field: Any, table: str) -> JSONField:
-    """Resolve the concrete JSON codec even when the field is wrapped in TypedField."""
-    return field.get_col(table).output_field
+def _snapshot_field(field: Any, table: str) -> Any:
+    # The wrapper exposes its concrete field via get_col(). Nested Django fields
+    # can lack a model binding, so read their codecs directly.
+    if isinstance(field, TypedField):
+        column: Any = field.get_col(table)
+        return column.output_field
+    return field
 
 
 def _copy_partial_value(
@@ -74,7 +79,7 @@ def _copy_partial_value(
     except RecursionError:
         # Python's deepcopy reaches its recursion limit before the JSON codec.
         if field.get_internal_type() == "JSONField":
-            output = _json_field(field, table)
+            output = _snapshot_field(field, table)
             return json.loads(json.dumps(value, cls=output.encoder), cls=output.decoder)
     except (CopyError, TypeError, ValueError):
         pass
@@ -86,6 +91,32 @@ def _copy_partial_value(
             return detached
 
     raise NovaValidationError("Partial update requires a full save for this field value.")
+
+
+def _is_array_field(field: Any) -> bool:
+    # ArrayField subclasses can report their own class name as the internal type.
+    # Avoid loading the optional PostgreSQL driver for ordinary list-valued fields.
+    if not hasattr(field, "base_field"):
+        return False
+    try:
+        from django.contrib.postgres.fields import ArrayField
+    except ImportError:
+        return False
+    return isinstance(field, ArrayField)
+
+
+def _partial_snapshot(field: Any, table: str, value: Any) -> object:
+    """Compare each PostgreSQL array element using its own field's storage semantics."""
+    output = _snapshot_field(field, table)
+    if isinstance(value, (list, tuple)) and _is_array_field(output):
+        items = cast(Sequence[object], value)
+        return tuple(_partial_snapshot(output.base_field, table, item) for item in items)
+    if output.get_internal_type() == "JSONField":
+        # Decode objects as dictionaries so key order is irrelevant. Keep the
+        # exact numeric tokens as bytes, distinct from JSON strings and booleans.
+        encoded = json.dumps(value, cls=output.encoder)
+        return json.loads(encoded, parse_float=str.encode, parse_int=str.encode)
+    return _copy_partial_value(field, table, value)
 
 
 class NovaConfig:
@@ -167,6 +198,20 @@ class NovaModel(database.ValidationModel):
         """Save the model after running Nova validation."""
         db = using or router.db_for_write(type(self), instance=self)
 
+        # An owner saved after assignment can leave the local FK empty.
+        # Mirror Django's reassignment before validating either write candidate.
+        if update_fields is not None:
+            update_fields = tuple(update_fields)
+        for field in self._meta.concrete_fields:
+            if (
+                update_fields is None
+                or field.name in update_fields
+                or field.attname in update_fields
+            ):
+                related = pending_reference(self, field)
+                if related is not None:
+                    setattr(self, field.name, related)
+
         pk_field = get_model_pk(type(self))
         pk_attname: str = pk_field.attname
         pk_value = getattr(
@@ -174,10 +219,6 @@ class NovaModel(database.ValidationModel):
             pk_attname,
             None,
         )
-
-        # Both validation and Django consume this iterable. Snapshot it once.
-        if update_fields is not None:
-            update_fields = tuple(update_fields)
 
         atomic = transaction.atomic(using=db) if update_fields else nullcontext()
         with (
@@ -243,20 +284,12 @@ class NovaModel(database.ValidationModel):
 
     def _partial_update_values(self) -> dict[str, object]:
         """Snapshot the projected row before and after running validation hooks."""
-        values: dict[str, object] = {}
-        for field in self._meta.concrete_fields:
-            name = field.attname
-            value = getattr(self, name)
-            if field.get_internal_type() == "JSONField":
-                # Normalize keys with the field encoder before sorting (keys may have
-                # mixed Python types). Compare JSON text to distinguish true from 1.
-                output = _json_field(field, self._meta.db_table)
-                encoded = json.dumps(value, cls=output.encoder)
-                value = json.dumps(json.loads(encoded), sort_keys=True)
-            else:
-                value = _copy_partial_value(field, self._meta.db_table, value)
-            values[name] = value
-        return values
+        return {
+            field.attname: _partial_snapshot(
+                field, self._meta.db_table, getattr(self, field.attname)
+            )
+            for field in self._meta.concrete_fields
+        }
 
     def _perform_unique_checks(
         self, unique_checks: Sequence[database.UniqueCheck]

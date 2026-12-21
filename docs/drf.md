@@ -145,6 +145,31 @@ does not acquire those locks automatically. An application that needs the same
 concurrency policy must arrange locking, fresh-state validation and persistence
 inside its own transaction; validating a stale instance is insufficient.
 
+### Related objects that change before a PATCH
+
+Django can fill in a missing foreign key when saving an object whose
+parent received a key after assignment. The adapter checks the key
+Django will write, including when a PATCH changes only the title.
+DRF's default update calls a full model save. An explicit
+`save(update_fields=["title"])` leaves the stored foreign key unchanged.
+
+If a reverse one-to-one profile moved to another owner, reload the
+original owner before using its nested data. A cached profile whose
+foreign key points to a different owner fails nested validation.
+
+### Изменение связанных объектов перед PATCH
+
+Если при назначении связи у родителя ещё не было ключа, Django может
+подставить его при сохранении дочерней записи. Адаптер проверяет ключ,
+который попадёт в базу, даже если PATCH меняет только заголовок.
+Стандартный метод обновления DRF вызывает полное сохранение модели.
+При явном вызове `save(update_fields=["title"])` внешний ключ в базе
+остаётся прежним.
+
+После переноса профиля к другому владельцу перечитайте прежнего
+владельца перед использованием вложенных данных. Кэшированный профиль
+с ключом другого владельца не проходит вложенную проверку.
+
 ## Fields, defaults, and updates
 
 | Case | Behavior |
@@ -204,6 +229,22 @@ An uploaded file is represented by its name only in the Pydantic validation
 payload. `validated_data` retains the original uploaded file, including its
 contents, for Django storage. Storage can alter the final name; applications
 remain responsible for their storage configuration and upload policy.
+
+When a foreign key accepts both a scalar and a nested model, for example
+`int | OwnerDetails`, DRF validates the stored key, just as model validation
+does. Use a nested model alone (optionally nullable) to require its fields.
+If you copy a related instance by changing its key, explicitly reassign the
+relation or reload the referencing instance. Nested validation rejects a
+cached object whose key disagrees with the stored reference, including
+during a partial request that omits the relation.
+
+Если внешний ключ допускает скаляр и вложенную модель, например
+`int | OwnerDetails`, DRF проверяет значение ключа так же, как модель.
+Чтобы проверять поля связанного объекта, оставьте вложенную модель,
+при необходимости разрешив `None`. Если создали копию связанной записи
+сменой ключа, назначьте связь заново или перечитайте ссылающийся объект.
+При несовпадении ключей вложенная проверка отклонит объект из памяти,
+в том числе при частичном запросе без поля связи.
 
 ## Boundaries
 

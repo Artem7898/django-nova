@@ -48,6 +48,7 @@ CASES = [
     ),
     pytest.param(models.JSONField(), [1, "Nova"], [1, "Nova"], id="json-array"),
     pytest.param(models.JSONField(), "Nova", "Nova", id="json-string"),
+    pytest.param(models.JSONField(), '{"ok": true}', '{"ok": true}', id="json-encoded-string"),
     pytest.param(
         models.DecimalField(max_digits=8, decimal_places=2, null=True),
         None,
@@ -101,3 +102,17 @@ def test_scalar_database_round_trip(scalar_model, raw, expected):
     instance.refresh_from_db()
     assert instance.value == expected
     assert type(instance.value) is type(expected)
+
+
+@pytest.mark.parametrize("inner", [models.JSONField()])
+def test_wrapped_json_decodes_once_for_deferred_fields_and_expressions(scalar_model):
+    text = '{"value": 1}'
+    item = scalar_model.objects.create(value=text)
+    deferred = scalar_model.objects.only("pk").get(pk=item.pk)
+    assert deferred.value == text
+    projected = scalar_model.objects.annotate(
+        copy=models.ExpressionWrapper(
+            models.F("value"), output_field=scalar_model._meta.get_field("value")
+        )
+    )
+    assert projected.get(pk=item.pk).copy == text

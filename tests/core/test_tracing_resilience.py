@@ -156,3 +156,29 @@ def test_failed_get_tracer_returns_none(telemetry):
     assert tracing.get_tracer() is None
     with tracing.nova_span("fallback") as span:
         assert span is None
+
+
+def test_failed_error_write_does_not_trigger_a_success_write(telemetry):
+    _, _, context, span, status = telemetry
+    span.set_status.side_effect = RuntimeError("status failed")
+
+    with tracing.nova_span("handled") as active:
+        tracing.set_span_error(active, "TimeoutError")
+
+    status.assert_called_once_with(tracing.OtelStatusCode.ERROR, "TimeoutError")
+    span.set_status.assert_called_once()
+    context.__exit__.assert_called_once()
+
+
+async def test_span_across_async_generator_close_in_another_task(telemetry):
+    _, _, context, span, _ = telemetry
+
+    async def stream():
+        with tracing.nova_span("stream"):
+            yield "item"
+
+    iterator = stream()
+    assert await asyncio.create_task(anext(iterator)) == "item"
+    await asyncio.create_task(iterator.aclose())
+    context.__exit__.assert_called_once()
+    span.set_status.assert_not_called()

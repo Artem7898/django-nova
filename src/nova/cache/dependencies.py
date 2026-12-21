@@ -12,6 +12,7 @@ from typing import Any, cast
 from django.core.exceptions import FieldDoesNotExist
 from django.db import router
 from django.db.models import JSONField, Manager, Model, Value
+from django.db.models.deletion import CASCADE, DO_NOTHING, PROTECT, RESTRICT
 from django.db.models.expressions import RawSQL, Subquery
 from django.db.models.query import QuerySet
 from django.db.models.sql.query import Query
@@ -69,6 +70,23 @@ def related_model_graph(root: Any) -> tuple[tuple[Any, ...], tuple[Any, ...]]:
                 pending.append(through)
                 through_models.add(through)
     return tuple(seen), tuple(through_models)
+
+
+def models_updated_on_delete(model: Any) -> set[Any]:
+    """Find tables Django's deletion collector may update without post_save."""
+    affected: set[Any] = set()
+    # Match the collector's reverse FK and one-to-one lookup, including hidden
+    # relations. SET(value) and custom handlers can also schedule field updates.
+    for relation in model._meta.get_fields(include_hidden=True):
+        if (
+            relation.auto_created
+            and not relation.concrete
+            and (relation.one_to_many or relation.one_to_one)
+            and relation.on_delete not in (CASCADE, DO_NOTHING, PROTECT, RESTRICT)
+        ):
+            affected.add(relation.related_model._meta.concrete_model)
+    affected.discard(model._meta.concrete_model)
+    return affected
 
 
 def _check_expression(expression: Any, seen: set[int]) -> None:

@@ -312,3 +312,77 @@ async def test_positional_only_parameter_still_allows_named_retry_option(
     assert calls == [5, 5]
     status = engine.get_status(job)
     assert status is not None and (status.status, status.attempts) == ("FAILED", 2)
+
+
+async def test_catch_all_preserves_submit_method_keywords_and_retry_policy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine = NovaTaskEngine(max_concurrent=1)
+    monkeypatch.setattr(decorators, "get_engine", lambda: engine)
+    calls: list[list[tuple[str, str]]] = []
+
+    @decorators.nova_task()
+    async def handle(**payload: str) -> None:
+        calls.append(list(payload.items()))
+        if len(calls) == 1:
+            raise TimeoutError
+
+    payload = {"id": "order", "func": "lookup", "source": "api", "self": "client"}
+    job = await handle(**payload, delay=0, max_retries=1, retry_delay=0)
+    assert not calls
+    await engine.start()
+    await asyncio.wait_for(engine.stop(), timeout=2)
+
+    assert calls == [list(payload.items())] * 2
+    result = engine.get_status(job)
+    assert result is not None and (result.status, result.attempts) == ("SUCCESS", 2)
+
+
+async def test_builtin_without_introspectable_signature_can_run_as_task(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine = NovaTaskEngine(max_concurrent=1)
+    monkeypatch.setattr(decorators, "get_engine", lambda: engine)
+
+    async def feed():
+        yield "new order"
+
+    consume = decorators.nova_task()(anext)
+    stream = feed()
+    job = await consume(stream)
+    await engine.start()
+    await asyncio.wait_for(engine.stop(), timeout=2)
+    await stream.aclose()
+    result = engine.get_status(job)
+    assert result is not None and result.result == "new order"
+
+
+@pytest.mark.parametrize("error", [TypeError, ValueError, RuntimeError])
+async def test_missing_signature_keeps_scheduler_options_out_of_payload(
+    monkeypatch: pytest.MonkeyPatch, error: type[Exception]
+) -> None:
+    engine = NovaTaskEngine(max_concurrent=1)
+    monkeypatch.setattr(decorators, "get_engine", lambda: engine)
+
+    class Forward:
+        @property
+        def __signature__(self):
+            raise error("signature unavailable")
+
+        async def __call__(self, /, **payload):
+            return payload
+
+    submit = decorators.nova_task()(Forward())
+    with pytest.raises(ValueError, match="delay"):
+        await submit(func="rejected", delay=-1)
+    job = await submit(func="refresh", self="device", delay=0, max_retries=1, retry_delay=0)
+    await engine.start()
+    await asyncio.wait_for(engine.stop(), timeout=2)
+    result = engine.get_status(job)
+    assert result is not None and result.result == {"func": "refresh", "self": "device"}
+
+
+def test_signature_fallback_still_rejects_non_callable_tasks() -> None:
+    target: Any = 42
+    with pytest.raises(TypeError):
+        decorators.nova_task()(target)

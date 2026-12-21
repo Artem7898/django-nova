@@ -476,13 +476,41 @@ for name in redis relations signals; do
 done
 ```
 
-The configurations cover seven modules in mutmut and five in Cosmic Ray.
+The default mutmut run covers ten modules, including model saves, remote
+row decoding and task decorators. Cosmic Ray covers five modules in three
+groups. Two modules overlap. Keep separate results for each tool and each
+module. Treat the expanded mutmut selection as a new baseline. For a
+comparison with older runs, compare the seven original modules separately.
+A full service run is still required for PostgreSQL and remote cache behavior.
+
 Check the unmodified suite first. Report timeouts, syntax errors and startup
 failures separately from changes detected by failing assertions. Count a
 survivor as equivalent only after checking the changed code. The score for
 completed tests is detected changes divided by detected changes plus survivors.
 The two tools use different operators. Compare each with its own previous run
 and record the commit, module selection and number of generated changes.
+
+### PostgreSQL array checks
+
+SQLite cannot exercise the storage format of PostgreSQL arrays. In another
+fresh export, repeat the sync and mutmut installation above. Make sure port
+55432 is available. Run one worker so that mutations never share a test
+database. The following commands start and remove a temporary PostgreSQL
+server for this check.
+
+```bash
+set -e
+compose=(docker compose -p nova-partial-check -f compose.test.yaml)
+trap '"${compose[@]}" down' EXIT
+"${compose[@]}" up -d --wait postgres
+export DJANGO_SETTINGS_MODULE=tests.example_project.settings_postgres
+.venv/bin/python -m pytest -q tests/typing/test_partial_save_values.py
+.venv/bin/mutmut run --max-children 1 'nova.typing.models.x__partial_snapshot*'
+```
+
+Keep this result separate from the ten-module run. The same mutation can
+survive on SQLite and fail on PostgreSQL. Adding both counts would include
+that change twice.
 
 ## Мутационное тестирование
 
@@ -492,10 +520,30 @@ Cosmic Ray во время работы меняет содержимое исс
 команды из корня копии на Linux с Python 3.12. Для каждой новой проверки
 Cosmic Ray используйте новые имена файлов сессий.
 
-Сначала проверьте тесты без мутаций. Конфигурация mutmut охватывает семь
-модулей, а Cosmic Ray проверяет пять модулей в трёх группах. Учитывайте
+Сначала проверьте тесты без мутаций. Конфигурация mutmut охватывает десять
+модулей, включая сохранение моделей, восстановление строк из удалённого
+кэша и декораторы задач. Cosmic Ray проверяет пять модулей в трёх группах.
+Два модуля входят в оба набора. Сохраняйте результаты по каждому инструменту
+и модулю отдельно. Для расширенной выборки mutmut установите новую точку
+отсчёта. При сравнении с прежними запусками выделяйте исходные семь модулей.
+Для проверки PostgreSQL и удалённого кэша выполните полный прогон с сервисами.
+
+Учитывайте
 тайм-ауты, синтаксические ошибки и сбои запуска отдельно от срабатываний
 тестов. Для завершённых тестов делите число обнаруженных изменений на сумму
 обнаруженных и выживших. Эквивалентность каждой выжившей мутации требует
 проверки кода. Инструменты вносят разные изменения, поэтому для сравнения
 сохраняйте коммит, список модулей и число мутаций по каждому инструменту.
+
+### Проверка массивов PostgreSQL
+
+SQLite не воспроизводит формат хранения массивов PostgreSQL. Подготовьте
+ещё одну чистую копию, повторите установку зависимостей и mutmut, затем
+выполните команды из раздела [PostgreSQL array checks](#postgresql-array-checks).
+Потребуются свободный порт 55432 и Docker Compose. Команды поднимают
+временный сервер PostgreSQL и удаляют его при выходе. Используйте один
+процесс, чтобы параллельные проверки не обращались к одной тестовой базе.
+
+Учитывайте результат отдельно от прогона десяти модулей. Один и тот же
+вариант кода может пройти тесты на SQLite и вызвать ошибку на PostgreSQL.
+При сложении результатов он попадёт в статистику дважды.

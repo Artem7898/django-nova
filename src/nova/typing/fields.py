@@ -1,9 +1,9 @@
-"""Typed wrappers for scalar Django fields.
+"""Typed wrappers for scalar Django fields and PostgreSQL arrays.
 
 The type parameter documents the Python value type; it does not perform runtime
 validation. Conversion and validation are delegated to the inner Django field.
 Relations, file descriptors, and automatic timestamp hooks require additional
-integration and are not covered by this scalar wrapper contract.
+integration and are not covered by this wrapper contract.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ class _CloneableField(Protocol):
 
 
 class TypedField[T](_Field):
-    """Preserve scalar field behavior and reconstructible migration metadata."""
+    """Preserve field behavior and reconstructible migration metadata."""
 
     def __init__(
         self,
@@ -106,6 +106,21 @@ class TypedField[T](_Field):
         if output_field is None or output_field is self:
             output_field = self._inner_field
         return Col(alias, self, output_field)
+
+    def from_db_value(self, value: Any, expression: Any, connection: Any) -> Any:
+        # A regular Col already ran the inner field's converters via get_col().
+        # ArrayField instead calls this method directly for each element.
+        if expression.output_field is self._inner_field:
+            return value
+        convert = getattr(self._inner_field, "from_db_value", None)
+        return value if convert is None else convert(value, expression, connection)
+
+    def validate(self, value: Any, model_instance: models.Model | None) -> None:
+        # ArrayField checks its elements in two separate passes.
+        self._inner_field.validate(value, model_instance)
+
+    def run_validators(self, value: Any) -> None:
+        self._inner_field.run_validators(value)
 
     def clean(self, value: Any, model_instance: models.Model | None) -> Any:
         return self._inner_field.clean(value, model_instance)
