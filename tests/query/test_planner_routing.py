@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 import pytest
 from asgiref.sync import async_to_sync
+from django import VERSION as DJANGO_VERSION
 from django.db import connection, connections, models
 from django.db.utils import ConnectionHandler
 from django.test.utils import CaptureQueriesContext, isolate_apps, override_settings
@@ -250,9 +251,34 @@ class CatalogSchema(BaseModel):
     writers: list[WriterBooks]
 
 
+@pytest.fixture
+def nested_prefetch_routing(catalog, leaf_db):
+    routers = ["nova.db.router.NovaDatabaseRouter"]
+    if DJANGO_VERSION < (5, 2) and leaf_db == "default":
+        # Before 5.2 Django assigns the reverse FK through its write descriptor.
+        # Permit only this fixture's matching pair to exercise the chosen aliases.
+        book, writer = catalog
+
+        class AllowCatalogPair:
+            def allow_relation(self, obj1, obj2, **hints):
+                if (
+                    type(obj1) is writer
+                    and type(obj2) is book
+                    and obj1._state.db == "replica"
+                    and obj2._state.db == "default"
+                    and obj2.writer_id == obj1.pk
+                ):
+                    return True
+                return None
+
+        routers.append(AllowCatalogPair())
+    with override_settings(DATABASE_ROUTERS=routers):
+        yield
+
+
 @pytest.mark.parametrize("leaf_db", ["replica", "default"])
 @pytest.mark.parametrize("with_string", [False, True])
-@override_settings(DATABASE_ROUTERS=["nova.db.router.NovaDatabaseRouter"])
+@pytest.mark.usefixtures("nested_prefetch_routing")
 def test_nested_custom_prefetch_binds_the_intermediate_collection(catalog, leaf_db, with_string):
     book, writer = catalog
     agency = writer._meta.get_field("agency").related_model
@@ -618,3 +644,41 @@ def test_collection_does_not_hide_the_following_foreign_key(catalog, custom):
         assert item.title == row.name == row.agency_id == row.agency.name == "replica"
     assert len(primary) == 0
     assert len(replica) == 3
+
+
+@pytest.mark.parametrize("automatic", [False, True], ids=["django", "nova"])
+@override_settings(DATABASE_ROUTERS=["nova.db.router.NovaDatabaseRouter"])
+def test_reverse_prefetch_respects_django_cross_database_assignment(catalog, automatic):
+    book, writer = catalog
+    writer._nova_config = NovaConfig(pydantic_schema=WriterBooks)
+    custom = models.Prefetch("book_set", queryset=models.QuerySet(model=book, using="default"))
+    if automatic:
+        query = writer.objects.using("replica").prefetch_related(custom).auto()
+    else:
+        query = models.QuerySet(model=writer, using="replica").prefetch_related(custom)
+
+    with (
+        CaptureQueriesContext(connection) as primary,
+        CaptureQueriesContext(connections["replica"]) as replica,
+    ):
+        if DJANGO_VERSION < (5, 2):
+            with pytest.raises(ValueError, match="current database router"):
+                query.get()
+        else:
+            # From 5.2 Django fills the relation cache without performing an assignment.
+            author = query.get()
+            (child,) = author.book_set.all()
+            assert child.writer is author
+            assert child.writer_id == author.pk
+            assert (author._state.db, child._state.db) == ("replica", "default")
+    assert len(primary) == len(replica) == 1
+
+
+@override_settings(DATABASE_ROUTERS=["nova.db.router.NovaDatabaseRouter"])
+def test_cross_database_foreign_key_assignment_remains_forbidden(catalog):
+    book, writer = catalog
+    child = book.objects.using("default").get()
+    author = writer.objects.using("replica").get()
+    with pytest.raises(ValueError, match="current database router"):
+        child.writer = author
+    assert not book._meta.get_field("writer").is_cached(child)
