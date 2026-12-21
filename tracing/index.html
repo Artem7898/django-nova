@@ -854,6 +854,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#startup-and-task-attempts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Startup and task attempts
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#disabling-nova-spans" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1442,6 +1453,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#startup-and-task-attempts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Startup and task attempts
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#disabling-nova-spans" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1561,6 +1583,25 @@ redacts connection strings and payloads.</p>
 сообщения больше не включают стек вызовов клиента. Дополнительную
 диагностику клиента собирайте с ограниченным доступом, удаляя адреса
 подключения и данные операций.</p>
+<h2 id="startup-and-task-attempts">Startup and task attempts</h2>
+<p>Nova waits for Django settings before requesting a tracer. Each execution
+span describes one task attempt. A failed attempt has OpenTelemetry status
+<code>ERROR</code> even if the queue schedules a retry. Use <code>task.status</code> to tell
+<code>RETRYING</code> from <code>FAILED</code>. A later successful attempt has its own span.</p>
+<p>Nova запрашивает трассировщик только после настройки Django. Каждый интервал
+исполнения описывает одну попытку. При ошибке попытки OpenTelemetry получает
+статус <code>ERROR</code>, даже если запланирован повтор. Атрибут <code>task.status</code>
+различает <code>RETRYING</code> и <code>FAILED</code>. Для следующей успешной попытки создаётся
+отдельный интервал.</p>
+<p>Some OpenTelemetry adapters implement <code>set_status()</code> without exposing
+a readable <code>span.status</code>. Nova remembers a handled failure for that span
+and preserves <code>ERROR</code> when the attempt ends. A successful retry still
+has its own outcome. This applies to failures Nova reports itself.</p>
+<p>У некоторых адаптеров OpenTelemetry есть метод <code>set_status()</code>, но нет
+доступного для чтения свойства <code>span.status</code>. Nova запоминает обработанную
+ошибку в пределах конкретного интервала и сохраняет <code>ERROR</code> при завершении
+попытки. Успешный повтор имеет собственный результат. Это правило относится
+к ошибкам, которые отмечает сама Nova.</p>
 <h2 id="disabling-nova-spans">Disabling Nova spans</h2>
 <p>Set <code>NOVA_TRACING_ENABLED = False</code> in Django settings to stop Nova from
 acquiring tracers or exporting spans. This includes previously decorated sync

@@ -706,6 +706,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Validation and persistence">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#related-objects-that-change-before-a-patch" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Related objects that change before a PATCH
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#patch" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Изменение связанных объектов перед PATCH
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1417,6 +1445,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Validation and persistence">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#related-objects-that-change-before-a-patch" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Related objects that change before a PATCH
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#patch" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Изменение связанных объектов перед PATCH
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1614,6 +1670,25 @@ application service with transactions and row locks. The generated DRF serialize
 does not acquire those locks automatically. An application that needs the same
 concurrency policy must arrange locking, fresh-state validation and persistence
 inside its own transaction; validating a stale instance is insufficient.</p>
+<h3 id="related-objects-that-change-before-a-patch">Related objects that change before a PATCH</h3>
+<p>Django can fill in a missing foreign key when saving an object whose
+parent received a key after assignment. The adapter checks the key
+Django will write, including when a PATCH changes only the title.
+DRF's default update calls a full model save. An explicit
+<code>save(update_fields=["title"])</code> leaves the stored foreign key unchanged.</p>
+<p>If a reverse one-to-one profile moved to another owner, reload the
+original owner before using its nested data. A cached profile whose
+foreign key points to a different owner fails nested validation.</p>
+<h3 id="patch">Изменение связанных объектов перед PATCH</h3>
+<p>Если при назначении связи у родителя ещё не было ключа, Django может
+подставить его при сохранении дочерней записи. Адаптер проверяет ключ,
+который попадёт в базу, даже если PATCH меняет только заголовок.
+Стандартный метод обновления DRF вызывает полное сохранение модели.
+При явном вызове <code>save(update_fields=["title"])</code> внешний ключ в базе
+остаётся прежним.</p>
+<p>После переноса профиля к другому владельцу перечитайте прежнего
+владельца перед использованием вложенных данных. Кэшированный профиль
+с ключом другого владельца не проходит вложенную проверку.</p>
 <h2 id="fields-defaults-and-updates">Fields, defaults, and updates</h2>
 <table>
 <thead>
@@ -1695,6 +1770,20 @@ cleared with <code>null</code> when both model and schema permit it.</p>
 payload. <code>validated_data</code> retains the original uploaded file, including its
 contents, for Django storage. Storage can alter the final name; applications
 remain responsible for their storage configuration and upload policy.</p>
+<p>When a foreign key accepts both a scalar and a nested model, for example
+<code>int | OwnerDetails</code>, DRF validates the stored key, just as model validation
+does. Use a nested model alone (optionally nullable) to require its fields.
+If you copy a related instance by changing its key, explicitly reassign the
+relation or reload the referencing instance. Nested validation rejects a
+cached object whose key disagrees with the stored reference, including
+during a partial request that omits the relation.</p>
+<p>Если внешний ключ допускает скаляр и вложенную модель, например
+<code>int | OwnerDetails</code>, DRF проверяет значение ключа так же, как модель.
+Чтобы проверять поля связанного объекта, оставьте вложенную модель,
+при необходимости разрешив <code>None</code>. Если создали копию связанной записи
+сменой ключа, назначьте связь заново или перечитайте ссылающийся объект.
+При несовпадении ключей вложенная проверка отклонит объект из памяти,
+в том числе при частичном запросе без поля связи.</p>
 <h2 id="boundaries">Boundaries</h2>
 <ul>
 <li>Automatic writable nested objects, many-to-many write semantics, relationship

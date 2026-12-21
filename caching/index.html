@@ -661,6 +661,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Invalidation and concurrent writes">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#parent-deletion-and-cached-child-rows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Parent deletion and cached child rows
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1551,6 +1568,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Invalidation and concurrent writes">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#parent-deletion-and-cached-child-rows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Parent deletion and cached child rows
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1693,6 +1727,14 @@ release.</p>
 <p>Set <code>cache_enabled=True</code> in the model's <code>NovaConfig</code>. Nova's app configuration
 connects invalidation for enabled models at Django startup. The default
 <code>QuerySetCache</code> and <code>get_default_cache()</code> share the default process-local state.</p>
+<p>Prefer creating caches after <code>django.setup()</code>. A default handle created
+before configuration uses temporary in-memory state. Once Django settings
+are available, its next access uses the configured shared cache. Temporary
+entries are discarded. An explicit backend or per-instance TTL stays in effect.</p>
+<p>Создавайте кэш после <code>django.setup()</code>. До настройки Django общий кэш
+временно хранит данные в памяти. При первом обращении после настройки
+ранее созданный объект использует настроенный общий кэш. Временные записи
+не переносятся. Явно переданный бэкенд и индивидуальный TTL сохраняются.</p>
 <h3 id="migrating-default-caches">Migrating default caches</h3>
 <p>Before upgrading, check the Django settings below. Both <code>get_default_cache()</code>
 and <code>QuerySetCache()</code> now apply them when initializing the shared cache.
@@ -1809,6 +1851,26 @@ plain <code>Value</code> with an uncustomized <code>JSONField</code>. Result key
 invalidation after commit for every affected model/database scope, including a
 through table when changing its rows directly. Cache TTL is not a replacement
 for that notification.</p>
+<h3 id="parent-deletion-and-cached-child-rows">Parent deletion and cached child rows</h3>
+<p>Deleting a parent can change a child's foreign key without a child
+<code>post_save</code> signal. When invalidation is connected, Nova invalidates
+the affected model on commit, including for <code>SET_NULL</code>, <code>SET_DEFAULT</code>
+and <code>SET(value)</code>. The invalidation applies to the whole model on that
+database, even if no matching child row exists. A rollback preserves
+the cached results.</p>
+<p>Redis and Memcached skip ORM snapshots for models with custom
+<code>__setattr__</code> or unsupported write descriptors, including models in
+loaded relations. This avoids transforming the same value twice.
+Expect a database read on subsequent calls for these rows.</p>
+<p>При удалении родителя Django может изменить внешний ключ дочерней строки
+без сигнала <code>post_save</code>. Если подключена инвалидация, Nova после фиксации
+транзакции сбрасывает кэш затронутой модели, в том числе для <code>SET_NULL</code>,
+<code>SET_DEFAULT</code> и <code>SET(value)</code>. Сброс действует на всю модель в этой базе,
+даже если подходящих дочерних строк нет. При откате кэш сохраняется.</p>
+<p>Для моделей с собственным <code>__setattr__</code> или неподдерживаемым дескриптором
+записи Nova обходит кэш объектов ORM в Redis и Memcached. Это относится
+и к загруженным связям. При повторном чтении Nova обращается к базе,
+чтобы избежать двойного преобразования значений.</p>
 <h2 id="remote-cache-migration">Remote cache migration</h2>
 <p>Redis, async Redis and Memcached now use <code>SafeSerializer</code> by default. It writes
 versioned JSON (<code>nova:safe:v1:</code>) with explicit tags for tuples, bytes, finite

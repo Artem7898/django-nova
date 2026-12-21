@@ -1947,6 +1947,31 @@ and accept the old input with <code>owner: int = Field(validation_alias="owner_i
 Если DTO переименовывал <code>owner_id</code> в <code>owner</code> при выводе, используйте имя поля
 Django и принимайте старый ключ через <code>owner: int = Field(validation_alias="owner_id")</code>.</p>
 <p>See the <a href="../api/validation/">validation API</a> for signatures.</p>
+<p>For JSON columns, each supplied field is serialized separately. An outer
+<code>serialization_alias</code> can rename the output key while the value still goes
+to the declared Django column. Aliases and serializers inside the JSON
+value remain in effect. If two columns share an output alias, each receives
+its own value.</p>
+<p>Каждый переданный JSON-столбец сериализуется отдельно. Внешний
+<code>serialization_alias</code> меняет ключ при выводе, а значение сохраняется
+в объявленный столбец Django. Вложенные псевдонимы и сериализаторы
+продолжают действовать внутри JSON. При совпадении внешних псевдонимов
+каждый столбец получает своё значение.</p>
+<p>When a Pydantic schema allows extra keys and a JSON column has an alias,
+two inputs can use the alias and the column name at the same time. Nova
+writes the validated field. For example, given <code>left = Field(alias="details")</code>
+and both <code>details={"count": 4}</code> and <code>left={"count": 9}</code>, Pydantic can
+retain the second value in <code>model_extra</code>. The JSON column receives
+<code>{"count": 4}</code>. A field excluded from output stays excluded. Nested
+serializers and unrelated extra inputs remain available.</p>
+<p>Если схема Pydantic разрешает дополнительные ключи и у столбца JSON
+есть псевдоним, во входных данных могут встретиться сразу оба имени.
+Nova записывает проверенное поле. Например, для <code>left = Field(alias="details")</code>
+при одновременной передаче <code>details={"count": 4}</code> и <code>left={"count": 9}</code>
+Pydantic может сохранить второе значение в <code>model_extra</code>. В столбец JSON
+попадёт <code>{"count": 4}</code>. Если поле исключено из вывода, одноимённый
+дополнительный ключ его не подставит. Вложенные сериализаторы по-прежнему
+могут использовать остальные входные данные.</p>
 <h2 id="mutable-values-in-partial-saves">Mutable values in partial saves</h2>
 <p>Nova checks the proposed row using independent copies of mutable fields,
 including PostgreSQL arrays. File comparisons use only the names. For a new
@@ -1972,6 +1997,27 @@ different order. Array order and value types still matter. For example,
 порядок ключей объектов, в том числе вложенных. PostgreSQL может вернуть
 ключи <code>jsonb</code> в другом порядке. Порядок элементов массива и типы значений
 по-прежнему важны. Например, <code>[true, 2]</code> и <code>[1, 2]</code> различаются.</p>
+<p>The same comparison applies to JSON values inside PostgreSQL
+<code>ArrayField</code>, including multidimensional arrays. If <code>clean()</code> changes
+<code>{"ok": 1}</code> to <code>{"ok": true}</code>, include the array in <code>update_fields</code>
+or save the whole instance.</p>
+<p>Это правило распространяется на JSON в <code>ArrayField</code> PostgreSQL, в том
+числе в многомерных массивах. Если <code>clean()</code> заменяет <code>{"ok": 1}</code> на
+<code>{"ok": true}</code>, включите массив в <code>update_fields</code> или сохраните объект целиком.</p>
+<p>For JSON numbers, the comparison preserves the digits written by the
+field's encoder. A custom codec can distinguish <code>1.00000000000000001</code>
+from <code>1.00000000000000002</code> even though the two values round to the
+same Python float. This check also applies to subclasses of PostgreSQL
+<code>ArrayField</code>. With <code>TypedField(ArrayField(JSONField()))</code> and
+<code>ArrayField(TypedField(JSONField()))</code>, check a write followed by
+<code>refresh_from_db()</code>. Each JSON object should still be a dictionary.</p>
+<p>При сравнении чисел JSON учитываются цифры, которые записывает кодировщик
+поля. Пользовательский кодек может различать <code>1.00000000000000001</code> и
+<code>1.00000000000000002</code>, хотя Python округляет оба числа до одного значения
+типа float. Проверка распространяется и на наследников <code>ArrayField</code>
+PostgreSQL. Для <code>TypedField(ArrayField(JSONField()))</code> и
+<code>ArrayField(TypedField(JSONField()))</code> после записи вызовите
+<code>refresh_from_db()</code>. Каждый JSON-объект должен остаться словарём.</p>
 <h2 id="foreign-keys-on-the-write-database">Foreign keys on the write database</h2>
 <p>For <code>save()</code> and <code>asave()</code>, Nova checks standard Django <code>ForeignKey</code> and
 <code>OneToOneField</code> references on the destination database, including <code>to_field</code>

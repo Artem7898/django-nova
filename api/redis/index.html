@@ -2411,6 +2411,21 @@ client before replacing it. A failed asynchronous close can be retried.</p>
 закрытия клиента. Сам клиент решает, закрывать ли пул. Замена или сброс ссылки
 не закрывает соединения. До замены закройте текущий клиент. При ошибке
 асинхронного закрытия вызов можно повторить.</p>
+<p>Concurrent first calls to a shared factory return one client per mode
+(sync or async) in each process. Wait for outstanding operations before
+shutdown. Keep the async client on the event loop that owns its connections.</p>
+<p>При одновременном первом обращении из разных потоков фабрика возвращает
+один общий клиент каждого вида на процесс. Перед закрытием дождитесь
+завершения операций. Используйте асинхронный клиент в том цикле событий,
+где открыты его соединения.</p>
+<p>For a client registered with <code>set_async_redis_client()</code>, Nova prefers
+<code>aclose()</code>. With redis-py 5.0.0 it awaits the older asynchronous
+<code>close()</code> method. The client closes its own connections. If you passed
+a separate pool to the client, disconnect that pool yourself after use.</p>
+<p>Для клиента, переданного в <code>set_async_redis_client()</code>, Nova в первую
+очередь вызывает <code>aclose()</code>. В redis-py 5.0.0 Nova дожидается завершения
+асинхронного метода <code>close()</code>. Клиент закрывает собственные соединения.
+Если вы передали клиенту отдельный пул, отключите его после использования.</p>
 <h2 id="api">API</h2>
 
 
@@ -2533,29 +2548,13 @@ client before replacing it. A failed asynchronous close can be retried.</p>
     <div class="doc doc-contents ">
 
         <p>Gracefully close the global asynchronous Redis client.</p>
-<p>The client reference is cleared only after a successful close.
-If closing fails, the reference is preserved so callers can retry
-cleanup or perform explicit recovery.</p>
+<p>If closing fails, the client remains available for retry unless it was
+reset or replaced during cleanup. Lookups never return a closing client.</p>
 
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/nova/redis/client.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">241</span>
-<span class="normal">242</span>
-<span class="normal">243</span>
-<span class="normal">244</span>
-<span class="normal">245</span>
-<span class="normal">246</span>
-<span class="normal">247</span>
-<span class="normal">248</span>
-<span class="normal">249</span>
-<span class="normal">250</span>
-<span class="normal">251</span>
-<span class="normal">252</span>
-<span class="normal">253</span>
-<span class="normal">254</span>
-<span class="normal">255</span>
-<span class="normal">256</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">256</span>
 <span class="normal">257</span>
 <span class="normal">258</span>
 <span class="normal">259</span>
@@ -2575,42 +2574,79 @@ cleanup or perform explicit recovery.</p>
 <span class="normal">273</span>
 <span class="normal">274</span>
 <span class="normal">275</span>
-<span class="normal">276</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">aclose_redis_clients</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="normal">276</span>
+<span class="normal">277</span>
+<span class="normal">278</span>
+<span class="normal">279</span>
+<span class="normal">280</span>
+<span class="normal">281</span>
+<span class="normal">282</span>
+<span class="normal">283</span>
+<span class="normal">284</span>
+<span class="normal">285</span>
+<span class="normal">286</span>
+<span class="normal">287</span>
+<span class="normal">288</span>
+<span class="normal">289</span>
+<span class="normal">290</span>
+<span class="normal">291</span>
+<span class="normal">292</span>
+<span class="normal">293</span>
+<span class="normal">294</span>
+<span class="normal">295</span>
+<span class="normal">296</span>
+<span class="normal">297</span>
+<span class="normal">298</span>
+<span class="normal">299</span>
+<span class="normal">300</span>
+<span class="normal">301</span>
+<span class="normal">302</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">aclose_redis_clients</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    Gracefully close the global asynchronous Redis client.</span>
 
-<span class="sd">    The client reference is cleared only after a successful close.</span>
-<span class="sd">    If closing fails, the reference is preserved so callers can retry</span>
-<span class="sd">    cleanup or perform explicit recovery.</span>
+<span class="sd">    If closing fails, the client remains available for retry unless it was</span>
+<span class="sd">    reset or replaced during cleanup. Lookups never return a closing client.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
-    <span class="n">client</span><span class="p">,</span> <span class="n">pool</span> <span class="o">=</span> <span class="n">_async_client</span><span class="p">,</span> <span class="n">_owned_async_pool</span>
+    <span class="k">global</span> <span class="n">_async_close_token</span>
+    <span class="k">with</span> <span class="n">_clients_lock</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">_async_client</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">_async_close_token</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span>
+        <span class="n">client</span><span class="p">,</span> <span class="n">pool</span> <span class="o">=</span> <span class="n">_async_client</span><span class="p">,</span> <span class="n">_owned_async_pool</span>
+        <span class="c1"># Keep the pair for retries. A new client invalidates this close token.</span>
+        <span class="n">token</span> <span class="o">=</span> <span class="nb">object</span><span class="p">()</span>
+        <span class="n">_async_close_token</span> <span class="o">=</span> <span class="n">token</span>
 
-    <span class="k">if</span> <span class="n">client</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">return</span>
-
-    <span class="n">close_method</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">client</span><span class="p">,</span> <span class="s2">&quot;aclose&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
-    <span class="k">if</span> <span class="n">close_method</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">pool</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="c1"># redis-py 5.0.0 exposed only an awaitable close().</span>
-        <span class="n">close_method</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">client</span><span class="p">,</span> <span class="s2">&quot;close&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
-
-    <span class="k">if</span> <span class="n">close_method</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">&quot;Async Redis client does not provide an aclose() method.&quot;</span><span class="p">)</span>
-        <span class="k">return</span>
-
+    <span class="n">closed</span> <span class="o">=</span> <span class="kc">False</span>
     <span class="k">try</span><span class="p">:</span>
-        <span class="n">result</span> <span class="o">=</span> <span class="n">close_method</span><span class="p">()</span>
+        <span class="n">close_method</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">client</span><span class="p">,</span> <span class="s2">&quot;aclose&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">close_method</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="c1"># redis-py 5.0.0 only has async close(). An injected client&#39;s</span>
+            <span class="c1"># synchronous close() could block the event loop.</span>
+            <span class="n">legacy_close</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">client</span><span class="p">,</span> <span class="s2">&quot;close&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">pool</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">inspect</span><span class="o">.</span><span class="n">iscoroutinefunction</span><span class="p">(</span><span class="n">legacy_close</span><span class="p">):</span>
+                <span class="n">close_method</span> <span class="o">=</span> <span class="n">legacy_close</span>
 
+        <span class="k">if</span> <span class="n">close_method</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">&quot;Async Redis client does not provide an aclose() method.&quot;</span><span class="p">)</span>
+            <span class="k">return</span>
+
+        <span class="n">result</span> <span class="o">=</span> <span class="n">close_method</span><span class="p">()</span>
         <span class="k">if</span> <span class="n">inspect</span><span class="o">.</span><span class="n">isawaitable</span><span class="p">(</span><span class="n">result</span><span class="p">):</span>
             <span class="k">await</span> <span class="n">result</span>
         <span class="k">if</span> <span class="n">pool</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">await</span> <span class="n">pool</span><span class="o">.</span><span class="n">disconnect</span><span class="p">()</span>
+        <span class="n">closed</span> <span class="o">=</span> <span class="kc">True</span>
     <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
         <span class="n">logger</span><span class="o">.</span><span class="n">error</span><span class="p">(</span><span class="s2">&quot;Error closing Async Redis client.&quot;</span><span class="p">)</span>
         <span class="k">raise</span>
-    <span class="k">else</span><span class="p">:</span>
-        <span class="k">if</span> <span class="n">_async_client</span> <span class="ow">is</span> <span class="n">client</span><span class="p">:</span>
-            <span class="n">set_async_redis_client</span><span class="p">(</span><span class="kc">None</span><span class="p">)</span>
-        <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">&quot;Async Redis client closed.&quot;</span><span class="p">)</span>
+    <span class="k">finally</span><span class="p">:</span>
+        <span class="k">with</span> <span class="n">_clients_lock</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">_async_close_token</span> <span class="ow">is</span> <span class="n">token</span><span class="p">:</span>
+                <span class="n">_async_close_token</span> <span class="o">=</span> <span class="kc">None</span>
+                <span class="k">if</span> <span class="n">closed</span><span class="p">:</span>
+                    <span class="n">set_async_redis_client</span><span class="p">(</span><span class="kc">None</span><span class="p">)</span>
+
+    <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">&quot;Async Redis client closed.&quot;</span><span class="p">)</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -2637,17 +2673,17 @@ cleanup or perform explicit recovery.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/nova/redis/client.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">120</span>
-<span class="normal">121</span>
-<span class="normal">122</span>
-<span class="normal">123</span>
-<span class="normal">124</span>
-<span class="normal">125</span>
-<span class="normal">126</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">126</span>
 <span class="normal">127</span>
 <span class="normal">128</span>
 <span class="normal">129</span>
-<span class="normal">130</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">client_from_url</span><span class="p">(</span><span class="n">url</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">asynchronous</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+<span class="normal">130</span>
+<span class="normal">131</span>
+<span class="normal">132</span>
+<span class="normal">133</span>
+<span class="normal">134</span>
+<span class="normal">135</span>
+<span class="normal">136</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">client_from_url</span><span class="p">(</span><span class="n">url</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">asynchronous</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Create an independent lazy client without changing the process-wide pool.&quot;&quot;&quot;</span>
     <span class="n">module</span> <span class="o">=</span> <span class="n">aioredis</span> <span class="k">if</span> <span class="n">asynchronous</span> <span class="k">else</span> <span class="n">redis</span>
     <span class="k">if</span> <span class="n">module</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
@@ -2686,23 +2722,7 @@ so application shutdown is not interrupted by Redis cleanup errors.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/nova/redis/client.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">205</span>
-<span class="normal">206</span>
-<span class="normal">207</span>
-<span class="normal">208</span>
-<span class="normal">209</span>
-<span class="normal">210</span>
-<span class="normal">211</span>
-<span class="normal">212</span>
-<span class="normal">213</span>
-<span class="normal">214</span>
-<span class="normal">215</span>
-<span class="normal">216</span>
-<span class="normal">217</span>
-<span class="normal">218</span>
-<span class="normal">219</span>
-<span class="normal">220</span>
-<span class="normal">221</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">221</span>
 <span class="normal">222</span>
 <span class="normal">223</span>
 <span class="normal">224</span>
@@ -2719,7 +2739,22 @@ so application shutdown is not interrupted by Redis cleanup errors.</p>
 <span class="normal">235</span>
 <span class="normal">236</span>
 <span class="normal">237</span>
-<span class="normal">238</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">close_redis_clients</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="normal">238</span>
+<span class="normal">239</span>
+<span class="normal">240</span>
+<span class="normal">241</span>
+<span class="normal">242</span>
+<span class="normal">243</span>
+<span class="normal">244</span>
+<span class="normal">245</span>
+<span class="normal">246</span>
+<span class="normal">247</span>
+<span class="normal">248</span>
+<span class="normal">249</span>
+<span class="normal">250</span>
+<span class="normal">251</span>
+<span class="normal">252</span>
+<span class="normal">253</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">close_redis_clients</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    Gracefully close the global synchronous Redis client.</span>
 
@@ -2729,10 +2764,12 @@ so application shutdown is not interrupted by Redis cleanup errors.</p>
 <span class="sd">    The function is idempotent and isolates synchronous close failures</span>
 <span class="sd">    so application shutdown is not interrupted by Redis cleanup errors.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
-    <span class="n">client</span><span class="p">,</span> <span class="n">pool</span> <span class="o">=</span> <span class="n">_sync_client</span><span class="p">,</span> <span class="n">_owned_sync_pool</span>
-
-    <span class="k">if</span> <span class="n">client</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">return</span>
+    <span class="k">with</span> <span class="n">_clients_lock</span><span class="p">:</span>
+        <span class="n">client</span><span class="p">,</span> <span class="n">pool</span> <span class="o">=</span> <span class="n">_sync_client</span><span class="p">,</span> <span class="n">_owned_sync_pool</span>
+        <span class="k">if</span> <span class="n">client</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span>
+        <span class="c1"># Claim this pair once. Concurrent lookups may create a fresh pair.</span>
+        <span class="n">set_sync_redis_client</span><span class="p">(</span><span class="kc">None</span><span class="p">)</span>
 
     <span class="k">try</span><span class="p">:</span>
         <span class="n">close_method</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">client</span><span class="p">,</span> <span class="s2">&quot;close&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
@@ -2750,9 +2787,6 @@ so application shutdown is not interrupted by Redis cleanup errors.</p>
         <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">&quot;Sync Redis client closed.&quot;</span><span class="p">)</span>
     <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
         <span class="n">logger</span><span class="o">.</span><span class="n">error</span><span class="p">(</span><span class="s2">&quot;Error closing Sync Redis client.&quot;</span><span class="p">)</span>
-    <span class="k">finally</span><span class="p">:</span>
-        <span class="k">if</span> <span class="n">_sync_client</span> <span class="ow">is</span> <span class="n">client</span><span class="p">:</span>
-            <span class="n">set_sync_redis_client</span><span class="p">(</span><span class="kc">None</span><span class="p">)</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -2777,16 +2811,7 @@ so application shutdown is not interrupted by Redis cleanup errors.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/nova/redis/client.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">154</span>
-<span class="normal">155</span>
-<span class="normal">156</span>
-<span class="normal">157</span>
-<span class="normal">158</span>
-<span class="normal">159</span>
-<span class="normal">160</span>
-<span class="normal">161</span>
-<span class="normal">162</span>
-<span class="normal">163</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">163</span>
 <span class="normal">164</span>
 <span class="normal">165</span>
 <span class="normal">166</span>
@@ -2795,12 +2820,25 @@ so application shutdown is not interrupted by Redis cleanup errors.</p>
 <span class="normal">169</span>
 <span class="normal">170</span>
 <span class="normal">171</span>
-<span class="normal">172</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">get_async_redis_client</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+<span class="normal">172</span>
+<span class="normal">173</span>
+<span class="normal">174</span>
+<span class="normal">175</span>
+<span class="normal">176</span>
+<span class="normal">177</span>
+<span class="normal">178</span>
+<span class="normal">179</span>
+<span class="normal">180</span>
+<span class="normal">181</span>
+<span class="normal">182</span>
+<span class="normal">183</span>
+<span class="normal">184</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">get_async_redis_client</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Return the process-wide singleton asynchronous Redis client.&quot;&quot;&quot;</span>
-    <span class="k">global</span> <span class="n">_async_client</span><span class="p">,</span> <span class="n">_owned_async_pool</span>
+    <span class="k">global</span> <span class="n">_async_client</span><span class="p">,</span> <span class="n">_owned_async_pool</span><span class="p">,</span> <span class="n">_async_close_token</span>
 
-    <span class="k">if</span> <span class="n">_async_client</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">_async_client</span>
+    <span class="k">with</span> <span class="n">_clients_lock</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">_async_client</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">_async_close_token</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">_async_client</span>
 
     <span class="k">if</span> <span class="n">aioredis</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="k">raise</span> <span class="n">NovaCacheError</span><span class="p">(</span>
@@ -2809,11 +2847,13 @@ so application shutdown is not interrupted by Redis cleanup errors.</p>
 
     <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">&quot;Initializing global Async Redis client.&quot;</span><span class="p">)</span>
 
-    <span class="n">pool</span> <span class="o">=</span> <span class="n">_get_async_pool</span><span class="p">()</span>
-    <span class="n">_async_client</span> <span class="o">=</span> <span class="n">aioredis</span><span class="o">.</span><span class="n">Redis</span><span class="p">(</span><span class="n">connection_pool</span><span class="o">=</span><span class="n">pool</span><span class="p">)</span>
-    <span class="n">_owned_async_pool</span> <span class="o">=</span> <span class="n">pool</span>
-
-    <span class="k">return</span> <span class="n">_async_client</span>
+    <span class="k">with</span> <span class="n">_clients_lock</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">_async_client</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">_async_close_token</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">pool</span> <span class="o">=</span> <span class="n">_get_async_pool</span><span class="p">()</span>
+            <span class="n">_async_client</span> <span class="o">=</span> <span class="n">aioredis</span><span class="o">.</span><span class="n">Redis</span><span class="p">(</span><span class="n">connection_pool</span><span class="o">=</span><span class="n">pool</span><span class="p">)</span>
+            <span class="n">_owned_async_pool</span> <span class="o">=</span> <span class="n">pool</span>
+            <span class="n">_async_close_token</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="k">return</span> <span class="n">_async_client</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -2838,13 +2878,7 @@ so application shutdown is not interrupted by Redis cleanup errors.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/nova/redis/client.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">133</span>
-<span class="normal">134</span>
-<span class="normal">135</span>
-<span class="normal">136</span>
-<span class="normal">137</span>
-<span class="normal">138</span>
-<span class="normal">139</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">139</span>
 <span class="normal">140</span>
 <span class="normal">141</span>
 <span class="normal">142</span>
@@ -2856,12 +2890,22 @@ so application shutdown is not interrupted by Redis cleanup errors.</p>
 <span class="normal">148</span>
 <span class="normal">149</span>
 <span class="normal">150</span>
-<span class="normal">151</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">get_redis_client</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+<span class="normal">151</span>
+<span class="normal">152</span>
+<span class="normal">153</span>
+<span class="normal">154</span>
+<span class="normal">155</span>
+<span class="normal">156</span>
+<span class="normal">157</span>
+<span class="normal">158</span>
+<span class="normal">159</span>
+<span class="normal">160</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">get_redis_client</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Return the process-wide singleton synchronous Redis client.&quot;&quot;&quot;</span>
     <span class="k">global</span> <span class="n">_sync_client</span><span class="p">,</span> <span class="n">_owned_sync_pool</span>
 
-    <span class="k">if</span> <span class="n">_sync_client</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">_sync_client</span>
+    <span class="k">with</span> <span class="n">_clients_lock</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">_sync_client</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">_sync_client</span>
 
     <span class="k">if</span> <span class="n">redis</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="k">raise</span> <span class="n">NovaCacheError</span><span class="p">(</span>
@@ -2870,11 +2914,13 @@ so application shutdown is not interrupted by Redis cleanup errors.</p>
 
     <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">&quot;Initializing global Sync Redis client.&quot;</span><span class="p">)</span>
 
-    <span class="n">pool</span> <span class="o">=</span> <span class="n">_get_sync_pool</span><span class="p">()</span>
-    <span class="n">_sync_client</span> <span class="o">=</span> <span class="n">redis</span><span class="o">.</span><span class="n">Redis</span><span class="p">(</span><span class="n">connection_pool</span><span class="o">=</span><span class="n">pool</span><span class="p">)</span>
-    <span class="n">_owned_sync_pool</span> <span class="o">=</span> <span class="n">pool</span>
-
-    <span class="k">return</span> <span class="n">_sync_client</span>
+    <span class="c1"># Logging may run application callbacks. Recheck before creating a pool.</span>
+    <span class="k">with</span> <span class="n">_clients_lock</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">_sync_client</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">pool</span> <span class="o">=</span> <span class="n">_get_sync_pool</span><span class="p">()</span>
+            <span class="n">_sync_client</span> <span class="o">=</span> <span class="n">redis</span><span class="o">.</span><span class="n">Redis</span><span class="p">(</span><span class="n">connection_pool</span><span class="o">=</span><span class="n">pool</span><span class="p">)</span>
+            <span class="n">_owned_sync_pool</span> <span class="o">=</span> <span class="n">pool</span>
+        <span class="k">return</span> <span class="n">_sync_client</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -2899,13 +2945,15 @@ so application shutdown is not interrupted by Redis cleanup errors.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/nova/redis/client.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">199</span>
-<span class="normal">200</span>
-<span class="normal">201</span>
-<span class="normal">202</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">reset_redis_clients</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">214</span>
+<span class="normal">215</span>
+<span class="normal">216</span>
+<span class="normal">217</span>
+<span class="normal">218</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">reset_redis_clients</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Reset both process-wide Redis client references.&quot;&quot;&quot;</span>
-    <span class="n">set_sync_redis_client</span><span class="p">(</span><span class="kc">None</span><span class="p">)</span>
-    <span class="n">set_async_redis_client</span><span class="p">(</span><span class="kc">None</span><span class="p">)</span>
+    <span class="k">with</span> <span class="n">_clients_lock</span><span class="p">:</span>
+        <span class="n">set_sync_redis_client</span><span class="p">(</span><span class="kc">None</span><span class="p">)</span>
+        <span class="n">set_async_redis_client</span><span class="p">(</span><span class="kc">None</span><span class="p">)</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -2931,25 +2979,29 @@ so application shutdown is not interrupted by Redis cleanup errors.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/nova/redis/client.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">187</span>
-<span class="normal">188</span>
-<span class="normal">189</span>
-<span class="normal">190</span>
-<span class="normal">191</span>
-<span class="normal">192</span>
-<span class="normal">193</span>
-<span class="normal">194</span>
-<span class="normal">195</span>
-<span class="normal">196</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">set_async_redis_client</span><span class="p">(</span><span class="n">client</span><span class="p">:</span> <span class="n">Any</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">200</span>
+<span class="normal">201</span>
+<span class="normal">202</span>
+<span class="normal">203</span>
+<span class="normal">204</span>
+<span class="normal">205</span>
+<span class="normal">206</span>
+<span class="normal">207</span>
+<span class="normal">208</span>
+<span class="normal">209</span>
+<span class="normal">210</span>
+<span class="normal">211</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">set_async_redis_client</span><span class="p">(</span><span class="n">client</span><span class="p">:</span> <span class="n">Any</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    Override the global async Redis client.</span>
 
 <span class="sd">    Intended for tests, health checks, and controlled shutdown.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
-    <span class="k">global</span> <span class="n">_async_client</span><span class="p">,</span> <span class="n">_owned_async_pool</span>
-    <span class="k">if</span> <span class="n">client</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">_async_client</span><span class="p">:</span>
-        <span class="n">_owned_async_pool</span> <span class="o">=</span> <span class="kc">None</span>
-    <span class="n">_async_client</span> <span class="o">=</span> <span class="n">client</span>
+    <span class="k">global</span> <span class="n">_async_client</span><span class="p">,</span> <span class="n">_owned_async_pool</span><span class="p">,</span> <span class="n">_async_close_token</span>
+    <span class="k">with</span> <span class="n">_clients_lock</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">client</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">_async_client</span><span class="p">:</span>
+            <span class="n">_owned_async_pool</span> <span class="o">=</span> <span class="kc">None</span>
+            <span class="n">_async_close_token</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="n">_async_client</span> <span class="o">=</span> <span class="n">client</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -2975,25 +3027,27 @@ so application shutdown is not interrupted by Redis cleanup errors.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/nova/redis/client.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">175</span>
-<span class="normal">176</span>
-<span class="normal">177</span>
-<span class="normal">178</span>
-<span class="normal">179</span>
-<span class="normal">180</span>
-<span class="normal">181</span>
-<span class="normal">182</span>
-<span class="normal">183</span>
-<span class="normal">184</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">set_sync_redis_client</span><span class="p">(</span><span class="n">client</span><span class="p">:</span> <span class="n">Any</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">187</span>
+<span class="normal">188</span>
+<span class="normal">189</span>
+<span class="normal">190</span>
+<span class="normal">191</span>
+<span class="normal">192</span>
+<span class="normal">193</span>
+<span class="normal">194</span>
+<span class="normal">195</span>
+<span class="normal">196</span>
+<span class="normal">197</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">set_sync_redis_client</span><span class="p">(</span><span class="n">client</span><span class="p">:</span> <span class="n">Any</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    Override the global sync Redis client.</span>
 
 <span class="sd">    Intended for tests, health checks, and controlled shutdown.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="k">global</span> <span class="n">_sync_client</span><span class="p">,</span> <span class="n">_owned_sync_pool</span>
-    <span class="k">if</span> <span class="n">client</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">_sync_client</span><span class="p">:</span>
-        <span class="n">_owned_sync_pool</span> <span class="o">=</span> <span class="kc">None</span>
-    <span class="n">_sync_client</span> <span class="o">=</span> <span class="n">client</span>
+    <span class="k">with</span> <span class="n">_clients_lock</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">client</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">_sync_client</span><span class="p">:</span>
+            <span class="n">_owned_sync_pool</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="n">_sync_client</span> <span class="o">=</span> <span class="n">client</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>

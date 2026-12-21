@@ -1045,6 +1045,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Mutation testing">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#postgresql-array-checks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        PostgreSQL array checks
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1055,6 +1072,23 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Мутационное тестирование">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#postgresql" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Проверка массивов PostgreSQL
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -1715,6 +1749,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Mutation testing">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#postgresql-array-checks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        PostgreSQL array checks
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1725,6 +1776,23 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Мутационное тестирование">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#postgresql" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Проверка массивов PostgreSQL
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -2139,26 +2207,64 @@ for name in redis relations signals; do
     uvx --from cosmic-ray==8.9.0 cr-report &quot;$name.sqlite&quot;
 done
 </code></pre>
-<p>The configurations cover seven modules in mutmut and five in Cosmic Ray.
-Check the unmodified suite first. Report timeouts, syntax errors and startup
+<p>The default mutmut run covers ten modules, including model saves, remote
+row decoding and task decorators. Cosmic Ray covers five modules in three
+groups. Two modules overlap. Keep separate results for each tool and each
+module. Treat the expanded mutmut selection as a new baseline. For a
+comparison with older runs, compare the seven original modules separately.
+A full service run is still required for PostgreSQL and remote cache behavior.</p>
+<p>Check the unmodified suite first. Report timeouts, syntax errors and startup
 failures separately from changes detected by failing assertions. Count a
 survivor as equivalent only after checking the changed code. The score for
 completed tests is detected changes divided by detected changes plus survivors.
 The two tools use different operators. Compare each with its own previous run
 and record the commit, module selection and number of generated changes.</p>
+<h3 id="postgresql-array-checks">PostgreSQL array checks</h3>
+<p>SQLite cannot exercise the storage format of PostgreSQL arrays. In another
+fresh export, repeat the sync and mutmut installation above. Make sure port
+55432 is available. Run one worker so that mutations never share a test
+database. The following commands start and remove a temporary PostgreSQL
+server for this check.</p>
+<pre><code class="language-bash">set -e
+compose=(docker compose -p nova-partial-check -f compose.test.yaml)
+trap '&quot;${compose[@]}&quot; down' EXIT
+&quot;${compose[@]}&quot; up -d --wait postgres
+export DJANGO_SETTINGS_MODULE=tests.example_project.settings_postgres
+.venv/bin/python -m pytest -q tests/typing/test_partial_save_values.py
+.venv/bin/mutmut run --max-children 1 'nova.typing.models.x__partial_snapshot*'
+</code></pre>
+<p>Keep this result separate from the ten-module run. The same mutation can
+survive on SQLite and fail on PostgreSQL. Adding both counts would include
+that change twice.</p>
 <h2 id="_1">Мутационное тестирование</h2>
 <p>Для каждого инструмента создайте отдельную временную копию коммита через
 <code>git archive</code> и установите зависимости командой <code>uv sync</code> из примера выше.
 Cosmic Ray во время работы меняет содержимое исследуемых файлов. Запускайте
 команды из корня копии на Linux с Python 3.12. Для каждой новой проверки
 Cosmic Ray используйте новые имена файлов сессий.</p>
-<p>Сначала проверьте тесты без мутаций. Конфигурация mutmut охватывает семь
-модулей, а Cosmic Ray проверяет пять модулей в трёх группах. Учитывайте
+<p>Сначала проверьте тесты без мутаций. Конфигурация mutmut охватывает десять
+модулей, включая сохранение моделей, восстановление строк из удалённого
+кэша и декораторы задач. Cosmic Ray проверяет пять модулей в трёх группах.
+Два модуля входят в оба набора. Сохраняйте результаты по каждому инструменту
+и модулю отдельно. Для расширенной выборки mutmut установите новую точку
+отсчёта. При сравнении с прежними запусками выделяйте исходные семь модулей.
+Для проверки PostgreSQL и удалённого кэша выполните полный прогон с сервисами.</p>
+<p>Учитывайте
 тайм-ауты, синтаксические ошибки и сбои запуска отдельно от срабатываний
 тестов. Для завершённых тестов делите число обнаруженных изменений на сумму
 обнаруженных и выживших. Эквивалентность каждой выжившей мутации требует
 проверки кода. Инструменты вносят разные изменения, поэтому для сравнения
 сохраняйте коммит, список модулей и число мутаций по каждому инструменту.</p>
+<h3 id="postgresql">Проверка массивов PostgreSQL</h3>
+<p>SQLite не воспроизводит формат хранения массивов PostgreSQL. Подготовьте
+ещё одну чистую копию, повторите установку зависимостей и mutmut, затем
+выполните команды из раздела <a href="#postgresql-array-checks">PostgreSQL array checks</a>.
+Потребуются свободный порт 55432 и Docker Compose. Команды поднимают
+временный сервер PostgreSQL и удаляют его при выходе. Используйте один
+процесс, чтобы параллельные проверки не обращались к одной тестовой базе.</p>
+<p>Учитывайте результат отдельно от прогона десяти модулей. Один и тот же
+вариант кода может пройти тесты на SQLite и вызвать ошибку на PostgreSQL.
+При сложении результатов он попадёт в статистику дважды.</p>
 
 
 

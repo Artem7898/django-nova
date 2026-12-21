@@ -346,6 +346,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Preparing to upgrade from 0.7.1">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#additional-checks-for-existing-applications" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Additional checks for existing applications
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#checks-for-existing-data" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Checks for existing data
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -356,6 +384,34 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Подготовка к переходу с 0.7.1">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Дополнительные проверки для существующих приложений
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Проверки существующих данных
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -1373,6 +1429,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Preparing to upgrade from 0.7.1">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#additional-checks-for-existing-applications" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Additional checks for existing applications
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#checks-for-existing-data" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Checks for existing data
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1383,6 +1467,34 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Подготовка к переходу с 0.7.1">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Дополнительные проверки для существующих приложений
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Проверки существующих данных
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -1440,6 +1552,38 @@ staging environment before changing all readers and writers.</p>
 <li><strong>Check telemetry.</strong> Set <code>NOVA_TRACING_ENABLED</code> to the intended value
    and verify representative calls with your <a href="../tracing/">tracing provider</a>.</li>
 </ol>
+<h3 id="additional-checks-for-existing-applications">Additional checks for existing applications</h3>
+<ul>
+<li>If you copy a related instance or edit a <code>to_field</code> value, reload the
+  referring instance or explicitly assign the intended relation before
+  validation. For a scalar-or-object schema, check that the scalar branch
+  enforces your key restrictions.</li>
+<li>Compare JSON output aliases with your Django column names. Review records
+  previously saved with a default in place of an aliased JSON value.
+  Upgrading does not restore missing data.</li>
+<li>When readers use <code>only()</code> or <code>defer()</code>, allow Nova to load keys needed
+  to match related rows. Check both the returned rows and the selected
+  database with distinct data on each alias.</li>
+<li>Set <code>max_concurrent</code> to an integer greater than zero. Monitor failed
+  attempts separately from final task results, especially when using retries.</li>
+</ul>
+<h3 id="checks-for-existing-data">Checks for existing data</h3>
+<ul>
+<li>Test a <a href="../api/query/#matching-rows-on-a-replica">nested prefetch on a replica</a>
+  with different values on the two databases. Retire cached results from the
+  previous plans when deploying new readers.</li>
+<li>Check rows written after assigning an unsaved parent or moving a one-to-one
+  profile. Reload those rows and validate the nested data. An update that
+  previously went through can now fail validation. See <a href="../drf/#related-objects-that-change-before-a-patch">DRF</a>.</li>
+<li>Compare stored JSON with the original input for requests that included
+  both the field and its alias. For previously wrapped PostgreSQL arrays,
+  check the JSON type of each element before replaying any write. A string
+  can be a valid value. Only restore objects when you can verify the intended
+  type against the source data. No existing rows are rewritten automatically.</li>
+<li>Check async client shutdown on the event loop that used Redis. On adapters
+  without a readable span status, a failed task attempt now retains <code>ERROR</code>
+  even if a later retry succeeds.</li>
+</ul>
 <h2 id="071">Подготовка к переходу с 0.7.1</h2>
 <p>Изменения не требуют миграции схемы Django. Проверьте эти сценарии на
 тестовой среде до обновления всех процессов чтения и записи.</p>
@@ -1475,6 +1619,38 @@ staging environment before changing all readers and writers.</p>
 <li><strong>Проверьте телеметрию.</strong> Задайте нужное значение <code>NOVA_TRACING_ENABLED</code>
    и проверьте типичные вызовы с вашим <a href="../tracing/">провайдером трассировки</a>.</li>
 </ol>
+<h3 id="_1">Дополнительные проверки для существующих приложений</h3>
+<ul>
+<li>После копирования связанного объекта или смены значения <code>to_field</code>
+  перечитайте ссылающийся экземпляр или явно назначьте нужную связь
+  перед проверкой. Если схема принимает и скаляр, и объект, убедитесь,
+  что ограничения ключа действуют и для скаляра.</li>
+<li>Сверьте выходные псевдонимы JSON с именами столбцов Django. Проверьте
+  записи, в которых раньше могло сохраниться значение по умолчанию.
+  Обновление не восстанавливает пропущенные данные.</li>
+<li>При использовании <code>only()</code> и <code>defer()</code> учитывайте, что Nova дополнительно
+  загружает ключи сопоставления. Сверьте полученные строки и выбор базы
+  на примере с разными данными в каждой базе.</li>
+<li>Задайте для <code>max_concurrent</code> целое число больше нуля. Различайте ошибки
+  попыток и итоговый результат задания, особенно при повторах.</li>
+</ul>
+<h3 id="_2">Проверки существующих данных</h3>
+<ul>
+<li>Проверьте <a href="../api/query/">вложенную загрузку на реплике</a> при разных значениях
+  в двух базах. При развёртывании сбросьте кэш результатов старых планов.</li>
+<li>Перечитайте строки, сохранённые после назначения ещё не записанного
+  родителя или переноса профиля один к одному. Проверьте вложенные данные.
+  Обновление, которое раньше проходило, теперь может вернуть ошибку
+  валидации. Подробнее в <a href="../drf/">документации DRF</a>.</li>
+<li>Для запросов, содержавших и имя поля, и его псевдоним, сравните JSON
+  в базе с исходными данными. Перед повторной записью массива PostgreSQL,
+  где применялся <code>TypedField</code>, проверьте тип каждого элемента JSON. Строка
+  тоже может быть допустимым значением. Восстанавливайте объекты только
+  после сверки с источником. Автоматического изменения прежних записей нет.</li>
+<li>Проверьте закрытие асинхронного клиента в том цикле событий, где работал
+  Redis. Если адаптер трассировки не даёт прочитать статус интервала, ошибка
+  отдельной попытки теперь сохраняет статус <code>ERROR</code> и при успешном повторе.</li>
+</ul>
 
 
 
