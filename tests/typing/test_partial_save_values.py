@@ -11,7 +11,7 @@ from django.core.serializers.json import DjangoJSONEncoder
 from django.db import connection, models
 from django.test.utils import CaptureQueriesContext
 
-from nova import NovaModel
+from nova import NovaModel, TypedField
 from nova.core.exceptions import NovaValidationError
 
 pytestmark = pytest.mark.django_db
@@ -307,3 +307,46 @@ if connection.vendor == "postgresql":
         assert stored.get() == (1, "number")
         item.save(update_fields=["version", "events"])
         assert stored.get() == (2, "boolean")
+
+    class WrappedArray(NovaModel):
+        version = models.IntegerField()
+        events = TypedField(ArrayField(models.JSONField()))
+
+        class Meta:
+            app_label = "tests"
+
+    class WrappedElement(NovaModel):
+        version = models.IntegerField()
+        events = ArrayField(TypedField(models.JSONField()))
+
+        class Meta:
+            app_label = "tests"
+
+    @pytest.mark.parametrize("model", [WrappedArray, WrappedElement])
+    def test_array_and_json_wrappers_round_trip(model):
+        initial = [{"ok": 1}, '{"ok": 1}', [1, False]]
+        item = model.objects.create(version=1, events=initial)
+        item.refresh_from_db()
+        assert item.events == initial
+        item.version = 2
+        item.save(update_fields=["version"])
+        item.save(update_fields=["events"])
+        table = connection.ops.quote_name(model._meta.db_table)
+        with connection.cursor() as cursor:
+            cursor.execute(
+                f"SELECT version, jsonb_typeof(events[1]), jsonb_typeof(events[2]), "
+                f"jsonb_typeof(events[3]) FROM {table}"
+            )
+            assert cursor.fetchone() == (2, "object", "string", "array")
+        assert model.objects.values_list("events", flat=True).get() == initial
+
+    @pytest.mark.parametrize("model", [WrappedArray, WrappedElement])
+    def test_array_and_json_wrappers_reject_partial_type_change(model, monkeypatch):
+        item = model.objects.create(version=1, events=[{"ok": 1}])
+        monkeypatch.setattr(model, "clean", EventBatch.clean)
+        item.version = 2
+        with pytest.raises(NovaValidationError):
+            item.save(update_fields=["version"])
+        assert model.objects.get().version == 1
+        item.save(update_fields=["version", "events"])
+        assert model.objects.get().events[0]["ok"] is True

@@ -31,13 +31,13 @@ from typing import (
 )
 
 from django.db import DatabaseError, router, transaction
-from django.db.models import JSONField
 from django.db.models.fields.files import FieldFile
 from pydantic import BaseModel
 
 from nova.core.exceptions import NovaValidationError
 from nova.core.tracing import nova_span
 from nova.typing.django import get_model_pk
+from nova.typing.fields import TypedField
 from nova.typing.managers import NovaManager
 from nova.validation import database
 from nova.validation.serialization import pending_reference
@@ -48,9 +48,13 @@ ModelT = TypeVar(
 )
 
 
-def _json_field(field: Any, table: str) -> JSONField:
-    """Resolve the concrete JSON codec even when the field is wrapped in TypedField."""
-    return field.get_col(table).output_field
+def _snapshot_field(field: Any, table: str) -> Any:
+    # The wrapper exposes its concrete field via get_col(). Nested Django fields
+    # can lack a model binding, so read their codecs directly.
+    if isinstance(field, TypedField):
+        column: Any = field.get_col(table)
+        return column.output_field
+    return field
 
 
 def _copy_partial_value(
@@ -75,7 +79,7 @@ def _copy_partial_value(
     except RecursionError:
         # Python's deepcopy reaches its recursion limit before the JSON codec.
         if field.get_internal_type() == "JSONField":
-            output = _json_field(field, table)
+            output = _snapshot_field(field, table)
             return json.loads(json.dumps(value, cls=output.encoder), cls=output.decoder)
     except (CopyError, TypeError, ValueError):
         pass
@@ -103,15 +107,14 @@ def _is_array_field(field: Any) -> bool:
 
 def _partial_snapshot(field: Any, table: str, value: Any) -> object:
     """Compare each PostgreSQL array element using its own field's storage semantics."""
-    if isinstance(value, (list, tuple)):
-        output = field.get_col(table).output_field
-        if _is_array_field(output):
-            items = cast(Sequence[object], value)
-            return tuple(_partial_snapshot(output.base_field, table, item) for item in items)
-    if field.get_internal_type() == "JSONField":
+    output = _snapshot_field(field, table)
+    if isinstance(value, (list, tuple)) and _is_array_field(output):
+        items = cast(Sequence[object], value)
+        return tuple(_partial_snapshot(output.base_field, table, item) for item in items)
+    if output.get_internal_type() == "JSONField":
         # Decode objects as dictionaries so key order is irrelevant. Keep the
         # exact numeric tokens as bytes, distinct from JSON strings and booleans.
-        encoded = json.dumps(value, cls=_json_field(field, table).encoder)
+        encoded = json.dumps(value, cls=output.encoder)
         return json.loads(encoded, parse_float=str.encode, parse_int=str.encode)
     return _copy_partial_value(field, table, value)
 
