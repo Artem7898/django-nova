@@ -17,6 +17,8 @@ import inspect
 from asyncio import CancelledError
 from collections.abc import Awaitable, Callable, Generator
 from contextlib import AbstractContextManager, contextmanager, suppress
+from contextvars import ContextVar
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, ParamSpec, TypeVar, cast
 
 from django.conf import settings
@@ -81,9 +83,24 @@ def _error_category(exc: Exception) -> str:
     return "Exception"
 
 
+@dataclass(slots=True)
+class _SpanOutcome:
+    # Child tasks can outlive this scope. Avoid retaining the provider's span.
+    object_id: int
+    failed: bool = False
+
+
+_active_spans: ContextVar[tuple[_SpanOutcome, ...]] = ContextVar("nova_active_spans", default=())
+
+
 def set_span_error(span: Span | None, category: str) -> None:
     """Report a sanitized error category, including failures handled inside a span."""
     if span is not None and OtelStatus is not None and OtelStatusCode is not None:
+        # The public Span API supports writing status but need not expose it.
+        for outcome in reversed(_active_spans.get()):
+            if outcome.object_id == id(span):
+                outcome.failed = True
+                break
         with suppress(Exception):
             span.set_status(OtelStatus(OtelStatusCode.ERROR, category))
 
@@ -126,6 +143,8 @@ def nova_span(
         yield None
         return
 
+    outcome = _SpanOutcome(id(span))
+    token = _active_spans.set((*_active_spans.get(), outcome))
     try:
         yield span
     except BaseException as exc:
@@ -144,14 +163,23 @@ def nova_span(
         raise
     else:
         with suppress(Exception):
-            if span is not None and OtelStatus is not None and OtelStatusCode is not None:
-                # SDK spans expose a readable status. An explicit OK would
-                # overwrite errors handled by the operation itself.
+            if (
+                not outcome.failed
+                and span is not None
+                and OtelStatus is not None
+                and OtelStatusCode is not None
+            ):
+                # Also preserve errors set directly by callers on readable SDK spans.
                 status = getattr(span, "status", None)
                 if getattr(status, "status_code", None) is not OtelStatusCode.ERROR:
                     span.set_status(OtelStatus(OtelStatusCode.OK))
         with suppress(Exception):
             span_context.__exit__(None, None, None)
+    finally:
+        # Async generators may be closed in a different context. Its bindings
+        # belong to the closing task and cannot be reset with the original token.
+        with suppress(ValueError):
+            _active_spans.reset(token)
 
 
 # ---------------------------------------------------------------------------
