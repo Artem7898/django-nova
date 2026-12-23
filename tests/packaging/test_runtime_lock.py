@@ -4,6 +4,7 @@ import tomllib
 from pathlib import Path
 
 import pytest
+from packaging.requirements import Requirement
 from packaging.version import Version
 
 
@@ -34,3 +35,17 @@ def test_locked_runtime_security_floor(name, minimum):
         packages = tomllib.load(lock)["package"]
     versions = [Version(pkg["version"]) for pkg in packages if pkg["name"] == name]
     assert versions and min(versions) >= Version(minimum)
+
+
+def test_unlocked_dev_install_rejects_vulnerable_docutils():
+    """Keep Twine's renderer patched even when resolving without uv.lock."""
+    with (Path(__file__).resolve().parents[2] / "pyproject.toml").open("rb") as project:
+        metadata = tomllib.load(project)
+    dev = [Requirement(entry) for entry in metadata["dependency-groups"]["dev"]]
+    (docutils,) = [item for item in dev if item.name == "docutils"]
+    assert docutils.marker is None
+    assert "0.23" not in docutils.specifier
+    assert "0.23.2" in docutils.specifier
+    assert all(
+        Requirement(entry).name != "docutils" for entry in metadata["project"]["dependencies"]
+    )
