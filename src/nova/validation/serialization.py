@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from nova.query.relations import prefetch_field
 from nova.typing.django import get_model_field
 from nova.validation.database import validation_alias
+from nova.validation.field_compiler import is_pending_default
 
 
 def pending_reference(instance: models.Model, field: models.Field[Any, Any]) -> models.Model | None:
@@ -151,6 +152,8 @@ def _model_to_dict(
     for field in instance._meta.concrete_fields:
         schema_field = schema_cls.model_fields.get(field.name)
         if schema_field is None or field.name in exclude:
+            continue
+        if is_pending_default(field, vars(instance).get(field.attname)):
             continue
 
         nested_schema = _get_nested_schema(schema_field.annotation)

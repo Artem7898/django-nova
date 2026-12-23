@@ -117,3 +117,9 @@ These changes are unreleased. Test the write paths and database aliases your app
 **EN**  Required nested M2M lists now reach Nova's model validation during DRF create and update. The pending selection is scoped to a single instance and cleared on failure. Keep custom manager `create(**kwargs)` implementations forwarding model arguments. Direct ORM saves have no pending selection.
 
 **RU**  Обязательные вложенные списки M2M передаются в проверку модели при создании и обновлении через DRF. Данные доступны одному экземпляру и очищаются даже при ошибке. Пользовательский метод менеджера `create(**kwargs)` должен передавать аргументы модели дальше. Прямое сохранение через ORM не получает отложенный набор связей.
+
+## Database defaults (DN72-15)
+
+**EN**  Django `db_default` values are omitted from generated schema inputs until the database resolves them. Use `model_dump(exclude_unset=True)` for draft DTOs. A Python `default` still takes precedence and explicit values, including nulls, follow the declared field rules. A custom schema must permit omission to use a database default. Nova checks resolved values inside the transaction and rolls back rejected writes. Keep external effects of save signals in `transaction.on_commit()`. Custom `clean()` still runs before SQL and must handle Django’s `DatabaseDefault` placeholder.
+
+**RU**  Пока БД не вычислит `db_default`, Nova пропускает поле на входе автосхемы. Для черновиков используйте `model_dump(exclude_unset=True)`. Приоритет по-прежнему у `default` Python, а явно переданные значения, включая null, проверяются по правилам поля. Для применения значения из БД пользовательская схема должна разрешать пропуск поля. Nova проверяет результат внутри транзакции и откатывает запись при ошибке. Внешние действия в обработчиках сигналов выполняйте через `transaction.on_commit()`. Ваш `clean()` по-прежнему запускается до SQL и должен учитывать маркер Django `DatabaseDefault`.

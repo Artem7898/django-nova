@@ -1,0 +1,113 @@
+"""Database defaults must be resolved by the write database, not by the DTO."""
+
+import pytest
+from asgiref.sync import async_to_sync
+from django.core.validators import MinValueValidator
+from django.db import models
+from django.db.models.expressions import DatabaseDefault
+from django.db.models.functions import Now
+from pydantic import BaseModel, Field
+
+from nova import NovaConfig, NovaModel, TypedField
+from nova.core.exceptions import NovaValidationError
+from nova.validation.field_compiler import compile_field
+
+
+class DefaultCounter(NovaModel):
+    count = models.IntegerField(db_default=7, validators=[MinValueValidator(1)])
+    level = TypedField(models.IntegerField(db_default=4))
+    preferred = models.IntegerField(default=2, db_default=3)
+    stamp = models.DateTimeField(db_default=Now())
+
+    class Meta:
+        app_label = "tests"
+
+
+class DefaultChild(NovaModel):
+    parent = models.ForeignKey(DefaultCounter, db_default=42, on_delete=models.CASCADE)
+
+    class Meta:
+        app_label = "tests"
+
+
+def test_generated_schema_preserves_pending_database_defaults():
+    item = DefaultCounter()
+    dto = item.to_pydantic()
+    assert dto.model_dump(exclude_unset=True) == {"id": None, "preferred": 2}
+    assert "count" not in item.to_dict()
+    assert isinstance(item.count, DatabaseDefault)
+    assert isinstance(DefaultCounter.from_pydantic(dto).count, DatabaseDefault)
+    field = compile_field(DefaultCounter._meta.get_field("count"))
+    assert field.has_default and not field.required and not field.nullable
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("asynchronous", [False, True])
+def test_database_assigns_defaults_without_overriding_explicit_values(asynchronous):
+    item = DefaultCounter()
+    if asynchronous:
+        async_to_sync(item.asave)()
+    else:
+        item.save()
+    stored = DefaultCounter.objects.get()
+    assert (item.count, item.level, item.preferred) == (7, 4, 2)
+    assert item.stamp is not None and item.stamp == stored.stamp
+    assert stored.to_pydantic() == item.to_pydantic()
+    item.count = 11
+    item.save(update_fields=["count"])
+    assert DefaultCounter.objects.get().count == 11
+    assert DefaultCounter.objects.create(count=13, level=8).level == 8
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("value", [None, "invalid", 0])
+def test_explicit_values_are_still_validated_before_insert(value, django_assert_num_queries):
+    item = DefaultCounter(count=value, level=2, stamp="2026-04-01T12:30:00Z")
+    with django_assert_num_queries(0), pytest.raises(NovaValidationError) as exc:
+        item.save()
+    assert set(exc.value.details) == {"count"}
+    assert not DefaultCounter.objects.exists()
+
+
+@pytest.mark.django_db
+def test_resolved_default_must_pass_field_validators(monkeypatch):
+    field = DefaultCounter._meta.get_field("count")
+    monkeypatch.setattr(field, "validators", [MinValueValidator(8)])
+    with pytest.raises(NovaValidationError, match="count=min_value"):
+        DefaultCounter.objects.create()
+    assert not DefaultCounter.objects.exists()
+
+
+@pytest.mark.django_db
+def test_resolved_default_must_pass_the_explicit_schema(monkeypatch):
+    class Positive(BaseModel):
+        count: int = Field(default=8, ge=8)
+
+    monkeypatch.setattr(DefaultCounter, "_nova_config", NovaConfig(pydantic_schema=Positive))
+    with pytest.raises(NovaValidationError, match="count=greater_than_equal"):
+        DefaultCounter.objects.create()
+    assert not DefaultCounter.objects.exists()
+
+
+@pytest.mark.django_db
+def test_pending_reference_is_resolved_before_projecting_a_nested_schema(monkeypatch):
+    class Parent(BaseModel):
+        count: int
+
+    class Child(BaseModel):
+        parent: Parent | None = None
+
+    monkeypatch.setattr(DefaultChild, "_nova_config", NovaConfig(pydantic_schema=Child))
+    DefaultCounter.objects.create(pk=42)
+    item = DefaultChild.objects.create()
+    assert item.parent_id == 42
+    assert item.to_pydantic().parent.count == 7
+
+
+@pytest.mark.django_db
+def test_save_reloads_defaults_when_only_the_primary_key_is_returned(monkeypatch):
+    meta = DefaultCounter._meta
+    monkeypatch.setattr(meta, "db_returning_fields", [meta.pk])
+    item = DefaultCounter.objects.create()
+    assert (item.count, item.level, item.preferred) == (7, 4, 2)
+    assert item.stamp == DefaultCounter.objects.get().stamp

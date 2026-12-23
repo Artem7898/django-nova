@@ -41,6 +41,7 @@ from nova.typing.fields import TypedField
 from nova.typing.managers import NovaManager
 from nova.validation import database
 from nova.validation._m2m import PendingLinks, bind_links, proposed_links
+from nova.validation.field_compiler import is_pending_default
 from nova.validation.serialization import pending_reference
 
 ModelT = TypeVar(
@@ -233,6 +234,7 @@ class NovaModel(database.ValidationModel):
         # Mirror Django's reassignment before validating either write candidate.
         if update_fields is not None:
             update_fields = tuple(update_fields)
+        defaults: set[str] = set()
         for field in self._meta.concrete_fields:
             if (
                 update_fields is None
@@ -242,6 +244,8 @@ class NovaModel(database.ValidationModel):
                 related = pending_reference(self, field)
                 if related is not None:
                     setattr(self, field.name, related)
+                if is_pending_default(field, vars(self).get(field.attname)):
+                    defaults.add(field.attname)
 
         pk_field = get_model_pk(type(self))
         pk_attname: str = pk_field.attname
@@ -251,7 +255,7 @@ class NovaModel(database.ValidationModel):
             None,
         )
 
-        atomic = transaction.atomic(using=db) if update_fields else nullcontext()
+        atomic = transaction.atomic(using=db) if update_fields or defaults else nullcontext()
         with (
             atomic,
             nova_span(
@@ -288,6 +292,11 @@ class NovaModel(database.ValidationModel):
                 using=db,
                 update_fields=update_fields,
             )
+
+            if defaults:
+                from nova.validation.unified import validate_database_defaults
+
+                validate_database_defaults(self, defaults, db)
 
             # In autocommit the write may already be durable.
             if span is not None:

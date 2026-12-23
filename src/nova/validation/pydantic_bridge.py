@@ -95,6 +95,10 @@ def _extract_field_info(
         )
 
     if contract.has_default:
+        if not django_field.has_default():
+            # Leave a pending database default out of model_fields_set.
+            # The annotation still rejects explicit null on non-null fields.
+            return annotation, PydanticField(default=None, **field_kwargs)
         field_kwargs["validate_default"] = True
         if callable(django_field.default):
             return (
