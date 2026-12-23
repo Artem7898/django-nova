@@ -57,3 +57,9 @@ These changes are unreleased. Test the write paths and database aliases your app
 **EN**  A reverse FK manager such as `author.articles.all()` retains the caller's live parent object. Nova bypasses the result cache for such model rows. If you need cacheable independent rows, query `Article.objects.filter(author_id=author.pk)`.
 
 **RU**  Обратный менеджер внешнего ключа, например `author.articles.all()`, сохраняет привязку к текущему объекту родителя. Nova обходит кэш для таких экземпляров моделей. Чтобы кэшировать независимую выборку, используйте `Article.objects.filter(author_id=author.pk)`.
+
+## Result keys and rollout (DN72-08)
+
+**EN**  The ORM result namespace moves from `nova:qs:v5` to `nova:qs:v6`. Keys include the result type and requested column names in order, even for identical SQL. Expect a cold cache at rollout. Let old entries expire under their TTL. No global flush or database migration is required.
+
+**RU**  Для результатов ORM используется пространство ключей `nova:qs:v6` вместо `nova:qs:v5`. Ключ учитывает тип результата, имена и порядок запрошенных полей даже при одинаковом SQL. При развёртывании предусмотрите повторное заполнение кэша. Старые записи можно оставить до истечения TTL. Полная очистка и миграция БД не требуются.

@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Проверка вложенных объектов и запись связей используют целевую БД.
   Перед развёртыванием прочтите [инструкцию](docs/upgrade-0.7.3.md).
 
+- Cache keys distinguish projections. Related managers preserve their own
+  parent and explicit proxy invalidation reaches the concrete table.
+- Ключи кэша различают проекции. Связанные выборки сохраняют своего родителя,
+  а явная инвалидация прокси учитывает конкретную таблицу.
+
 ## [0.7.2] - 2026-12-21
 
 ### Overview

@@ -70,7 +70,7 @@ def _query_digest(parts: tuple[Any, ...]) -> str:
 
 
 def _database_prefix(db: str) -> str:
-    return f"nova:qs:v5:{sha256(db.encode('utf-8')).hexdigest()}:"
+    return f"nova:qs:v6:{sha256(db.encode('utf-8')).hexdigest()}:"
 
 
 @dataclass(frozen=True, slots=True)
@@ -470,7 +470,12 @@ class QuerySetCache[T: django_models.Model]:
             # Keep the new wire format separate during a rolling deployment.
             result_shape += ("data-v2" if rows is not None else "data-v1",)
         generations = self._read_generations(tuple(sorted(scopes)))
-        digest = _query_digest((full_name, sql, params, result_shape, prefetches, generations))
+        # Before Django 5.2 the SELECT list may be identical for pk/id
+        # or for different orderings of ordinary and annotated columns.
+        projection = getattr(queryset, "_fields", None)
+        digest = _query_digest(
+            (full_name, sql, params, result_shape, projection, prefetches, generations)
+        )
         key = f"{_database_prefix(db)}{digest}"
 
         return _KeySnapshot(key, short_name, names, generations, rows)

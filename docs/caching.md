@@ -157,7 +157,11 @@ preserves the cached results.
 Selected annotations bypass the cache because identical SQL can produce different
 Python values through Django's output field converters. The only exception is a
 plain `Value` with an uncustomized `JSONField`. Result keys use namespace
-`nova:qs:v5` so old entries cannot be reused.
+`nova:qs:v6` and include the ordered projection. A rolling upgrade starts
+with cold result keys. Let old keys expire normally.
+
+Ключи результатов `nova:qs:v6` учитывают порядок полей. При обновлении кэш
+заполнится заново. Старые ключи можно оставить до истечения TTL.
 
 Bulk writes and raw SQL may bypass the relevant signals. Arrange explicit
 invalidation after commit for every affected model/database scope, including a
