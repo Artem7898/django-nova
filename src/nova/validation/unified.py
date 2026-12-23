@@ -14,10 +14,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import models
 
 from nova.core.exceptions import NovaValidationError, django_validation_details
 from nova.typing.django import get_model_pk, is_concrete_field
 from nova.validation import database
+from nova.validation._m2m import integer_key, is_integer_key_field
 
 if TYPE_CHECKING:
     from nova.typing.models import NovaConfig, NovaModel
@@ -31,6 +33,24 @@ def _get_model_config(
 ) -> NovaConfig | None:
     """Return Nova configuration without coupling to _nova_config."""
     return getattr(type(instance), "_nova_config", None)
+
+
+def _check_reference_keys(instance: NovaModel) -> None:
+    """Prevent a nested schema from fetching the wrong row before field cleaning."""
+    for field in instance._meta.concrete_fields:
+        if not isinstance(field, models.ForeignKey):
+            continue
+        # Unloaded columns haven't been supplied by the caller.
+        value = vars(instance).get(field.attname)
+        if value is None or not is_integer_key_field(field):
+            continue
+        try:
+            integer_key(value)
+        except DjangoValidationError as exc:
+            details = django_validation_details(exc, fallback=field.name)
+        else:
+            continue
+        raise NovaValidationError("Django field validation failed.", details=details) from None
 
 
 def _validate_pydantic(
@@ -113,6 +133,7 @@ def validate_model_instance(
         -> Unique
         -> Constraints
     """
+    _check_reference_keys(instance)
     _validate_pydantic(instance)
     _validate_django_fields(instance)
     _validate_django_model(instance)

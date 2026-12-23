@@ -274,7 +274,14 @@ def _m2m_checks(
             target = model_cls if field.related_model == "self" else field.related_model
             relations[field.name] = target
 
-    if not relations:
+    integer_fks = [
+        field.name
+        for field in model_cls._meta.concrete_fields
+        if field.name in serializer_fields
+        and isinstance(field, models.ForeignKey)
+        and is_integer_key_field(field)
+    ]
+    if not relations and not integer_fks:
         return {}
 
     def check_keys(name: str, raw: Any) -> None:
@@ -311,6 +318,23 @@ def _m2m_checks(
     def to_internal_value(self: Any, data: Any) -> Any:
         # ManyRelatedField resolves each key before validate() sees it.
         if isinstance(data, Mapping):
+            for name in integer_fks:
+                field = self.fields.get(name)
+                if (
+                    name not in data
+                    or type(field) not in (drf.PrimaryKeyRelatedField, drf.SlugRelatedField)
+                    or field.read_only
+                    or getattr(field, "pk_field", None) is not None
+                ):
+                    continue
+                value = field.get_value(data)
+                if value not in (None, "") and value is not drf.empty:
+                    try:
+                        integer_key(value)
+                    except DjangoValidationError as exc:
+                        raise drf.ValidationError(
+                            {name: ["Expected an integer key."]}, code=exc.code
+                        ) from None
             alias = write_alias(self)
             for name, target in relations.items():
                 if (
@@ -320,6 +344,9 @@ def _m2m_checks(
                 ):
                     check_keys(name, field.get_value(data))
         return drf.ModelSerializer.to_internal_value(self, data)
+
+    if not relations:
+        return {"to_internal_value": to_internal_value}
 
     def resolve_overrides(self: Any, kwargs: dict[str, Any], alias: str) -> None:
         # DRF merges explicit save() overrides *after* is_valid(). Resolve

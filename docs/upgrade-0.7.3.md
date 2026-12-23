@@ -39,3 +39,9 @@ These changes are unreleased. Test the write paths and database aliases your app
 **EN**  PATCH validates omitted projected M2M links from the write database without adding them to `validated_data`. A save override affecting a projected field revalidates the merged rule for every item. Generated fields count distinct stored links for list constraints. Pass `[]` explicitly to clear an optional relation.
 
 **RU**  PATCH проверяет пропущенные связи M2M из базы записи, сохраняя их вне `validated_data`. Переопределение поля схемы в `save()` повторно проверяет итоговые данные каждого объекта. При проверке длины списка автоматически созданные поля учитывают число уникальных связей. Для очистки необязательной связи передайте `[]` явно.
+
+## Integer foreign keys (DN72-09)
+
+**EN**  For foreign keys targeting integer columns, send an integer, an exact whole number in range, or signed decimal digits with optional outer whitespace. Nova checks the original value before looking up the row. Replace boolean IDs, fractions and decimal strings such as `"1.0"`. A text `to_field` keeps its own rules.
+
+**RU**  Если внешний ключ ссылается на целочисленный столбец, передавайте целое число, точное значение без дробной части в допустимом диапазоне или цифры с необязательным знаком и пробелами по краям. Nova проверяет значение до поиска строки. Замените логические значения, дроби и строки вида `"1.0"`. Для текстового `to_field` действуют прежние правила.

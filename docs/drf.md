@@ -400,3 +400,9 @@ Nova проверяет полученное значение. Если при �
 Пользовательские поля сериализатора сохраняют свои правила преобразования.
 Менеджер отношений Django и сторонние виджеты работают как прежде.
 Для импорта см. [инструкцию по переходу](upgrade-0.7.2.md#many-to-many-imports).
+
+## Integer foreign keys / Целочисленные внешние ключи
+
+**EN**  For foreign keys targeting integer columns, send an integer, an exact whole number in range, or signed decimal digits with optional outer whitespace. Nova checks the original value before looking up the row. Replace boolean IDs, fractions and decimal strings such as `"1.0"`. A text `to_field` keeps its own rules.
+
+**RU**  Если внешний ключ ссылается на целочисленный столбец, передавайте целое число, точное значение без дробной части в допустимом диапазоне или цифры с необязательным знаком и пробелами по краям. Nova проверяет значение до поиска строки. Замените логические значения, дроби и строки вида `"1.0"`. Для текстового `to_field` действуют прежние правила.
