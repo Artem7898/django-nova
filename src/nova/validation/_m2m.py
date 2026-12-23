@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import re
+from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 
 
 def integer_key(value: object) -> int:
-    """Accept integer tokens, rejecting floats and bool before lookup or deduplication."""
+    """Accept integer tokens and exact whole numbers before lookup or deduplication."""
     if isinstance(value, str):
         token = value.strip()
         if not re.fullmatch(r"[+-]?[0-9]+", token):
@@ -18,8 +19,16 @@ def integer_key(value: object) -> int:
             raise ValidationError("Integer key out of range.", code="invalid_choice")
         number = int(token.lstrip("+-0") or "0")
         value = -number if token.startswith("-") else number
-    if isinstance(value, bool) or not isinstance(value, int):
+    elif isinstance(value, float):
+        # Beyond this range two adjacent integer IDs can become the same float.
+        if not value.is_integer() or abs(value) >= 2**53:
+            raise ValidationError("Expected an integer key.", code="invalid_choice")
+    elif isinstance(value, Decimal):
+        # Do not round through float or expand a huge exponent into a Python int.
+        if not value.is_finite() or value != value.to_integral_value():
+            raise ValidationError("Expected an integer key.", code="invalid_choice")
+    elif isinstance(value, bool) or not isinstance(value, int):
         raise ValidationError("Expected an integer key.", code="invalid_choice")
     if not -(2**63) <= value < 2**63:
         raise ValidationError("Integer key out of range.", code="invalid_choice")
-    return value
+    return int(value)
