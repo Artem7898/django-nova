@@ -33,6 +33,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and [plan any corrective migrations](docs/migrations.md).
 - `TypedField` сохраняет правила сравнения столбца. Проверьте существующие
   уникальные индексы и [спланируйте миграции](docs/migrations.md).
+- DRF validates integer references and final M2M selections, including batch
+  overrides. Admin forms respect aliases and hide internal errors.
+- Partial saves reject ambiguous JSON keys. Generated schemas support database
+  defaults. Timers and workers preserve application failures.
+- DRF проверяет целочисленные ссылки и итоговый набор M2M, включая пакетную
+  запись. Формы администратора учитывают псевдонимы и скрывают детали ошибок.
+- Частичная запись отклоняет неоднозначные ключи JSON. Автосхемы поддерживают
+  значения по умолчанию из БД. Таймеры и воркеры сохраняют ошибки приложения.
 
 ## [0.7.2] - 2026-12-21
 

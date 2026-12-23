@@ -300,7 +300,9 @@ def _m2m_checks(
     def generated_field(serializer: Any, name: str, alias: str) -> Any:
         field = serializer.fields.get(name)
         if (
-            isinstance(field, drf.ManyRelatedField)
+            # A subclass may accept CSV or another non-list representation.
+            # Its own parser must run before the Pydantic contract is checked.
+            type(field) is drf.ManyRelatedField
             and not field.read_only
             and type(field.child_relation) is drf.PrimaryKeyRelatedField
             and field.child_relation.pk_field is None

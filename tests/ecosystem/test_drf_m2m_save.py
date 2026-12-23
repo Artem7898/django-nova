@@ -263,3 +263,35 @@ def test_instance_override_checks_persisted_domain_values(article, monkeypatch):
     assert article.title == "Story"
     assert article.tags.get().name == "Nine"
     assert tag.name == "Uncommitted edit"
+
+
+def test_custom_many_field_parses_its_input_before_schema_validation(article, monkeypatch):
+    from rest_framework import serializers
+
+    monkeypatch.setattr(Article._nova_config, "pydantic_schema", Domain)
+    generated = to_drf_serializer(Article)
+
+    class TagsCSV(serializers.ManyRelatedField):
+        def to_internal_value(self, data):
+            return super().to_internal_value(data.split(","))
+
+    class Custom(generated):
+        tags = TagsCSV(
+            child_relation=serializers.PrimaryKeyRelatedField(queryset=Tag.objects.all())
+        )
+
+    rejected = Custom(article, data={"title": "Draft", "tags": "1,9"}, partial=True)
+    assert not rejected.is_valid()
+    assert "non_field_errors" in rejected.errors
+    accepted = Custom(article, data={"title": "Draft", "tags": "1,7"}, partial=True)
+    accepted.is_valid(raise_exception=True)
+    accepted.save()
+    article.refresh_from_db()
+    assert article.title == "Draft"
+    assert set(article.tags.values_list("pk", flat=True)) == {1, 7}
+
+    # The default parser still requires a list and checks every original key.
+    for value in ("1,7", [1.5]):
+        ordinary = generated(article, data={"tags": value}, partial=True)
+        assert not ordinary.is_valid()
+        assert "tags" in ordinary.errors

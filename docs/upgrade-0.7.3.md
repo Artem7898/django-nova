@@ -129,3 +129,9 @@ These changes are unreleased. Test the write paths and database aliases your app
 **EN**  When passing model instances to `save(tags=...)`, use objects from the write database. Integer keys left as text by `bulk_create` are compared numerically. Validation uses the stored rows, leaving unsaved changes on your objects untouched. Django still parses UUID and text keys.
 
 **RU**  Для `save(tags=...)` передавайте экземпляры из базы записи. Целые ключи, оставшиеся строками после `bulk_create`, сравниваются как числа. Проверка использует строки из БД и не меняет несохранённые данные переданных объектов. UUID и текстовые ключи по-прежнему обрабатывает Django.
+
+## Custom relation fields (DN72-17)
+
+**EN**  A custom `ManyRelatedField` subclass now owns its input parser. If it accepts CSV or other formats, check each token before resolving keys and restrict its queryset to the intended database. The generated serializer still validates the resolved selection against Pydantic.
+
+**RU**  За разбор ввода пользовательского подкласса `ManyRelatedField` отвечает сам подкласс. Для CSV и других форматов проверяйте каждый элемент до поиска ключей и задайте нужную базу в queryset. Созданный сериализатор по-прежнему проверяет полученный набор связей через Pydantic.
