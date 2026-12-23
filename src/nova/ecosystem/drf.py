@@ -234,7 +234,7 @@ def _translate_pydantic_errors(
 
 
 def _m2m_checks(
-    model_cls: type[NovaModel], serializer_fields: list[str], drf: Any
+    model_cls: type[NovaModel], serializer_fields: list[str], drf: Any, meta: dict[str, Any]
 ) -> dict[str, Any]:
     """Guard generated integer M2M fields before either DRF or Django resolves PKs."""
     relations: dict[str, type[models.Model]] = {}
@@ -324,6 +324,17 @@ def _m2m_checks(
             resolve_overrides(self, kwargs, alias)
             return drf.ModelSerializer.save(self, **kwargs)
 
+    def save_many(self: Any, **kwargs: Any) -> Any:
+        # ListSerializer.create calls child.create directly, bypassing child.save.
+        # Consume iterators once and reject bad overrides before the first insert.
+        alias = write_alias(self.child)
+        with transaction.atomic(using=alias):
+            resolve_overrides(self.child, kwargs, alias)
+            return drf.ListSerializer.save(self, **kwargs)
+
+    meta["list_serializer_class"] = type(
+        "NovaListSerializer", (drf.ListSerializer,), {"save": save_many}
+    )
     return {"to_internal_value": to_internal_value, "save": save}
 
 
@@ -392,14 +403,9 @@ def to_drf_serializer(model_cls: type[NovaModel]) -> type[Any]:
 
     serializer_name = f"{model_cls.__name__}Serializer"
 
-    meta_class = type(
-        "Meta",
-        (),
-        {
-            "model": model_cls,
-            "fields": serializer_fields,
-        },
-    )
+    meta: dict[str, Any] = {"model": model_cls, "fields": serializer_fields}
+    checks = _m2m_checks(model_cls, serializer_fields, serializers_module, meta)
+    meta_class = type("Meta", (), meta)
 
     serializer_class = type(
         serializer_name,
@@ -407,7 +413,7 @@ def to_drf_serializer(model_cls: type[NovaModel]) -> type[Any]:
         {
             "Meta": meta_class,
             "validate": validate,
-            **_m2m_checks(model_cls, serializer_fields, serializers_module),
+            **checks,
         },
     )
 

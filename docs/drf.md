@@ -248,13 +248,19 @@ during a partial request that omits the relation.
 
 ## Boundaries
 
-- Automatic writable nested objects, many-to-many write semantics, relationship
-  defaults, and arbitrary serializer `source` remapping need an explicit
-  application serializer and their own tests. A projected field name alone does
-  not establish those persistence contracts.
-- `many=True` uses DRF's list serializer. Invalid input items are detected before
-  list persistence, but a later save-time failure does not make the entire batch
-  atomic. Use an application transaction for that requirement.
+- Use an application serializer for writable nested objects, custom through
+  data, relationship defaults and arbitrary serializer `source` remapping.
+- Generated M2M serializers check shared `many=True` overrides before the
+  first insert and wrap the parent and link writes in one transaction on the
+  write database. Keep a batch on one database. For other list serializers,
+  use an explicit transaction if the batch must be atomic.
+
+При `many=True` сгенерированный сериализатор M2M проверяет общие аргументы
+`save()` до первой вставки. Родитель и связи записываются в одной транзакции
+в пределах одной базы. Для остальных списковых сериализаторов при необходимости
+открывайте транзакцию явно. Для данных промежуточной таблицы и создания
+вложенных объектов используйте собственный сериализатор.
+
 - This adapter does not add database locking between `is_valid()` and `save()`.
   Concurrent writes still require appropriate application/DB constraints.
 

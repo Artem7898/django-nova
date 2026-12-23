@@ -27,3 +27,9 @@ These changes are unreleased. Test the write paths and database aliases your app
 **EN**  Integer-key checks now apply to `TypedField` and relational primary keys, including `OneToOneField`. Send exact whole numbers or integer text. UUID and text keys keep their own identity.
 
 **RU**  Проверка целых ключей распространяется на `TypedField` и ключи-ссылки, включая `OneToOneField`. Передавайте целые числа или их целочисленную запись. UUID и строковые идентификаторы сохраняют исходное значение.
+
+## Batch overrides (DN72-03)
+
+**EN**  For `many=True`, `save(tags=...)` now resolves the shared selection once, before inserting any rows. Handle DRF `ValidationError` for invalid or missing keys and keep a batch on one database.
+
+**RU**  Для `many=True` вызов `save(tags=...)` проверяет общий набор связей один раз до первой вставки. Обрабатывайте `ValidationError` от DRF при неверных и отсутствующих ключах. Используйте одну БД для пакета.
