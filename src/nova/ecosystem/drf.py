@@ -41,7 +41,7 @@ from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any, cast, get_args
 
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import models
+from django.db import models, router, transaction
 from pydantic import BaseModel
 from pydantic import ValidationError as PydanticValidationError
 from pydantic_core.core_schema import ErrorType
@@ -237,14 +237,13 @@ def _m2m_checks(
     model_cls: type[NovaModel], serializer_fields: list[str], drf: Any
 ) -> dict[str, Any]:
     """Guard generated integer M2M fields before either DRF or Django resolves PKs."""
-    integer_relations: dict[str, type[models.Model]] = {}
+    relations: dict[str, type[models.Model]] = {}
     for field in model_cls._meta.many_to_many:
         if field.name in serializer_fields:
             target = model_cls if field.related_model == "self" else field.related_model
-            if isinstance(get_model_pk(target), models.IntegerField):
-                integer_relations[field.name] = target
+            relations[field.name] = target
 
-    if not integer_relations:
+    if not relations:
         return {}
 
     def check_keys(name: str, raw: Any) -> None:
@@ -258,7 +257,12 @@ def _m2m_checks(
                     {name: ["Expected an integer key."]}, code=exc.code
                 ) from None
 
-    def generated_field(serializer: Any, name: str) -> Any:
+    def write_alias(serializer: Any) -> str:
+        if serializer.instance is None:
+            return router.db_for_write(model_cls)
+        return router.db_for_write(model_cls, instance=serializer.instance)
+
+    def generated_field(serializer: Any, name: str, alias: str) -> Any:
         field = serializer.fields.get(name)
         if (
             isinstance(field, drf.ManyRelatedField)
@@ -266,30 +270,39 @@ def _m2m_checks(
             and type(field.child_relation) is drf.PrimaryKeyRelatedField
             and field.child_relation.pk_field is None
         ):
+            # DRF copies fields per serializer. Preserve queryset filters but
+            # do not resolve an incoming key against a different database.
+            child = field.child_relation
+            child.queryset = child.get_queryset().using(alias)
             return field
         return None
 
     def to_internal_value(self: Any, data: Any) -> Any:
         # ManyRelatedField resolves each key before validate() sees it.
         if isinstance(data, Mapping):
-            for name in integer_relations:
-                if name in data and (field := generated_field(self, name)) is not None:
+            alias = write_alias(self)
+            for name, target in relations.items():
+                if (
+                    name in data
+                    and (field := generated_field(self, name, alias)) is not None
+                    and isinstance(get_model_pk(target), models.IntegerField)
+                ):
                     check_keys(name, field.get_value(data))
         return drf.ModelSerializer.to_internal_value(self, data)
 
-    def save(self: Any, **kwargs: Any) -> Any:
+    def resolve_overrides(self: Any, kwargs: dict[str, Any], alias: str) -> None:
         # DRF merges explicit save() overrides *after* is_valid(). Resolve
         # raw keys before update() can save scalar fields or replace links.
-        for name in integer_relations:
-            if name not in kwargs or (field := generated_field(self, name)) is None:
+        for name, target in relations.items():
+            if name not in kwargs or (field := generated_field(self, name, alias)) is None:
                 continue
             selection = kwargs[name]
             if not isinstance(selection, Iterable) or isinstance(selection, (str, bytes, Mapping)):
                 raise drf.ValidationError({name: ["Expected a list of keys."]})
             items = list(cast(Iterable[Any], selection))
-            target = integer_relations[name]
             keys = [item.pk if isinstance(item, target) else item for item in items]
-            check_keys(name, keys)
+            if isinstance(get_model_pk(target), models.IntegerField):
+                check_keys(name, keys)
             if items and all(isinstance(item, target) for item in items):
                 # A stale model instance can outlive its row. Check the entire
                 # set in one query, preserving the caller's original instances.
@@ -302,7 +315,14 @@ def _m2m_checks(
                 kwargs[name] = field.run_validation(keys)
             except drf.ValidationError as exc:
                 raise drf.ValidationError({name: exc.detail}) from None
-        return drf.ModelSerializer.save(self, **kwargs)
+
+    def save(self: Any, **kwargs: Any) -> Any:
+        alias = write_alias(self)
+        # DRF saves the parent before setting the through table. Treat both
+        # steps as one write so signals or constraints cannot leave half a PATCH.
+        with transaction.atomic(using=alias):
+            resolve_overrides(self, kwargs, alias)
+            return drf.ModelSerializer.save(self, **kwargs)
 
     return {"to_internal_value": to_internal_value, "save": save}
 
