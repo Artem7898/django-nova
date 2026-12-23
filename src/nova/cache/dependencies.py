@@ -161,6 +161,10 @@ def query_dependencies(queryset: object) -> QueryDependencies | None:
     query: Any = qs.query
     model: Any = qs.model
     meta: Any = model._meta
+    # Reverse FK managers attach a live parent even when its fields are
+    # unsaved. A matching SQL string cannot identify that Python object.
+    if qs._known_related_objects and qs._fields is None:
+        raise UncacheableQueryError("Related-manager rows require their bound parent")
     if query.extra or query.extra_tables or query.combined_queries or query.select_for_update:
         raise UncacheableQueryError("This query plan requires uncached execution")
     # SQL and bound parameters do not identify Python-side converters.

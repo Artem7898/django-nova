@@ -401,3 +401,21 @@ def test_multitable_save_invalidates_inherited_fields(relations, cache_pair, sav
         with connection.schema_editor() as editor:
             editor.delete_model(child)
             editor.delete_model(parent)
+
+
+@pytest.mark.parametrize("warm_direct", [False, True])
+def test_bound_parent_stays_local_to_its_related_manager(relations, cache_pair, warm_direct):
+    reader, _ = cache_pair
+    parent = relations.author
+    parent.name = "draft"
+    direct = relations.Article.objects.filter(author_id=parent.pk)
+    if warm_direct:
+        reader.get_or_set(direct)
+
+    bound = parent.articles.all()
+    assert reader.get_or_set(bound)[0].author is parent
+    independent = relations.Author.objects.get(pk=parent.pk)
+    assert reader.get_or_set(independent.articles.all())[0].author is independent
+    assert reader.get_or_set(direct)[0].author.name == "author-old"
+    assert reader.get(bound) is None
+    assert reader.get(direct)[0].author.name == "author-old"

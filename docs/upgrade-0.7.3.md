@@ -51,3 +51,9 @@ These changes are unreleased. Test the write paths and database aliases your app
 **EN**  Bulk writes such as `Proxy.objects.update(...)` still bypass save signals. After a successful commit call `cache.invalidate_model(Proxy._meta.label_lower, db=alias)`. Nova resolves registered proxy labels to their concrete table, including sibling proxies and joins. Use a fully qualified label if several apps have the same model name.
 
 **RU**  Массовые операции вроде `Proxy.objects.update(...)` по-прежнему обходят сигналы сохранения. После успешной фиксации вызовите `cache.invalidate_model(Proxy._meta.label_lower, db=alias)`. Nova определит таблицу зарегистрированной прокси-модели и сбросит зависимые выборки, включая другие прокси и соединения. Если имена моделей в приложениях совпадают, используйте полное имя с меткой приложения.
+
+## Related managers (DN72-07)
+
+**EN**  A reverse FK manager such as `author.articles.all()` retains the caller's live parent object. Nova bypasses the result cache for such model rows. If you need cacheable independent rows, query `Article.objects.filter(author_id=author.pk)`.
+
+**RU**  Обратный менеджер внешнего ключа, например `author.articles.all()`, сохраняет привязку к текущему объекту родителя. Nova обходит кэш для таких экземпляров моделей. Чтобы кэшировать независимую выборку, используйте `Article.objects.filter(author_id=author.pk)`.
