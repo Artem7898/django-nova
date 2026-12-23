@@ -37,7 +37,7 @@ def _task_name(func: TaskFunc) -> str:
 def _task_error_category(exc: Exception) -> str:
     """Avoid rendering user exceptions or disclosing dynamic class names."""
     for category in (TimeoutError, OSError, ValueError, TypeError, LookupError, RuntimeError):
-        if isinstance(exc, category):
+        if issubclass(type(exc), category):
             return category.__name__
     return "Exception"
 

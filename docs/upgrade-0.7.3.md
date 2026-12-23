@@ -87,3 +87,9 @@ These changes are unreleased. Test the write paths and database aliases your app
 **EN**  Generated admin forms return generic validation messages. Use the field or `non_field_errors()` to locate the failure. Keep service details out of public responses and handle diagnostics inside your validator.
 
 **RU**  Формы администратора возвращают безопасные сообщения. Для определения места ошибки используйте поле или `non_field_errors()`. Обрабатывайте диагностику внутри валидатора и не выводите подробности работы сервисов в публичные ответы.
+
+## Task errors (DN72-16)
+
+**EN**  The asyncio worker classifies exceptions by their actual type. Unknown exceptions report `Exception`. Existing retries, terminal status and subsequent tasks work even when accessing the exception's `__class__` would raise.
+
+**RU**  Воркер asyncio определяет категорию исключения по его фактическому типу. Для неизвестных типов возвращается `Exception`. Повторы, завершение и обработка следующей задачи работают, даже если обращение к `__class__` вызывает ошибку.
