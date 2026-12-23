@@ -278,6 +278,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../upgrade-0.7.3/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Next upgrade (unreleased)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../upgrade-0.7.2/" class="md-nav__link">
         
   
@@ -459,10 +486,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9" checked>
         
           
-          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="0">
             
   
   
@@ -480,8 +507,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_8">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_9">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -807,6 +834,17 @@
     <span class="md-ellipsis">
       
         Целочисленные ключи связей многие ко многим
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#integer-foreign-keys" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Integer foreign keys / Целочисленные внешние ключи
       
     </span>
   </a>
@@ -1197,10 +1235,10 @@
         
           
         
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_10" >
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_11" >
         
           
-          <label class="md-nav__link" for="__nav_10" id="__nav_10_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_11" id="__nav_11_label" tabindex="0">
             
   
   
@@ -1218,8 +1256,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_10_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_10">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_11_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_11">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1574,6 +1612,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#integer-foreign-keys" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Integer foreign keys / Целочисленные внешние ключи
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1830,13 +1879,19 @@ during a partial request that omits the relation.</p>
 в том числе при частичном запросе без поля связи.</p>
 <h2 id="boundaries">Boundaries</h2>
 <ul>
-<li>Automatic writable nested objects, many-to-many write semantics, relationship
-  defaults, and arbitrary serializer <code>source</code> remapping need an explicit
-  application serializer and their own tests. A projected field name alone does
-  not establish those persistence contracts.</li>
-<li><code>many=True</code> uses DRF's list serializer. Invalid input items are detected before
-  list persistence, but a later save-time failure does not make the entire batch
-  atomic. Use an application transaction for that requirement.</li>
+<li>Use an application serializer for writable nested objects, custom through
+  data, relationship defaults and arbitrary serializer <code>source</code> remapping.</li>
+<li>Generated M2M serializers check shared <code>many=True</code> overrides before the
+  first insert and wrap the parent and link writes in one transaction on the
+  write database. Keep a batch on one database. For other list serializers,
+  use an explicit transaction if the batch must be atomic.</li>
+</ul>
+<p>При <code>many=True</code> сгенерированный сериализатор M2M проверяет общие аргументы
+<code>save()</code> до первой вставки. Родитель и связи записываются в одной транзакции
+в пределах одной базы. Для остальных списковых сериализаторов при необходимости
+открывайте транзакцию явно. Для данных промежуточной таблицы и создания
+вложенных объектов используйте собственный сериализатор.</p>
+<ul>
 <li>This adapter does not add database locking between <code>is_valid()</code> and <code>save()</code>.
   Concurrent writes still require appropriate application/DB constraints.</li>
 </ul>
@@ -1991,6 +2046,9 @@ Nova проверяет полученное значение. Если при �
 <p>Пользовательские поля сериализатора сохраняют свои правила преобразования.
 Менеджер отношений Django и сторонние виджеты работают как прежде.
 Для импорта см. <a href="../upgrade-0.7.2/#many-to-many-imports">инструкцию по переходу</a>.</p>
+<h2 id="integer-foreign-keys">Integer foreign keys / Целочисленные внешние ключи</h2>
+<p><strong>EN</strong>  For foreign keys targeting integer columns, send an integer, an exact whole number in range, or signed decimal digits with optional outer whitespace. Nova checks the original value before looking up the row. Replace boolean IDs, fractions and decimal strings such as <code>"1.0"</code>. A text <code>to_field</code> keeps its own rules.</p>
+<p><strong>RU</strong>  Если внешний ключ ссылается на целочисленный столбец, передавайте целое число, точное значение без дробной части в допустимом диапазоне или цифры с необязательным знаком и пробелами по краям. Nova проверяет значение до поиска строки. Замените логические значения, дроби и строки вида <code>"1.0"</code>. Для текстового <code>to_field</code> действуют прежние правила.</p>
 
 
 

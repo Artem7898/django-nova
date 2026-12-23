@@ -278,6 +278,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../upgrade-0.7.3/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Next upgrade (unreleased)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../upgrade-0.7.2/" class="md-nav__link">
         
   
@@ -459,10 +486,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9" checked>
         
           
-          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="0">
             
   
   
@@ -480,8 +507,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_8">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_9">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -926,6 +953,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#column-collation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Column collation / Правила сравнения столбцов
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1170,10 +1208,10 @@
         
           
         
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_10" >
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_11" >
         
           
-          <label class="md-nav__link" for="__nav_10" id="__nav_10_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_11" id="__nav_11_label" tabindex="0">
             
   
   
@@ -1191,8 +1229,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_10_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_10">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_11_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_11">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1520,6 +1558,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#column-collation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Column collation / Правила сравнения столбцов
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1685,6 +1734,9 @@ Configure the databases and run <code>django.setup()</code> before accessing the
 Импорт функций кэша или маршрутизатора до загрузки настроек Django больше
 не закрепляет стандартные имена БД и не отключает системную проверку Redis.
 До обращения к ORM настройте базы данных и выполните <code>django.setup()</code>.</p>
+<h2 id="column-collation">Column collation / Правила сравнения столбцов</h2>
+<p><strong>EN</strong>  <code>TypedField</code> preserves the inner field’s <code>db_collation</code> for new columns, alterations and PostgreSQL index selection. Upgrading the package alone cannot repair existing DDL. Inspect the real column and indexes, identify and resolve duplicates under the target collation before rebuilding any unique index, and test rollback on a copy. Where migration state already says the desired collation, use a reviewed corrective migration, e.g. <code>SeparateDatabaseAndState</code> to align state with the actual column followed by <code>AlterField</code>. SQLite <code>nocase</code> and PostgreSQL <code>C</code> have different semantics. Choose a collation installed on your server.</p>
+<p><strong>RU</strong>  <code>TypedField</code> сохраняет <code>db_collation</code> внутреннего поля при создании и изменении столбца, а также при выборе индекса PostgreSQL. Обновление пакета не исправит существующую схему. Проверьте столбец и индексы в самой БД, найдите и устраните дубли по целевым правилам сравнения до перестроения уникального индекса. Проверьте откат на копии. Если в истории миграций уже указано нужное правило, подготовьте отдельную миграцию. Например, выровняйте состояние с фактическим столбцом через <code>SeparateDatabaseAndState</code>, затем примените <code>AlterField</code>. В SQLite <code>nocase</code> и PostgreSQL <code>C</code> сравнение различается. Выберите правило, доступное на вашем сервере.</p>
 
 
 

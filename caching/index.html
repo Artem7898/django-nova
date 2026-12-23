@@ -278,6 +278,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../upgrade-0.7.3/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Next upgrade (unreleased)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../upgrade-0.7.2/" class="md-nav__link">
         
   
@@ -459,10 +486,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9" checked>
         
           
-          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="0">
             
   
   
@@ -480,8 +507,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_8">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_9">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1259,10 +1286,10 @@
         
           
         
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_10" >
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_11" >
         
           
-          <label class="md-nav__link" for="__nav_10" id="__nav_10_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_11" id="__nav_11_label" tabindex="0">
             
   
   
@@ -1280,8 +1307,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_10_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_10">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_11_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_11">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1812,6 +1839,8 @@ database alias. Rollback discards it. In autocommit mode it runs immediately.
 In multi-table inheritance, saving a child also invalidates the cache for its
 concrete parent tables, even for a partial update.
 Cache reads inside <code>atomic()</code> or with autocommit disabled use the database.</p>
+<p><strong>EN</strong>  Prefer <code>transaction.atomic(using=alias)</code> with Django autocommit enabled. For manual commits, Django rejects <code>on_commit()</code> outside an atomic block. Nova now logs the affected model and database instead of raising after SQL. After each successful <code>transaction.commit(using=alias)</code>, call <code>cache.invalidate_model(Model._meta.label_lower, db=alias)</code> for every affected table, including through tables, on each cache in use. Do this before allowing cached reads. Skip invalidation after rollback. Omitting this step can serve stale data until expiry.</p>
+<p><strong>RU</strong>  Предпочтительнее <code>transaction.atomic(using=alias)</code> при включённом автоматическом подтверждении транзакций Django. В ручном режиме Django запрещает <code>on_commit()</code> вне атомарного блока. Теперь Nova записывает в журнал имя модели и алиас БД без исключения после выполнения SQL. После каждого успешного <code>transaction.commit(using=alias)</code> вызовите <code>cache.invalidate_model(Model._meta.label_lower, db=alias)</code> для всех затронутых таблиц, включая промежуточные, в каждом используемом кэше. Сделайте это до чтения из кэша. При откате инвалидация не нужна. Без явного сброса устаревшие данные могут оставаться в кэше до истечения TTL.</p>
 <p>Backends implementing the shared generation contract store a token for each
 model/database scope. Result keys include the generations captured before SQL.
 A late fill remains under its original generations even if a commit occurs while
@@ -1846,7 +1875,10 @@ preserves the cached results.</p>
 <p>Selected annotations bypass the cache because identical SQL can produce different
 Python values through Django's output field converters. The only exception is a
 plain <code>Value</code> with an uncustomized <code>JSONField</code>. Result keys use namespace
-<code>nova:qs:v5</code> so old entries cannot be reused.</p>
+<code>nova:qs:v6</code> and include the ordered projection. A rolling upgrade starts
+with cold result keys. Let old keys expire normally.</p>
+<p>Ключи результатов <code>nova:qs:v6</code> учитывают порядок полей. При обновлении кэш
+заполнится заново. Старые ключи можно оставить до истечения TTL.</p>
 <p>Bulk writes and raw SQL may bypass the relevant signals. Arrange explicit
 invalidation after commit for every affected model/database scope, including a
 through table when changing its rows directly. Cache TTL is not a replacement

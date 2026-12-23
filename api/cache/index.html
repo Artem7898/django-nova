@@ -278,6 +278,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../../upgrade-0.7.3/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Next upgrade (unreleased)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../upgrade-0.7.2/" class="md-nav__link">
         
   
@@ -459,10 +486,10 @@
         
           
         
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_8" >
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_9" >
         
           
-          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="0">
             
   
   
@@ -480,8 +507,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_8">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_9">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1034,10 +1061,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_10" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_11" checked>
         
           
-          <label class="md-nav__link" for="__nav_10" id="__nav_10_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_11" id="__nav_11_label" tabindex="0">
             
   
   
@@ -1055,8 +1082,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_10_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_10">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_11_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_11">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -2416,7 +2443,17 @@ return the SQL result without publication.</p>
 <span class="normal">744</span>
 <span class="normal">745</span>
 <span class="normal">746</span>
-<span class="normal">747</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">QuerySetCache</span><span class="p">[</span><span class="n">T</span><span class="p">:</span> <span class="n">django_models</span><span class="o">.</span><span class="n">Model</span><span class="p">]:</span>
+<span class="normal">747</span>
+<span class="normal">748</span>
+<span class="normal">749</span>
+<span class="normal">750</span>
+<span class="normal">751</span>
+<span class="normal">752</span>
+<span class="normal">753</span>
+<span class="normal">754</span>
+<span class="normal">755</span>
+<span class="normal">756</span>
+<span class="normal">757</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">QuerySetCache</span><span class="p">[</span><span class="n">T</span><span class="p">:</span> <span class="n">django_models</span><span class="o">.</span><span class="n">Model</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    Signal-driven QuerySet cache with model-level invalidation.</span>
 
@@ -2705,7 +2742,12 @@ return the SQL result without publication.</p>
             <span class="c1"># Keep the new wire format separate during a rolling deployment.</span>
             <span class="n">result_shape</span> <span class="o">+=</span> <span class="p">(</span><span class="s2">&quot;data-v2&quot;</span> <span class="k">if</span> <span class="n">rows</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="s2">&quot;data-v1&quot;</span><span class="p">,)</span>
         <span class="n">generations</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_read_generations</span><span class="p">(</span><span class="nb">tuple</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">scopes</span><span class="p">)))</span>
-        <span class="n">digest</span> <span class="o">=</span> <span class="n">_query_digest</span><span class="p">((</span><span class="n">full_name</span><span class="p">,</span> <span class="n">sql</span><span class="p">,</span> <span class="n">params</span><span class="p">,</span> <span class="n">result_shape</span><span class="p">,</span> <span class="n">prefetches</span><span class="p">,</span> <span class="n">generations</span><span class="p">))</span>
+        <span class="c1"># Before Django 5.2 the SELECT list may be identical for pk/id</span>
+        <span class="c1"># or for different orderings of ordinary and annotated columns.</span>
+        <span class="n">projection</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">queryset</span><span class="p">,</span> <span class="s2">&quot;_fields&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+        <span class="n">digest</span> <span class="o">=</span> <span class="n">_query_digest</span><span class="p">(</span>
+            <span class="p">(</span><span class="n">full_name</span><span class="p">,</span> <span class="n">sql</span><span class="p">,</span> <span class="n">params</span><span class="p">,</span> <span class="n">result_shape</span><span class="p">,</span> <span class="n">projection</span><span class="p">,</span> <span class="n">prefetches</span><span class="p">,</span> <span class="n">generations</span><span class="p">)</span>
+        <span class="p">)</span>
         <span class="n">key</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">_database_prefix</span><span class="p">(</span><span class="n">db</span><span class="p">)</span><span class="si">}{</span><span class="n">digest</span><span class="si">}</span><span class="s2">&quot;</span>
 
         <span class="k">return</span> <span class="n">_KeySnapshot</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">short_name</span><span class="p">,</span> <span class="n">names</span><span class="p">,</span> <span class="n">generations</span><span class="p">,</span> <span class="n">rows</span><span class="p">)</span>
@@ -2866,6 +2908,10 @@ return the SQL result without publication.</p>
                 <span class="n">_set_attribute</span><span class="p">(</span><span class="n">span</span><span class="p">,</span> <span class="s2">&quot;cache.invalidated&quot;</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>
                 <span class="k">return</span> <span class="mi">0</span>
 
+            <span class="c1"># Proxy rows and joins already depend on the concrete table.</span>
+            <span class="c1"># Rotate it even on a worker with no local query index.</span>
+            <span class="n">scopes</span> <span class="o">=</span> <span class="p">{</span><span class="n">short_name</span><span class="p">,</span> <span class="o">*</span><span class="n">proxy_targets</span><span class="p">(</span><span class="n">model_name</span><span class="p">)}</span>
+            <span class="n">names</span> <span class="o">=</span> <span class="n">names</span><span class="o">.</span><span class="n">union</span><span class="p">(</span><span class="n">scopes</span><span class="p">)</span>
             <span class="n">match_all_dbs</span> <span class="o">=</span> <span class="n">db</span> <span class="o">==</span> <span class="s2">&quot;*&quot;</span>
             <span class="n">prefix</span> <span class="o">=</span> <span class="s2">&quot;&quot;</span> <span class="k">if</span> <span class="n">match_all_dbs</span> <span class="k">else</span> <span class="n">_database_prefix</span><span class="p">(</span><span class="n">db</span><span class="p">)</span>
 
@@ -2876,17 +2922,18 @@ return the SQL result without publication.</p>
                 <span class="c1"># in-flight fills, including those not yet in the key index.</span>
                 <span class="n">state</span><span class="o">.</span><span class="n">generation</span> <span class="o">+=</span> <span class="mi">1</span>
                 <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">state</span><span class="o">.</span><span class="n">backend</span><span class="p">,</span> <span class="n">GenerationBackend</span><span class="p">):</span>
-                    <span class="n">scope</span> <span class="o">=</span> <span class="n">generation_scope</span><span class="p">(</span><span class="n">short_name</span><span class="p">,</span> <span class="n">db</span><span class="p">)</span>
-                    <span class="n">state</span><span class="o">.</span><span class="n">pending_generations</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">scope</span><span class="p">)</span>
-                    <span class="k">try</span><span class="p">:</span>
-                        <span class="n">validate_generation</span><span class="p">(</span><span class="n">state</span><span class="o">.</span><span class="n">backend</span><span class="o">.</span><span class="n">rotate_generation</span><span class="p">(</span><span class="n">scope</span><span class="p">))</span>
-                    <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
-                        <span class="n">logger</span><span class="o">.</span><span class="n">error</span><span class="p">(</span>
-                            <span class="s2">&quot;Shared cache generation rotation failed; remote readers may &quot;</span>
-                            <span class="s2">&quot;retain stale data until retry or expiry&quot;</span><span class="p">,</span>
-                        <span class="p">)</span>
-                    <span class="k">else</span><span class="p">:</span>
-                        <span class="n">state</span><span class="o">.</span><span class="n">pending_generations</span><span class="o">.</span><span class="n">discard</span><span class="p">(</span><span class="n">scope</span><span class="p">)</span>
+                    <span class="k">for</span> <span class="n">target</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">scopes</span><span class="p">):</span>
+                        <span class="n">scope</span> <span class="o">=</span> <span class="n">generation_scope</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">db</span><span class="p">)</span>
+                        <span class="n">state</span><span class="o">.</span><span class="n">pending_generations</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">scope</span><span class="p">)</span>
+                        <span class="k">try</span><span class="p">:</span>
+                            <span class="n">validate_generation</span><span class="p">(</span><span class="n">state</span><span class="o">.</span><span class="n">backend</span><span class="o">.</span><span class="n">rotate_generation</span><span class="p">(</span><span class="n">scope</span><span class="p">))</span>
+                        <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
+                            <span class="n">logger</span><span class="o">.</span><span class="n">error</span><span class="p">(</span>
+                                <span class="s2">&quot;Shared cache generation rotation failed; remote readers may &quot;</span>
+                                <span class="s2">&quot;retain stale data until retry or expiry&quot;</span><span class="p">,</span>
+                            <span class="p">)</span>
+                        <span class="k">else</span><span class="p">:</span>
+                            <span class="n">state</span><span class="o">.</span><span class="n">pending_generations</span><span class="o">.</span><span class="n">discard</span><span class="p">(</span><span class="n">scope</span><span class="p">)</span>
                 <span class="n">keys</span><span class="p">:</span> <span class="nb">set</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
 
                 <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">names</span><span class="p">:</span>
@@ -3090,17 +3137,7 @@ return the SQL result without publication.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/nova/cache/queryset_cache.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">705</span>
-<span class="normal">706</span>
-<span class="normal">707</span>
-<span class="normal">708</span>
-<span class="normal">709</span>
-<span class="normal">710</span>
-<span class="normal">711</span>
-<span class="normal">712</span>
-<span class="normal">713</span>
-<span class="normal">714</span>
-<span class="normal">715</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">715</span>
 <span class="normal">716</span>
 <span class="normal">717</span>
 <span class="normal">718</span>
@@ -3114,7 +3151,17 @@ return the SQL result without publication.</p>
 <span class="normal">726</span>
 <span class="normal">727</span>
 <span class="normal">728</span>
-<span class="normal">729</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">clear</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="normal">729</span>
+<span class="normal">730</span>
+<span class="normal">731</span>
+<span class="normal">732</span>
+<span class="normal">733</span>
+<span class="normal">734</span>
+<span class="normal">735</span>
+<span class="normal">736</span>
+<span class="normal">737</span>
+<span class="normal">738</span>
+<span class="normal">739</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">clear</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    Clear the whole cache. On failure, bypass it until clear() succeeds.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
@@ -3163,12 +3210,7 @@ return the SQL result without publication.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/nova/cache/queryset_cache.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">523</span>
-<span class="normal">524</span>
-<span class="normal">525</span>
-<span class="normal">526</span>
-<span class="normal">527</span>
-<span class="normal">528</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">528</span>
 <span class="normal">529</span>
 <span class="normal">530</span>
 <span class="normal">531</span>
@@ -3195,7 +3237,12 @@ return the SQL result without publication.</p>
 <span class="normal">552</span>
 <span class="normal">553</span>
 <span class="normal">554</span>
-<span class="normal">555</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">get</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">queryset</span><span class="p">:</span> <span class="n">QuerySet</span><span class="p">[</span><span class="n">T</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">T</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="normal">555</span>
+<span class="normal">556</span>
+<span class="normal">557</span>
+<span class="normal">558</span>
+<span class="normal">559</span>
+<span class="normal">560</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">get</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">queryset</span><span class="p">:</span> <span class="n">QuerySet</span><span class="p">[</span><span class="n">T</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">T</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    Return independent cached rows, or None on miss or within a transaction.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
@@ -3253,12 +3300,7 @@ return the SQL result without publication.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/nova/cache/queryset_cache.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">557</span>
-<span class="normal">558</span>
-<span class="normal">559</span>
-<span class="normal">560</span>
-<span class="normal">561</span>
-<span class="normal">562</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">562</span>
 <span class="normal">563</span>
 <span class="normal">564</span>
 <span class="normal">565</span>
@@ -3313,7 +3355,12 @@ return the SQL result without publication.</p>
 <span class="normal">614</span>
 <span class="normal">615</span>
 <span class="normal">616</span>
-<span class="normal">617</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">get_or_set</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">queryset</span><span class="p">:</span> <span class="n">QuerySet</span><span class="p">[</span><span class="n">T</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">T</span><span class="p">]:</span>
+<span class="normal">617</span>
+<span class="normal">618</span>
+<span class="normal">619</span>
+<span class="normal">620</span>
+<span class="normal">621</span>
+<span class="normal">622</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">get_or_set</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">queryset</span><span class="p">:</span> <span class="n">QuerySet</span><span class="p">[</span><span class="n">T</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">T</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    Return independent cached rows or execute a fresh query.</span>
 
@@ -3398,19 +3445,19 @@ return the SQL result without publication.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/nova/cache/queryset_cache.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">735</span>
-<span class="normal">736</span>
-<span class="normal">737</span>
-<span class="normal">738</span>
-<span class="normal">739</span>
-<span class="normal">740</span>
-<span class="normal">741</span>
-<span class="normal">742</span>
-<span class="normal">743</span>
-<span class="normal">744</span>
-<span class="normal">745</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">745</span>
 <span class="normal">746</span>
-<span class="normal">747</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">get_stats</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+<span class="normal">747</span>
+<span class="normal">748</span>
+<span class="normal">749</span>
+<span class="normal">750</span>
+<span class="normal">751</span>
+<span class="normal">752</span>
+<span class="normal">753</span>
+<span class="normal">754</span>
+<span class="normal">755</span>
+<span class="normal">756</span>
+<span class="normal">757</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">get_stats</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    Aggregate stats from the underlying backend.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
@@ -3447,11 +3494,11 @@ return the SQL result without publication.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/nova/cache/queryset_cache.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">699</span>
-<span class="normal">700</span>
-<span class="normal">701</span>
-<span class="normal">702</span>
-<span class="normal">703</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">invalidate</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">model_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">db</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;default&quot;</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">709</span>
+<span class="normal">710</span>
+<span class="normal">711</span>
+<span class="normal">712</span>
+<span class="normal">713</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">invalidate</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">model_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">db</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;default&quot;</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    Backward-compatible alias.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
@@ -3484,12 +3531,7 @@ for reads and indexed for a later retry.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/nova/cache/queryset_cache.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">619</span>
-<span class="normal">620</span>
-<span class="normal">621</span>
-<span class="normal">622</span>
-<span class="normal">623</span>
-<span class="normal">624</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">624</span>
 <span class="normal">625</span>
 <span class="normal">626</span>
 <span class="normal">627</span>
@@ -3562,7 +3604,17 @@ for reads and indexed for a later retry.</p>
 <span class="normal">694</span>
 <span class="normal">695</span>
 <span class="normal">696</span>
-<span class="normal">697</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">invalidate_model</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">model_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">db</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;default&quot;</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="normal">697</span>
+<span class="normal">698</span>
+<span class="normal">699</span>
+<span class="normal">700</span>
+<span class="normal">701</span>
+<span class="normal">702</span>
+<span class="normal">703</span>
+<span class="normal">704</span>
+<span class="normal">705</span>
+<span class="normal">706</span>
+<span class="normal">707</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">invalidate_model</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">model_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">db</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;default&quot;</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    Invalidate all cached QuerySets for a model.</span>
 
@@ -3577,6 +3629,10 @@ for reads and indexed for a later retry.</p>
             <span class="n">_set_attribute</span><span class="p">(</span><span class="n">span</span><span class="p">,</span> <span class="s2">&quot;cache.invalidated&quot;</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>
             <span class="k">return</span> <span class="mi">0</span>
 
+        <span class="c1"># Proxy rows and joins already depend on the concrete table.</span>
+        <span class="c1"># Rotate it even on a worker with no local query index.</span>
+        <span class="n">scopes</span> <span class="o">=</span> <span class="p">{</span><span class="n">short_name</span><span class="p">,</span> <span class="o">*</span><span class="n">proxy_targets</span><span class="p">(</span><span class="n">model_name</span><span class="p">)}</span>
+        <span class="n">names</span> <span class="o">=</span> <span class="n">names</span><span class="o">.</span><span class="n">union</span><span class="p">(</span><span class="n">scopes</span><span class="p">)</span>
         <span class="n">match_all_dbs</span> <span class="o">=</span> <span class="n">db</span> <span class="o">==</span> <span class="s2">&quot;*&quot;</span>
         <span class="n">prefix</span> <span class="o">=</span> <span class="s2">&quot;&quot;</span> <span class="k">if</span> <span class="n">match_all_dbs</span> <span class="k">else</span> <span class="n">_database_prefix</span><span class="p">(</span><span class="n">db</span><span class="p">)</span>
 
@@ -3587,17 +3643,18 @@ for reads and indexed for a later retry.</p>
             <span class="c1"># in-flight fills, including those not yet in the key index.</span>
             <span class="n">state</span><span class="o">.</span><span class="n">generation</span> <span class="o">+=</span> <span class="mi">1</span>
             <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">state</span><span class="o">.</span><span class="n">backend</span><span class="p">,</span> <span class="n">GenerationBackend</span><span class="p">):</span>
-                <span class="n">scope</span> <span class="o">=</span> <span class="n">generation_scope</span><span class="p">(</span><span class="n">short_name</span><span class="p">,</span> <span class="n">db</span><span class="p">)</span>
-                <span class="n">state</span><span class="o">.</span><span class="n">pending_generations</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">scope</span><span class="p">)</span>
-                <span class="k">try</span><span class="p">:</span>
-                    <span class="n">validate_generation</span><span class="p">(</span><span class="n">state</span><span class="o">.</span><span class="n">backend</span><span class="o">.</span><span class="n">rotate_generation</span><span class="p">(</span><span class="n">scope</span><span class="p">))</span>
-                <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
-                    <span class="n">logger</span><span class="o">.</span><span class="n">error</span><span class="p">(</span>
-                        <span class="s2">&quot;Shared cache generation rotation failed; remote readers may &quot;</span>
-                        <span class="s2">&quot;retain stale data until retry or expiry&quot;</span><span class="p">,</span>
-                    <span class="p">)</span>
-                <span class="k">else</span><span class="p">:</span>
-                    <span class="n">state</span><span class="o">.</span><span class="n">pending_generations</span><span class="o">.</span><span class="n">discard</span><span class="p">(</span><span class="n">scope</span><span class="p">)</span>
+                <span class="k">for</span> <span class="n">target</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">scopes</span><span class="p">):</span>
+                    <span class="n">scope</span> <span class="o">=</span> <span class="n">generation_scope</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">db</span><span class="p">)</span>
+                    <span class="n">state</span><span class="o">.</span><span class="n">pending_generations</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">scope</span><span class="p">)</span>
+                    <span class="k">try</span><span class="p">:</span>
+                        <span class="n">validate_generation</span><span class="p">(</span><span class="n">state</span><span class="o">.</span><span class="n">backend</span><span class="o">.</span><span class="n">rotate_generation</span><span class="p">(</span><span class="n">scope</span><span class="p">))</span>
+                    <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
+                        <span class="n">logger</span><span class="o">.</span><span class="n">error</span><span class="p">(</span>
+                            <span class="s2">&quot;Shared cache generation rotation failed; remote readers may &quot;</span>
+                            <span class="s2">&quot;retain stale data until retry or expiry&quot;</span><span class="p">,</span>
+                        <span class="p">)</span>
+                    <span class="k">else</span><span class="p">:</span>
+                        <span class="n">state</span><span class="o">.</span><span class="n">pending_generations</span><span class="o">.</span><span class="n">discard</span><span class="p">(</span><span class="n">scope</span><span class="p">)</span>
             <span class="n">keys</span><span class="p">:</span> <span class="nb">set</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
 
             <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">names</span><span class="p">:</span>
@@ -3674,17 +3731,17 @@ for reads and indexed for a later retry.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/nova/cache/queryset_cache.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">805</span>
-<span class="normal">806</span>
-<span class="normal">807</span>
-<span class="normal">808</span>
-<span class="normal">809</span>
-<span class="normal">810</span>
-<span class="normal">811</span>
-<span class="normal">812</span>
-<span class="normal">813</span>
-<span class="normal">814</span>
-<span class="normal">815</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">get_default_cache</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">QuerySetCache</span><span class="p">[</span><span class="n">Any</span><span class="p">]:</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">815</span>
+<span class="normal">816</span>
+<span class="normal">817</span>
+<span class="normal">818</span>
+<span class="normal">819</span>
+<span class="normal">820</span>
+<span class="normal">821</span>
+<span class="normal">822</span>
+<span class="normal">823</span>
+<span class="normal">824</span>
+<span class="normal">825</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">get_default_cache</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">QuerySetCache</span><span class="p">[</span><span class="n">Any</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    Return the process-wide default QuerySetCache.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
@@ -3719,16 +3776,16 @@ for reads and indexed for a later retry.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/nova/cache/queryset_cache.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">818</span>
-<span class="normal">819</span>
-<span class="normal">820</span>
-<span class="normal">821</span>
-<span class="normal">822</span>
-<span class="normal">823</span>
-<span class="normal">824</span>
-<span class="normal">825</span>
-<span class="normal">826</span>
-<span class="normal">827</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">reset_default_cache</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">828</span>
+<span class="normal">829</span>
+<span class="normal">830</span>
+<span class="normal">831</span>
+<span class="normal">832</span>
+<span class="normal">833</span>
+<span class="normal">834</span>
+<span class="normal">835</span>
+<span class="normal">836</span>
+<span class="normal">837</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">reset_default_cache</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    Reset the default cache. Useful for tests.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
@@ -3827,7 +3884,9 @@ for reads and indexed for a later retry.</p>
         <p>Connect cache invalidation signals for a Nova model.</p>
 <p>Invalidate after the successful commit on the signal database.
 In autocommit mode, invalidation runs immediately. Rolled-back writes
-do not invalidate. Safe to call multiple times. Subscribe to the relation
+do not invalidate. In manual transaction mode the caller must invalidate
+affected models after a successful commit.
+Safe to call multiple times. Subscribe to the relation
 component at startup, including non-cache-enabled dependencies and M2M
 through models, so a writer need never have read a related cached query.</p>
 
@@ -3931,7 +3990,19 @@ through models, so a writer need never have read a related cached query.</p>
 <span class="normal">124</span>
 <span class="normal">125</span>
 <span class="normal">126</span>
-<span class="normal">127</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">connect_invalidation</span><span class="p">(</span>
+<span class="normal">127</span>
+<span class="normal">128</span>
+<span class="normal">129</span>
+<span class="normal">130</span>
+<span class="normal">131</span>
+<span class="normal">132</span>
+<span class="normal">133</span>
+<span class="normal">134</span>
+<span class="normal">135</span>
+<span class="normal">136</span>
+<span class="normal">137</span>
+<span class="normal">138</span>
+<span class="normal">139</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">connect_invalidation</span><span class="p">(</span>
     <span class="n">model_cls</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">NovaModel</span><span class="p">],</span>
     <span class="n">cache</span><span class="p">:</span> <span class="n">QuerySetCache</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
@@ -3940,7 +4011,9 @@ through models, so a writer need never have read a related cached query.</p>
 
 <span class="sd">    Invalidate after the successful commit on the signal database.</span>
 <span class="sd">    In autocommit mode, invalidation runs immediately. Rolled-back writes</span>
-<span class="sd">    do not invalidate. Safe to call multiple times. Subscribe to the relation</span>
+<span class="sd">    do not invalidate. In manual transaction mode the caller must invalidate</span>
+<span class="sd">    affected models after a successful commit.</span>
+<span class="sd">    Safe to call multiple times. Subscribe to the relation</span>
 <span class="sd">    component at startup, including non-cache-enabled dependencies and M2M</span>
 <span class="sd">    through models, so a writer need never have read a related cached query.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
@@ -3987,6 +4060,16 @@ through models, so a writer need never have read a related cached query.</p>
                     <span class="n">full_name</span><span class="p">,</span>
                 <span class="p">)</span>
 
+        <span class="n">connection</span> <span class="o">=</span> <span class="n">connections</span><span class="p">[</span><span class="n">db</span><span class="p">]</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">connection</span><span class="o">.</span><span class="n">in_atomic_block</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">connection</span><span class="o">.</span><span class="n">get_autocommit</span><span class="p">():</span>
+            <span class="c1"># Django rejects on_commit() here. Invalidating immediately would</span>
+            <span class="c1"># let other readers refill the cache before this write commits.</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
+                <span class="s2">&quot;Call cache.invalidate_model(</span><span class="si">%r</span><span class="s2">, db=</span><span class="si">%r</span><span class="s2">) after a successful manual commit&quot;</span><span class="p">,</span>
+                <span class="n">full_name</span><span class="p">,</span>
+                <span class="n">db</span><span class="p">,</span>
+            <span class="p">)</span>
+            <span class="k">return</span>
         <span class="n">transaction</span><span class="o">.</span><span class="n">on_commit</span><span class="p">(</span><span class="n">invalidate_after_commit</span><span class="p">,</span> <span class="n">using</span><span class="o">=</span><span class="n">db</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_invalidate</span><span class="p">(</span><span class="n">sender</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
