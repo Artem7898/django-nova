@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## [0.7.3] - 2026-12-23
+
+### Security
+
+- Updated the development lock to Docutils 0.23.2 and required at least 0.23.1
+  in the development group for installations without the lock. This resolves
+  [CVE-2026-144963](https://github.com/advisories/GHSA-c3cf-rq9c-2hg9) and
+  [CVE-2026-144966](https://github.com/advisories/GHSA-v94f-35v7-v735)
+  in the tooling used to render package descriptions.
+- Для подготовки описаний пакета в среде разработки зафиксирован Docutils
+  0.23.2. При установке без lock-файла требуется версия 0.23.1 или новее.
+  Обе уязвимости устранены без изменения зависимостей приложений.
+
 ### Changed
 
 - Generated DRF serializers and the opt-in import widget now accept whole
@@ -20,11 +33,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Added a precise type signature for Django's `AddField` constructor in
+  `AddFieldConcurrently`. Pyright now checks the call without warnings.
+- Уточнены типы конструктора Django `AddField` в `AddFieldConcurrently`.
+  Предупреждение Pyright устранено, поведение миграций сохранено.
 - Nested validation and relation writes use the destination database. Review
   [the upgrade notes](docs/upgrade-0.7.3.md) before deploying.
 - Проверка вложенных объектов и запись связей используют целевую БД.
   Перед развёртыванием прочтите [инструкцию](docs/upgrade-0.7.3.md).
-
 - Cache keys distinguish projections. Related managers preserve their own
   parent and explicit proxy invalidation reaches the concrete table.
 - Ключи кэша различают проекции. Связанные выборки сохраняют своего родителя,
@@ -1014,6 +1030,7 @@ None - fully backward compatible.
 
 [0.6.3]: https://github.com/Artem7898/django-nova/compare/v0.6.2...v0.6.3
 [0.6.4]: https://github.com/Artem7898/django-nova/compare/v0.6.3...v0.6.4
+[0.7.3]: https://github.com/Artem7898/django-nova/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/Artem7898/django-nova/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/Artem7898/django-nova/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/Artem7898/django-nova/compare/v0.6.6...v0.7.0

@@ -8,7 +8,7 @@
 |---|---|
 | Python source files in src/nova | 87 |
 | XML overall line coverage | 94.6% |
-| XML covered / executable lines | 5390 / 5696 |
+| XML covered / executable lines | 5391 / 5697 |
 | Source files absent from XML | 0 |
 | Source files with measured 0% coverage | 2 |
 | XML class entries not matched to src/nova | 0 |
@@ -61,7 +61,7 @@ XML report, which may differ from the src/nova file table below.
 | `db/__init__.py` | 4 | 23 | 17.4% | Measured |
 | `db/router.py` | 80 | 80 | 100.0% | Measured |
 | `db/splitter.py` | 23 | 23 | 100.0% | Measured |
-| `db/zero_downtime.py` | 67 | 68 | 98.5% | Measured |
+| `db/zero_downtime.py` | 68 | 69 | 98.6% | Measured |
 | `ecosystem/__init__.py` | 18 | 20 | 90.0% | Measured |
 | `ecosystem/_import_export.py` | 20 | 20 | 100.0% | Measured |
 | `ecosystem/drf.py` | 210 | 211 | 99.5% | Measured |

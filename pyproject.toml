@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "django-nova"
-version = "0.7.2"
+version = "0.7.3"
 description = "Production-oriented Django infrastructure toolkit: typed models, schema-driven validation, query planning, caching, and observability"
 readme = "README.md"
 license = { text = "MIT" }
@@ -273,6 +273,8 @@ dev = [
     "coverage>=7.6",
     "build>=1.5.0",
     "twine>=7.0.0",
+    # Twine renders package descriptions through readme-renderer.
+    "docutils>=0.23.1",
     "httpx>=0.27",
     "hatch>=1.12.0",
     "pyperf>=2.10.0",
