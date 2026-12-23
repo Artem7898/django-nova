@@ -111,3 +111,9 @@ These changes are unreleased. Test the write paths and database aliases your app
 **EN**  Prefer `transaction.atomic(using=alias)` with Django autocommit enabled. For manual commits, Django rejects `on_commit()` outside an atomic block. Nova now logs the affected model and database instead of raising after SQL. After each successful `transaction.commit(using=alias)`, call `cache.invalidate_model(Model._meta.label_lower, db=alias)` for every affected table, including through tables, on each cache in use. Do this before allowing cached reads. Skip invalidation after rollback. Omitting this step can serve stale data until expiry.
 
 **RU**  Предпочтительнее `transaction.atomic(using=alias)` при включённом автоматическом подтверждении транзакций Django. В ручном режиме Django запрещает `on_commit()` вне атомарного блока. Теперь Nova записывает в журнал имя модели и алиас БД без исключения после выполнения SQL. После каждого успешного `transaction.commit(using=alias)` вызовите `cache.invalidate_model(Model._meta.label_lower, db=alias)` для всех затронутых таблиц, включая промежуточные, в каждом используемом кэше. Сделайте это до чтения из кэша. При откате инвалидация не нужна. Без явного сброса устаревшие данные могут оставаться в кэше до истечения TTL.
+
+## Required relations (DN72-10)
+
+**EN**  Required nested M2M lists now reach Nova's model validation during DRF create and update. The pending selection is scoped to a single instance and cleared on failure. Keep custom manager `create(**kwargs)` implementations forwarding model arguments. Direct ORM saves have no pending selection.
+
+**RU**  Обязательные вложенные списки M2M передаются в проверку модели при создании и обновлении через DRF. Данные доступны одному экземпляру и очищаются даже при ошибке. Пользовательский метод менеджера `create(**kwargs)` должен передавать аргументы модели дальше. Прямое сохранение через ORM не получает отложенный набор связей.

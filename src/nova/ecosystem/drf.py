@@ -47,7 +47,7 @@ from pydantic import ValidationError as PydanticValidationError
 from pydantic_core.core_schema import ErrorType
 
 from nova.typing.django import get_model_pk
-from nova.validation._m2m import integer_key, is_integer_key_field
+from nova.validation._m2m import integer_key, is_integer_key_field, propose_links
 from nova.validation.serialization import model_to_dict, pending_reference, schema_input
 
 if TYPE_CHECKING:
@@ -384,6 +384,19 @@ def _m2m_checks(
             for row in rows:
                 validate(serializer, {**row, **overrides})
 
+    def create(self: Any, validated_data: dict[str, Any]) -> Any:
+        values = {name: _selection(self, None, name, validated_data) for name in relations}
+        with propose_links(values) as links:
+            # Keep DRF's manager.create() and through-table handling intact.
+            return drf.ModelSerializer.create(
+                self, {**validated_data, "_nova_pending_links": links}
+            )
+
+    def update(self: Any, instance: models.Model, validated_data: dict[str, Any]) -> Any:
+        values = {name: _selection(self, instance, name, validated_data) for name in relations}
+        with propose_links(values, instance):
+            return drf.ModelSerializer.update(self, instance, validated_data)
+
     def save(self: Any, **kwargs: Any) -> Any:
         alias = write_alias(self)
         # DRF saves the parent before setting the through table. Treat both
@@ -405,7 +418,12 @@ def _m2m_checks(
     meta["list_serializer_class"] = type(
         "NovaListSerializer", (drf.ListSerializer,), {"save": save_many}
     )
-    return {"to_internal_value": to_internal_value, "save": save}
+    return {
+        "to_internal_value": to_internal_value,
+        "create": create,
+        "update": update,
+        "save": save,
+    }
 
 
 # ---------------------------------------------------------------------------

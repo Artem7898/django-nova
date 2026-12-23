@@ -40,6 +40,7 @@ from nova.typing.django import get_model_pk
 from nova.typing.fields import TypedField
 from nova.typing.managers import NovaManager
 from nova.validation import database
+from nova.validation._m2m import PendingLinks, bind_links, proposed_links
 from nova.validation.serialization import pending_reference
 
 ModelT = TypeVar(
@@ -207,6 +208,16 @@ class NovaModel(database.ValidationModel):
 
     class Meta:
         abstract = True
+
+    # Django accepts writable properties during manager.create(). This binds
+    # only the intended instance, even if the manager creates other rows first.
+    @property
+    def _nova_pending_links(self) -> PendingLinks | None:
+        return proposed_links(self)
+
+    @_nova_pending_links.setter
+    def _nova_pending_links(self, links: PendingLinks) -> None:
+        bind_links(self, links)
 
     def save(  # type: ignore[override]
         self,

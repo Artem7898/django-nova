@@ -1,8 +1,12 @@
-"""Validate integer relationship keys before Django can coerce them."""
+"""Validate relationship keys and scope proposed links to one model write."""
 
 from __future__ import annotations
 
 import re
+from collections.abc import Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, cast
 
@@ -10,6 +14,44 @@ from django.core.exceptions import ValidationError
 from django.db import models
 
 from nova.typing.fields import TypedField
+
+
+@dataclass(slots=True)
+class PendingLinks:
+    values: dict[str, list[models.Model]]
+    owner: models.Model | None
+
+
+_pending: ContextVar[PendingLinks | None] = ContextVar("nova_pending_links", default=None)
+
+
+@contextmanager
+def propose_links(
+    values: dict[str, list[models.Model]], owner: models.Model | None = None
+) -> Generator[PendingLinks]:
+    """Carry proposed links across DRF's separate row and through-table writes."""
+    links = PendingLinks(values, owner)
+    token = _pending.set(links)
+    try:
+        yield links
+    finally:
+        # A copied context must not keep a completed request's target alive.
+        links.owner = None
+        links.values.clear()
+        _pending.reset(token)
+
+
+def bind_links(instance: models.Model, links: PendingLinks) -> None:
+    """Bind a create proposal only to the object made by the default manager."""
+    current = _pending.get()
+    if current is None or links is not current or links.owner is not None:
+        raise TypeError("Expected a pending relation write.")
+    links.owner = instance
+
+
+def proposed_links(instance: models.Model) -> PendingLinks | None:
+    links = _pending.get()
+    return links if links is not None and links.owner is instance else None
 
 
 def is_integer_key_field(field: Any) -> bool:

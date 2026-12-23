@@ -31,6 +31,7 @@ from pydantic.fields import FieldInfo
 from pydantic_core.core_schema import ErrorType
 
 from nova.core.exceptions import NovaValidationError
+from nova.validation._m2m import proposed_links
 from nova.validation.field_compiler import compile_field
 from nova.validation.schema_registry import SchemaRegistry
 from nova.validation.serialization import (
@@ -290,6 +291,12 @@ def model_to_pydantic(
             for_validation=True,
         )
 
+        links = proposed_links(instance)
+        if links is not None:
+            data.update(links.values)
+            return schema_cls.model_validate(
+                schema_input(schema_cls, data, model_cls=type(instance)), from_attributes=True
+            )
         return schema_cls.model_validate(schema_input(schema_cls, data, model_cls=type(instance)))
     except _conversion_errors() as exc:
         details: dict[str, str] = {}

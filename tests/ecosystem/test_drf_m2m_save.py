@@ -56,6 +56,56 @@ class Domain(Input):
         return self
 
 
+@pytest.mark.parametrize("via", ["payload", "override"])
+def test_minimum_selection_counts_distinct_persisted_links(article, monkeypatch, via):
+    class Pair(Input):
+        tags: list[TagSchema] = Field(min_length=2)
+
+    monkeypatch.setattr(Article._nova_config, "pydantic_schema", Pair)
+    duplicates = [1, " +001 "]
+    data = {"title": "Edited", "tags": duplicates if via == "payload" else [1, 7]}
+    serializer = to_drf_serializer(Article)(article, data=data, partial=True)
+    if via == "payload":
+        assert not serializer.is_valid()
+        assert "tags" in serializer.errors
+    else:
+        serializer.is_valid(raise_exception=True)
+        with pytest.raises(ValidationError) as error:
+            serializer.save(tags=duplicates)
+        assert "tags" in error.value.detail
+    article.refresh_from_db()
+    assert article.title == "Story"
+    assert article.tags.get().pk == 9
+
+
+@pytest.mark.parametrize("custom", [False, True])
+def test_orm_checks_persisted_cardinality_only_for_generated_fields(article, monkeypatch, custom):
+    from rest_framework import serializers
+
+    sizes = []
+
+    class Track(Input):
+        @model_validator(mode="after")
+        def record_size(self):
+            sizes.append(len(self.tags))
+            return self
+
+    monkeypatch.setattr(Article._nova_config, "pydantic_schema", Track)
+    generated = to_drf_serializer(Article)
+
+    class Custom(generated):
+        tags = serializers.PrimaryKeyRelatedField(many=True, queryset=Tag.objects.all())
+
+    serializer_class = Custom if custom else generated
+    serializer = serializer_class(article, data={"tags": [1, " 1 "]}, partial=True)
+    serializer.is_valid(raise_exception=True)
+    assert len(serializer.validated_data["tags"]) == 2
+    sizes.clear()
+    serializer.save()
+    assert sizes and set(sizes) == ({2} if custom else {1})
+    assert article.tags.get().pk == 1
+
+
 def test_patch_validates_omitted_m2m_without_overwriting_it(article, monkeypatch):
     monkeypatch.setattr(Article._nova_config, "pydantic_schema", Domain)
     serializer_class = to_drf_serializer(Article)
@@ -99,3 +149,90 @@ def test_batch_validates_every_final_selection_before_save(article, monkeypatch)
     with pytest.raises(ValidationError):
         serializer.save(author=article.author, tags=[9])
     assert list(Article.objects.values_list("title", flat=True)) == ["Story"]
+
+
+def test_required_nested_selection_reaches_orm_for_create_and_patch(article):
+    serializer_class = to_drf_serializer(Article)
+    create = serializer_class(data={"title": "Created", "author": article.author_id, "tags": [1]})
+    create.is_valid(raise_exception=True)
+    saved = create.save()
+    assert saved.tags.get().pk == 1
+
+    patch = serializer_class(saved, data={"title": "Renamed"}, partial=True)
+    patch.is_valid(raise_exception=True)
+    assert "tags" not in patch.validated_data
+    patch.save()
+    saved.refresh_from_db()
+    assert saved.title == "Renamed"
+    assert saved.tags.get().pk == 1
+
+    replace = serializer_class(saved, data={"tags": [7]}, partial=True)
+    replace.is_valid(raise_exception=True)
+    replace.save()
+    assert saved.tags.get().pk == 7
+
+
+def test_many_creates_keep_required_nested_selections_separate(article):
+    serializer = to_drf_serializer(Article)(
+        data=[
+            {"title": "One", "author": article.author_id, "tags": [1]},
+            {"title": "Two", "author": article.author_id, "tags": [7]},
+        ],
+        many=True,
+    )
+    serializer.is_valid(raise_exception=True)
+    saved = serializer.save()
+    assert [row.tags.get().pk for row in saved] == [1, 7]
+
+
+def test_failed_save_does_not_leak_selection_to_the_next_write(article, monkeypatch):
+    from django.core.exceptions import ValidationError as DjangoValidationError
+
+    from nova.core.exceptions import NovaValidationError
+
+    serializer = to_drf_serializer(Article)(article, data={"tags": [7]}, partial=True)
+    serializer.is_valid(raise_exception=True)
+
+    def reject():
+        raise DjangoValidationError("Rejected by clean")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(article, "clean", reject)
+        with pytest.raises(NovaValidationError, match="Django model validation"):
+            serializer.save()
+
+    article.title = "Next write"
+    # A direct save still has no pending links. It must not borrow the
+    # proposal of a failed DRF request on the same Python object.
+    with pytest.raises(NovaValidationError) as exc:
+        article.save()
+    assert exc.value.details["tags"] == "missing"
+    article.refresh_from_db()
+    assert article.title == "Story"
+    assert article.tags.get().pk == 9
+
+
+def test_manager_side_effect_cannot_borrow_another_instances_required_links(article, monkeypatch):
+    from nova.core.exceptions import NovaValidationError
+
+    manager = Article._default_manager
+    create = manager.create
+    calls = []
+
+    def create_with_side_effect(**kwargs):
+        calls.append(kwargs["title"])
+        unrelated = Article(title="Other", author=article.author)
+        with pytest.raises(NovaValidationError) as exc:
+            unrelated.save()
+        assert exc.value.details["tags"] == "missing"
+        return create(**kwargs)
+
+    monkeypatch.setattr(manager, "create", create_with_side_effect)
+    serializer = to_drf_serializer(Article)(
+        data={"title": "New", "author": article.author_id, "tags": [7]}
+    )
+    serializer.is_valid(raise_exception=True)
+    saved = serializer.save()
+    assert calls == ["New"]
+    assert saved.tags.get().pk == 7
+    assert not Article.objects.filter(title="Other").exists()
