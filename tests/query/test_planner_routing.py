@@ -682,3 +682,31 @@ def test_cross_database_foreign_key_assignment_remains_forbidden(catalog):
     with pytest.raises(ValueError, match="current database router"):
         child.writer = author
     assert not book._meta.get_field("writer").is_cached(child)
+
+
+@pytest.mark.parametrize("kind", ["implicit", "filtered", "leaf", "to_attr"])
+@override_settings(DATABASE_ROUTERS=["nova.db.router.NovaDatabaseRouter"])
+def test_unbound_prefetch_inherits_parent_database(catalog, kind):
+    book, writer = catalog
+    agency = writer._meta.get_field("agency").related_model
+    lookup = {
+        "implicit": models.Prefetch("writer"),
+        "filtered": models.Prefetch(
+            "writer",
+            queryset=writer.objects.filter(name="replica").annotate(marker=models.Value(7)),
+        ),
+        "leaf": models.Prefetch("writer__agency", queryset=agency.objects.only("name")),
+        "to_attr": models.Prefetch("writer__agency", to_attr="employer"),
+    }[kind]
+    original = lookup.queryset
+    qs = book.objects.using("replica").prefetch_related(lookup)
+    with CaptureQueriesContext(connection) as primary:
+        row = qs.apply_plan(QueryPlan(prefetch_related=["writer__agency"])).get()
+        assert row.title == row.writer.name == row.writer.agency.name == "replica"
+        if kind == "filtered":
+            assert row.writer.marker == 7
+        if kind == "to_attr":
+            assert row.writer.employer.name == "replica"
+    assert len(primary) == 0
+    assert lookup.queryset is original
+    assert original is None or original._db is None
