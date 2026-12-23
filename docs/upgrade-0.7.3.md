@@ -33,3 +33,9 @@ These changes are unreleased. Test the write paths and database aliases your app
 **EN**  For `many=True`, `save(tags=...)` now resolves the shared selection once, before inserting any rows. Handle DRF `ValidationError` for invalid or missing keys and keep a batch on one database.
 
 **RU**  Для `many=True` вызов `save(tags=...)` проверяет общий набор связей один раз до первой вставки. Обрабатывайте `ValidationError` от DRF при неверных и отсутствующих ключах. Используйте одну БД для пакета.
+
+## Final link selection (DN72-04)
+
+**EN**  PATCH validates omitted projected M2M links from the write database without adding them to `validated_data`. A save override affecting a projected field revalidates the merged rule for every item. Generated fields count distinct stored links for list constraints. Pass `[]` explicitly to clear an optional relation.
+
+**RU**  PATCH проверяет пропущенные связи M2M из базы записи, сохраняя их вне `validated_data`. Переопределение поля схемы в `save()` повторно проверяет итоговые данные каждого объекта. При проверке длины списка автоматически созданные поля учитывают число уникальных связей. Для очистки необязательной связи передайте `[]` явно.

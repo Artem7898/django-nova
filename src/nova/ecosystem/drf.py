@@ -37,7 +37,7 @@ Validation ownership:
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import TYPE_CHECKING, Any, cast, get_args
 
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -169,6 +169,29 @@ def _apply_create_defaults(serializer: Any, attrs: dict[str, Any]) -> dict[str, 
     return values
 
 
+def _selection(
+    serializer: Any,
+    instance: models.Model | None,
+    name: str,
+    attrs: dict[str, Any],
+) -> list[models.Model]:
+    """Resolve omitted links for validation without marking them for replacement."""
+    if name in attrs:
+        selection = attrs[name]
+        # DRF can resolve different tokens to the same row. Django stores
+        # one link per target, so repeated IDs cannot satisfy a list minimum.
+        # Keep the transport data and explicitly declared fields unchanged.
+        if name not in serializer._declared_fields and isinstance(selection, (list, tuple)):
+            rows = cast(list[Any] | tuple[Any, ...], selection)
+            if all(isinstance(row, models.Model) and not row._state.adding for row in rows):
+                return list({row.pk: row for row in rows}.values())
+        return attrs[name]
+    if instance is None or instance.pk is None:
+        return []
+    alias = router.db_for_write(type(instance), instance=instance)
+    return list(getattr(instance, name).using(alias))
+
+
 def _build_validation_payload(
     serializer: Any,
     attrs: dict[str, Any],
@@ -197,6 +220,10 @@ def _build_validation_payload(
             related = pending_reference(instance, field)
             if related is not None:
                 values[field.name] = related
+
+    for field in serializer.Meta.model._meta.many_to_many:
+        if field.name in schema.model_fields:
+            values[field.name] = _selection(serializer, instance, field.name, attrs)
 
     # Pydantic output can omit required input fields or serialize values
     # differently. Validate the merged Django state once, after the overlay.
@@ -234,7 +261,11 @@ def _translate_pydantic_errors(
 
 
 def _m2m_checks(
-    model_cls: type[NovaModel], serializer_fields: list[str], drf: Any, meta: dict[str, Any]
+    model_cls: type[NovaModel],
+    serializer_fields: list[str],
+    drf: Any,
+    meta: dict[str, Any],
+    validate: Callable[[Any, dict[str, Any]], dict[str, Any]],
 ) -> dict[str, Any]:
     """Guard generated integer M2M fields before either DRF or Django resolves PKs."""
     relations: dict[str, type[models.Model]] = {}
@@ -316,12 +347,23 @@ def _m2m_checks(
             except drf.ValidationError as exc:
                 raise drf.ValidationError({name: exc.detail}) from None
 
+    def validate_overrides(
+        serializer: Any, rows: Iterable[dict[str, Any]], kwargs: dict[str, Any]
+    ) -> None:
+        # Only projected attributes participate. The view can also supply
+        # persistence-only values such as an unprojected authenticated owner.
+        overrides = {key: value for key, value in kwargs.items() if key in serializer_fields}
+        if overrides:
+            for row in rows:
+                validate(serializer, {**row, **overrides})
+
     def save(self: Any, **kwargs: Any) -> Any:
         alias = write_alias(self)
         # DRF saves the parent before setting the through table. Treat both
         # steps as one write so signals or constraints cannot leave half a PATCH.
         with transaction.atomic(using=alias):
             resolve_overrides(self, kwargs, alias)
+            validate_overrides(self, [self.validated_data], kwargs)
             return drf.ModelSerializer.save(self, **kwargs)
 
     def save_many(self: Any, **kwargs: Any) -> Any:
@@ -330,6 +372,7 @@ def _m2m_checks(
         alias = write_alias(self.child)
         with transaction.atomic(using=alias):
             resolve_overrides(self.child, kwargs, alias)
+            validate_overrides(self.child, self.validated_data, kwargs)
             return drf.ListSerializer.save(self, **kwargs)
 
     meta["list_serializer_class"] = type(
@@ -404,7 +447,7 @@ def to_drf_serializer(model_cls: type[NovaModel]) -> type[Any]:
     serializer_name = f"{model_cls.__name__}Serializer"
 
     meta: dict[str, Any] = {"model": model_cls, "fields": serializer_fields}
-    checks = _m2m_checks(model_cls, serializer_fields, serializers_module, meta)
+    checks = _m2m_checks(model_cls, serializer_fields, serializers_module, meta, validate)
     meta_class = type("Meta", (), meta)
 
     serializer_class = type(
