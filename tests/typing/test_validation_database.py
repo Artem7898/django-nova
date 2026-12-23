@@ -510,3 +510,132 @@ def test_foreign_key_limit_uses_the_managers_write_database(records):
             Invoice(account_id=foreign.pk).save(using=OTHER)
     assert not unexpected.captured_queries
     assert Invoice.objects.using(OTHER).get().account_id == local.pk
+
+
+@pytest.fixture
+def nested_records(references, monkeypatch):
+    from typing import Literal
+
+    from pydantic import BaseModel
+
+    from nova import NovaConfig
+
+    record, assignment = references
+
+    class Enabled(BaseModel):
+        series: Literal["enabled"]
+
+    class Request(BaseModel):
+        parent: Enabled
+        reviewer: Enabled | None
+
+    monkeypatch.setattr(assignment, "_nova_config", NovaConfig(pydantic_schema=Request))
+    return record, assignment
+
+
+@pytest.mark.parametrize("asynchronous", [True, False])
+@pytest.mark.parametrize("other_state", ["enabled", "blocked"])
+@override_settings(DATABASE_ROUTERS=[WriterRouter()])
+def test_nested_validation_reads_from_the_write_target(nested_records, asynchronous, other_state):
+    record, assignment = nested_records
+    state = "enabled" if other_state == "blocked" else "blocked"
+    record.objects.using("default").create(pk=7, **(values("key") | {"series": state}))
+    record.objects.using(OTHER).create(pk=7, **(values("key") | {"series": other_state}))
+    row = assignment(parent_id="key", reviewer_id=7, note="requested")
+    save = async_to_sync(row.asave) if asynchronous else row.save
+    with CaptureQueriesContext(connection) as unexpected:
+        if other_state == "enabled":
+            save(using=OTHER)
+            row.note = "changed"
+            save(update_fields=["note"])
+            assert assignment.objects.using(OTHER).get().note == "changed"
+        else:
+            with pytest.raises(NovaValidationError) as exc:
+                save(using=OTHER)
+            assert set(exc.value.details) == {"parent", "reviewer"}
+            assert not assignment.objects.using(OTHER).exists()
+    assert not unexpected.captured_queries
+
+
+def test_nested_validation_uses_persisted_values_without_overwriting_the_draft(nested_records):
+    record, assignment = nested_records
+    owner = record.objects.using(OTHER).create(**(values("key") | {"series": "blocked"}))
+    owner.series = "enabled"
+    row = assignment(parent=owner, note="requested")
+    assert row.to_pydantic().parent.series == "enabled"
+    with pytest.raises(NovaValidationError, match="parent=literal_error"):
+        row.save(using=OTHER)
+    assert row.parent is owner and owner.series == "enabled"
+    assert not assignment.objects.using(OTHER).exists()
+
+    owner.save(using=OTHER)
+    with CaptureQueriesContext(connection) as unexpected:
+        assignment(parent_id="key", note="accepted").save(using=OTHER)
+        with pytest.raises(NovaValidationError):
+            assignment(parent_id="missing", note="absent").save(using=OTHER)
+    assert not unexpected.captured_queries
+    assert assignment.objects.using(OTHER).get().note == "accepted"
+
+
+@override_settings(DATABASE_ROUTERS=[WriterRouter()])
+def test_nested_forward_and_reverse_joins_keep_write_alias(references, monkeypatch):
+    from typing import Literal
+
+    from pydantic import BaseModel
+
+    from nova import NovaConfig
+
+    record, assignment = references
+
+    class Review(BaseModel):
+        note: Literal["verified"]
+
+    class Reviewer(BaseModel):
+        review: Review
+
+    class Request(BaseModel):
+        parent: Reviewer
+
+    class Details(models.Model):
+        owner = models.OneToOneField(record, related_name="review", on_delete=models.CASCADE)
+        note = models.CharField(max_length=30)
+
+        class Meta:
+            app_label = "tests"
+
+    with connections[OTHER].schema_editor() as editor:
+        editor.create_model(Details)
+
+    monkeypatch.setattr(assignment, "_nova_config", NovaConfig(pydantic_schema=Request))
+    owner = record.objects.using(OTHER).create(**values("key"))
+    review = Details.objects.using(OTHER).create(owner=owner, note="verified")
+    item = assignment(parent=owner, note="requested")
+    with CaptureQueriesContext(connection) as unexpected:
+        item.save()
+        Details.objects.using(OTHER).filter(pk=review.pk).update(note="invalid")
+        with pytest.raises(NovaValidationError, match="parent=literal_error"):
+            item.save()
+    assert not unexpected.captured_queries
+
+
+@pytest.mark.parametrize("fields", [None, ["note"], ["note", "parent_id"]])
+@override_settings(DATABASE_ROUTERS=[WriterRouter()])
+def test_deferred_nested_keys_load_on_the_write_database(nested_records, fields):
+    record, assignment = nested_records
+    record.objects.using(OTHER).create(pk=7, **(values("key") | {"series": "enabled"}))
+    rows = assignment.objects.using(OTHER)
+    rows.create(parent_id="key", reviewer_id=7, note="before")
+    row = rows.only("note").get()
+    assert row.get_deferred_fields() == {"parent_id", "reviewer_id"}
+    row.note = "after"
+    with (
+        CaptureQueriesContext(connection) as unexpected,
+        CaptureQueriesContext(connections[OTHER]) as write,
+    ):
+        row.save(using=OTHER, update_fields=fields)
+    assert not unexpected.captured_queries
+    assert rows.get().note == "after"
+    if fields is None:
+        assert row.get_deferred_fields() == {"parent_id", "reviewer_id"}
+        [statement] = [query["sql"] for query in write if query["sql"].startswith("UPDATE ")]
+        assert "parent_id" not in statement and "reviewer_id" not in statement

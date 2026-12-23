@@ -236,7 +236,9 @@ class NovaModel(database.ValidationModel):
             ) as val_span:
                 start_time = time.perf_counter()
 
-                with database.validation_database(self, db):
+                with database.validation_database(
+                    self, db, keep_deferred=update_fields is None and not force_insert
+                ):
                     self._run_validation()
                 if update_fields and pk_value is not None:
                     self._validate_partial_update(db, update_fields)

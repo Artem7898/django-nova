@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from nova.query.relations import prefetch_field
 from nova.typing.django import get_model_field
+from nova.validation.database import validation_alias
 
 
 def pending_reference(instance: models.Model, field: models.Field[Any, Any]) -> models.Model | None:
@@ -33,6 +34,60 @@ def _check_reference_key(key: Any, target: models.Field[Any, Any], owner: models
     current = getattr(owner, target.attname)
     if key != current and target.to_python(key) != target.to_python(current):
         raise ValueError("The related object no longer matches the foreign key.")
+
+
+def _check_reverse_reference(instance: models.Model, related: models.Model, link: Any) -> None:
+    # Django can defer either join column. A joined profile also caches its
+    # exact owner. Reassignment replaces or clears this forward cache.
+    target = link.target_field
+    if link.attname in vars(related) and target.attname in vars(instance):
+        _check_reference_key(getattr(related, link.attname), target, instance)
+    elif link.get_cached_value(related, default=None) is not instance:
+        raise ValueError("The related object no longer references its cached owner.")
+
+
+def _check_cached_links(
+    instance: models.Model, schema: type[BaseModel], depth: int, exclude: Container[str] = ()
+) -> None:
+    """Reject moved links before replacing the cached graph with persisted values."""
+    if depth >= 32:
+        raise ValueError("Nested serialization exceeded 32 model levels.")
+    for name, field in schema.model_fields.items():
+        nested = _get_nested_schema(field.annotation)
+        if nested is None or name in exclude:
+            continue
+        link = prefetch_field(type(instance), name)
+        if not isinstance(link, (models.ForeignKey, models.OneToOneRel)):
+            continue
+        related = link.get_cached_value(instance, default=None)
+        if related is None:
+            continue
+        if isinstance(link, models.ForeignKey):
+            key = getattr(instance, link.attname)
+            if key is not None:
+                _check_reference_key(key, cast(Any, link).target_field, related)
+        else:
+            _check_reverse_reference(instance, related, cast(Any, link).field)
+        _check_cached_links(related, nested, depth + 1)
+
+
+def _stored_reference(instance: models.Model, relation: Any, alias: str) -> models.Model | None:
+    """Read the target column on the write connection, independently of read routers."""
+    reverse = isinstance(relation, models.OneToOneRel)
+    link = cast(Any, relation).field if reverse else relation
+    local, remote = link.attname, link.target_field.attname
+    if reverse:
+        local, remote = remote, local
+    key = getattr(instance, local)
+    if key is None:
+        return None
+    manager = relation.related_model._base_manager.db_manager(alias)
+    try:
+        return manager.using(alias).get(**{remote: key})
+    except relation.related_model.DoesNotExist:
+        if reverse:
+            return None
+        raise ValueError("A related object is absent from the destination database.") from None
 
 
 def _serialize_value(
@@ -62,8 +117,12 @@ def model_to_dict(
     Skip top-level fields replaced by incoming values before reading them.
     Unloaded nested relations may execute synchronous database queries.
     """
+    alias = validation_alias(instance) if for_validation else None
+    if alias is not None:
+        _check_cached_links(instance, schema_cls, 0, exclude)
     return _model_to_dict(
         instance,
+        alias=alias,
         schema_cls=schema_cls,
         depth=0,
         from_attributes=for_validation,
@@ -77,6 +136,7 @@ def _model_to_dict(
     schema_cls: type[BaseModel],
     depth: int,
     from_attributes: bool,
+    alias: str | None = None,
     exclude: Container[str] = (),
 ) -> dict[str, Any]:
     """Recursively serialize concrete fields with bounded nesting."""
@@ -98,7 +158,11 @@ def _model_to_dict(
         if field.is_relation and nested_schema is not None:
             # Access the object only when the selected schema needs it.
             try:
-                related = getattr(instance, field.name)
+                related = (
+                    _stored_reference(instance, field, alias)
+                    if alias is not None and isinstance(field, models.ForeignKey)
+                    else getattr(instance, field.name)
+                )
             except ObjectDoesNotExist:
                 # An empty required FK raises on descriptor access. Let the
                 # schema validate absence, but propagate failures resolving a key.
@@ -130,6 +194,7 @@ def _model_to_dict(
                 schema_cls=nested_schema,
                 depth=depth + 1,
                 from_attributes=from_attributes,
+                alias=alias,
             )
             continue
 
@@ -147,23 +212,20 @@ def _model_to_dict(
         reverse = prefetch_field(type(instance), name)
         if not isinstance(reverse, models.OneToOneRel):
             continue
-        related = getattr(instance, name, None)
+        related = (
+            _stored_reference(instance, reverse, alias)
+            if alias is not None
+            else getattr(instance, name, None)
+        )
         if from_attributes and related is not None:
-            # Django can defer either join column. A joined profile also
-            # caches its exact owner. Reassignment replaces or clears this
-            # forward cache, even when the old reverse cache remains intact.
-            link = cast(Any, reverse).field
-            target = link.target_field
-            if link.attname in vars(related) and target.attname in vars(instance):
-                _check_reference_key(getattr(related, link.attname), target, instance)
-            elif link.get_cached_value(related, default=None) is not instance:
-                raise ValueError("The related object no longer references its cached owner.")
+            _check_reverse_reference(instance, related, cast(Any, reverse).field)
         result[name] = (
             _model_to_dict(
                 related,
                 schema_cls=nested_schema,
                 depth=depth + 1,
                 from_attributes=from_attributes,
+                alias=alias,
             )
             if related is not None
             else None
@@ -179,10 +241,12 @@ def _model_to_dict(
                 # A validation alias renames the input key, never the PK source.
                 result[name] = instance.pk
                 continue
-            alias = schema_field.validation_alias
-            if isinstance(alias, str) and schema_cls.model_config.get("validate_by_alias", True):
+            input_alias = schema_field.validation_alias
+            if isinstance(input_alias, str) and schema_cls.model_config.get(
+                "validate_by_alias", True
+            ):
                 with suppress(AttributeError):
-                    result[name] = getattr(instance, alias)
+                    result[name] = getattr(instance, input_alias)
                     continue
             with suppress(AttributeError):
                 result[name] = getattr(instance, name)

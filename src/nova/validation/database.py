@@ -45,13 +45,34 @@ _target: ContextVar[tuple[models.Model, str] | None] = ContextVar(
 
 
 @contextmanager
-def validation_database(instance: models.Model, alias: str) -> Generator[None]:
+def validation_database(
+    instance: models.Model, alias: str, *, keep_deferred: bool = False
+) -> Generator[None]:
     """Keep hook signatures unchanged, including hooks that call super()."""
+    loaded: dict[str, object] = {}
+    if not instance._state.adding and instance._state.db == alias:
+        # DeferredAttribute would otherwise refresh each missing FK through
+        # the read router before either nested or Django field validation.
+        keys = [
+            field.attname
+            for field in instance._meta.concrete_fields
+            if isinstance(field, models.ForeignKey) and field.attname not in vars(instance)
+        ]
+        if keys:
+            instance.refresh_from_db(using=alias, fields=keys)
+            if keep_deferred:
+                loaded = {key: vars(instance)[key] for key in keys}
+
     token = _target.set((instance, alias))
     try:
         yield
     finally:
         _target.reset(token)
+        # Django infers an implicit partial save from missing attributes.
+        # Reading keys for validation must not add them to the UPDATE.
+        for key, original in loaded.items():
+            if vars(instance).get(key) is original:
+                vars(instance).pop(key, None)
 
 
 def validation_alias(instance: models.Model) -> str | None:

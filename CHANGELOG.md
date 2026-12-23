@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   и точные целые значения `Decimal`. Дробные значения по-прежнему отклоняются.
   [Правила обработки строк](docs/drf.md#целочисленные-ключи-связей-многие-ко-многим) не изменились.
 
+### Fixed
+
+- Nested validation and relation writes use the destination database. Review
+  [the upgrade notes](docs/upgrade-0.7.3.md) before deploying.
+- Проверка вложенных объектов и запись связей используют целевую БД.
+  Перед развёртыванием прочтите [инструкцию](docs/upgrade-0.7.3.md).
+
 ## [0.7.2] - 2026-12-21
 
 ### Overview
