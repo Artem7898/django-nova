@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from django.db import migrations, models
 from django.db.backends.base.schema import BaseDatabaseSchemaEditor
@@ -21,7 +21,22 @@ from django.db.models.fields import NOT_PROVIDED
 logger = logging.getLogger(__name__)
 
 
-class AddFieldConcurrently(AddField):
+if TYPE_CHECKING:
+    # django-stubs leaves the two Field parameters unspecified on AddField.
+    class _AddField(AddField):
+        def __init__(
+            self,
+            model_name: str,
+            name: str,
+            field: models.Field[Any, Any],
+            preserve_default: bool = True,
+        ) -> None: ...
+
+else:
+    _AddField = AddField
+
+
+class AddFieldConcurrently(_AddField):
     """Use Django's AddField and its normal table locking requirements."""
 
     def __init__(
