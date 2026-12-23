@@ -8,7 +8,7 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from django.db import transaction
+from django.db import connections, transaction
 from django.db.models.signals import m2m_changed, post_delete, post_save
 
 from .dependencies import models_updated_on_delete, related_model_graph
@@ -36,7 +36,9 @@ def connect_invalidation(
 
     Invalidate after the successful commit on the signal database.
     In autocommit mode, invalidation runs immediately. Rolled-back writes
-    do not invalidate. Safe to call multiple times. Subscribe to the relation
+    do not invalidate. In manual transaction mode the caller must invalidate
+    affected models after a successful commit.
+    Safe to call multiple times. Subscribe to the relation
     component at startup, including non-cache-enabled dependencies and M2M
     through models, so a writer need never have read a related cached query.
     """
@@ -83,6 +85,16 @@ def connect_invalidation(
                     full_name,
                 )
 
+        connection = connections[db]
+        if not connection.in_atomic_block and not connection.get_autocommit():
+            # Django rejects on_commit() here. Invalidating immediately would
+            # let other readers refill the cache before this write commits.
+            logger.warning(
+                "Call cache.invalidate_model(%r, db=%r) after a successful manual commit",
+                full_name,
+                db,
+            )
+            return
         transaction.on_commit(invalidate_after_commit, using=db)
 
     def _invalidate(sender: Any, **kwargs: Any) -> None:

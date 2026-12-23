@@ -117,6 +117,10 @@ In multi-table inheritance, saving a child also invalidates the cache for its
 concrete parent tables, even for a partial update.
 Cache reads inside `atomic()` or with autocommit disabled use the database.
 
+**EN**  Prefer `transaction.atomic(using=alias)` with Django autocommit enabled. For manual commits, Django rejects `on_commit()` outside an atomic block. Nova now logs the affected model and database instead of raising after SQL. After each successful `transaction.commit(using=alias)`, call `cache.invalidate_model(Model._meta.label_lower, db=alias)` for every affected table, including through tables, on each cache in use. Do this before allowing cached reads. Skip invalidation after rollback. Omitting this step can serve stale data until expiry.
+
+**RU**  Предпочтительнее `transaction.atomic(using=alias)` при включённом автоматическом подтверждении транзакций Django. В ручном режиме Django запрещает `on_commit()` вне атомарного блока. Теперь Nova записывает в журнал имя модели и алиас БД без исключения после выполнения SQL. После каждого успешного `transaction.commit(using=alias)` вызовите `cache.invalidate_model(Model._meta.label_lower, db=alias)` для всех затронутых таблиц, включая промежуточные, в каждом используемом кэше. Сделайте это до чтения из кэша. При откате инвалидация не нужна. Без явного сброса устаревшие данные могут оставаться в кэше до истечения TTL.
+
 Backends implementing the shared generation contract store a token for each
 model/database scope. Result keys include the generations captured before SQL.
 A late fill remains under its original generations even if a commit occurs while

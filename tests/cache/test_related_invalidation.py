@@ -419,3 +419,37 @@ def test_bound_parent_stays_local_to_its_related_manager(relations, cache_pair, 
     assert reader.get_or_set(direct)[0].author.name == "author-old"
     assert reader.get(bound) is None
     assert reader.get(direct)[0].author.name == "author-old"
+
+
+@pytest.mark.parametrize("commit", [True, False])
+def test_manual_commit_requires_explicit_invalidation(relations, cache_pair, commit, caplog):
+    from unittest.mock import patch
+
+    reader, writer = cache_pair
+    row = relations.article
+    query = relations.Article.objects.filter(pk=row.pk)
+    assert reader.get_or_set(query)[0].title == "article"
+    label = row._meta.label_lower
+    alias = query.db
+    row.title = "changed"
+    with patch.object(writer, "invalidate_model", wraps=writer.invalidate_model) as invalidate:
+        transaction.set_autocommit(False, using=alias)
+        try:
+            row.save(using=alias)
+            assert reader.get_or_set(query)[0].title == "changed"
+            assert f"cache.invalidate_model({label!r}, db={alias!r})" in caplog.text
+            invalidate.assert_not_called()
+            if commit:
+                transaction.commit(using=alias)
+                writer.invalidate_model(label, db=alias)
+        finally:
+            transaction.rollback(using=alias)
+            transaction.set_autocommit(True, using=alias)
+
+    if commit:
+        invalidate.assert_called_once_with(label, db=alias)
+        assert reader.get(query) is None
+        assert reader.get_or_set(query)[0].title == "changed"
+    else:
+        invalidate.assert_not_called()
+        assert reader.get(query)[0].title == "article"

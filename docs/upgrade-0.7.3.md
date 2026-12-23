@@ -105,3 +105,9 @@ These changes are unreleased. Test the write paths and database aliases your app
 **EN**  Partial saves now raise `NovaValidationError` for duplicate JSON object keys at any depth after encoding, including collisions introduced by `clean()`. Normalize keys before writing, e.g. resolve the values for `1` and `"1"` explicitly. An ordinary reordering of unique object keys remains valid.
 
 **RU**  При частичной записи Nova выдаёт `NovaValidationError`, если после кодирования ключи JSON совпадают на любой глубине, в том числе после `clean()`. Заранее устраните коллизии, например явно выберите значение для ключей `1` и `"1"`. Перестановка уникальных ключей объекта остаётся допустимой.
+
+## Manual transactions (DN72-14)
+
+**EN**  Prefer `transaction.atomic(using=alias)` with Django autocommit enabled. For manual commits, Django rejects `on_commit()` outside an atomic block. Nova now logs the affected model and database instead of raising after SQL. After each successful `transaction.commit(using=alias)`, call `cache.invalidate_model(Model._meta.label_lower, db=alias)` for every affected table, including through tables, on each cache in use. Do this before allowing cached reads. Skip invalidation after rollback. Omitting this step can serve stale data until expiry.
+
+**RU**  Предпочтительнее `transaction.atomic(using=alias)` при включённом автоматическом подтверждении транзакций Django. В ручном режиме Django запрещает `on_commit()` вне атомарного блока. Теперь Nova записывает в журнал имя модели и алиас БД без исключения после выполнения SQL. После каждого успешного `transaction.commit(using=alias)` вызовите `cache.invalidate_model(Model._meta.label_lower, db=alias)` для всех затронутых таблиц, включая промежуточные, в каждом используемом кэше. Сделайте это до чтения из кэша. При откате инвалидация не нужна. Без явного сброса устаревшие данные могут оставаться в кэше до истечения TTL.
