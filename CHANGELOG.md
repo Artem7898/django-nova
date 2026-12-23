@@ -29,6 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   parent and explicit proxy invalidation reaches the concrete table.
 - Ключи кэша различают проекции. Связанные выборки сохраняют своего родителя,
   а явная инвалидация прокси учитывает конкретную таблицу.
+- `TypedField` preserves column collation. Inspect existing unique indexes
+  and [plan any corrective migrations](docs/migrations.md).
+- `TypedField` сохраняет правила сравнения столбца. Проверьте существующие
+  уникальные индексы и [спланируйте миграции](docs/migrations.md).
 
 ## [0.7.2] - 2026-12-21
 

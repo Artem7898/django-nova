@@ -176,3 +176,9 @@ Configure the databases and run `django.setup()` before accessing the ORM.
 Импорт функций кэша или маршрутизатора до загрузки настроек Django больше
 не закрепляет стандартные имена БД и не отключает системную проверку Redis.
 До обращения к ORM настройте базы данных и выполните `django.setup()`.
+
+## Column collation / Правила сравнения столбцов
+
+**EN**  `TypedField` preserves the inner field’s `db_collation` for new columns, alterations and PostgreSQL index selection. Upgrading the package alone cannot repair existing DDL. Inspect the real column and indexes, identify and resolve duplicates under the target collation before rebuilding any unique index, and test rollback on a copy. Where migration state already says the desired collation, use a reviewed corrective migration, e.g. `SeparateDatabaseAndState` to align state with the actual column followed by `AlterField`. SQLite `nocase` and PostgreSQL `C` have different semantics. Choose a collation installed on your server.
+
+**RU**  `TypedField` сохраняет `db_collation` внутреннего поля при создании и изменении столбца, а также при выборе индекса PostgreSQL. Обновление пакета не исправит существующую схему. Проверьте столбец и индексы в самой БД, найдите и устраните дубли по целевым правилам сравнения до перестроения уникального индекса. Проверьте откат на копии. Если в истории миграций уже указано нужное правило, подготовьте отдельную миграцию. Например, выровняйте состояние с фактическим столбцом через `SeparateDatabaseAndState`, затем примените `AlterField`. В SQLite `nocase` и PostgreSQL `C` сравнение различается. Выберите правило, доступное на вашем сервере.

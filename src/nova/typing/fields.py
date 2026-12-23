@@ -133,6 +133,19 @@ class TypedField[T](_Field):
     def db_type(self, connection: Any) -> str | None:
         return self._inner_field.db_type(connection)
 
+    @property
+    def db_collation(self) -> str | None:
+        # PostgreSQL also checks this attribute when choosing index operator classes.
+        return getattr(self._inner_field, "db_collation", None)
+
+    def db_parameters(self, connection: Any) -> dict[str, str | None]:
+        # Preserve column checks from the bound wrapper. The inner field can
+        # lack the column name used by Django to render those checks.
+        params = super().db_parameters(connection)
+        if self.db_collation is not None:
+            params["collation"] = self.db_collation
+        return params
+
     def get_prep_value(self, value: Any) -> Any:
         return self._inner_field.get_prep_value(value)
 

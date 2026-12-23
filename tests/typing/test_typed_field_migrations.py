@@ -222,3 +222,29 @@ def test_positive_check_survives_create_alter_and_reverse(migration_db):
     with pytest.raises(IntegrityError), transaction.atomic():
         record.objects.filter(pk=pk).update(value=-1)
     assert record.objects.get(pk=pk).value == 1
+
+
+@pytest.mark.parametrize("field_type", [models.CharField, models.TextField])
+def test_collation_is_enforced_on_create_alter_and_reverse(migration_db, field_type):
+    sqlite = connection.vendor == "sqlite"
+    original, replacement = ("nocase", "binary") if sqlite else ("C", "POSIX")
+
+    def wrapped(collation):
+        return TypedField(field_type(max_length=25, unique=True, db_collation=collation))
+
+    def check_original(record):
+        assert column_info("value").collation == original
+        assert record._meta.get_field("value").db_collation == original
+        with pytest.raises(IntegrityError), transaction.atomic():
+            record.objects.create(value="ALICE" if sqlite else "Alice")
+
+    record = migration_db.create(wrapped(original))
+    pk = record.objects.create(value="Alice").pk
+    check_original(record)
+    record = migration_db.apply(migrations.AlterField("record", "value", wrapped(replacement)))
+    assert column_info("value").collation == replacement
+    record.objects.create(value="ALICE").delete()
+    migration_db.reverse()
+    record = migration_db.model()
+    assert record.objects.get(pk=pk).value == "Alice"
+    check_original(record)
