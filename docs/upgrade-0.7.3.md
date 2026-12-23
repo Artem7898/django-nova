@@ -81,3 +81,9 @@ These changes are unreleased. Test the write paths and database aliases your app
 **EN**  When a timed operation raises, a failing metrics exporter can no longer mask that exception. The exporter still runs. After a successful operation, exporter failures still propagate to the caller.
 
 **RU**  Если измеряемая операция завершается исключением, вызывающий код получит именно его, даже если экспорт метрики тоже завершится ошибкой. После успешной операции ошибка экспортёра по-прежнему передаётся вызывающему коду.
+
+## Admin error privacy (SEC-01)
+
+**EN**  Generated admin forms return generic validation messages. Use the field or `non_field_errors()` to locate the failure. Keep service details out of public responses and handle diagnostics inside your validator.
+
+**RU**  Формы администратора возвращают безопасные сообщения. Для определения места ошибки используйте поле или `non_field_errors()`. Обрабатывайте диагностику внутри валидатора и не выводите подробности работы сервисов в публичные ответы.
