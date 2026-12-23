@@ -86,3 +86,15 @@ def test_m2m_signal_failure_rolls_back_the_parent(other_article):
     other_article.refresh_from_db()
     assert other_article.title == "Before"
     assert other_article.tags.get().pk == 9
+
+
+def test_instance_override_rejects_a_foreign_row_with_the_same_key(other_article):
+    foreign = Tag.objects.get(pk=7)
+    serializer = to_drf_serializer(Article)(other_article, data={"title": "After"}, partial=True)
+    serializer.is_valid(raise_exception=True)
+    with pytest.raises(ValidationError) as error:
+        serializer.save(tags=[foreign])
+    assert "tags" in error.value.detail
+    other_article.refresh_from_db()
+    assert other_article.title == "Before"
+    assert other_article.tags.get().pk == 9

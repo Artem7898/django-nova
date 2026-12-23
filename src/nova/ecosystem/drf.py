@@ -284,16 +284,13 @@ def _m2m_checks(
     if not relations and not integer_fks:
         return {}
 
-    def check_keys(name: str, raw: Any) -> None:
+    def check_keys(name: str, raw: Any) -> list[int]:
         if not isinstance(raw, (list, tuple)):
             raise drf.ValidationError({name: ["Expected a list of keys."]})
-        for key in cast(list[object] | tuple[object, ...], raw):
-            try:
-                integer_key(key)
-            except DjangoValidationError as exc:
-                raise drf.ValidationError(
-                    {name: ["Expected an integer key."]}, code=exc.code
-                ) from None
+        try:
+            return [integer_key(key) for key in cast(list[object] | tuple[object, ...], raw)]
+        except DjangoValidationError as exc:
+            raise drf.ValidationError({name: ["Expected an integer key."]}, code=exc.code) from None
 
     def write_alias(serializer: Any) -> str:
         if serializer.instance is None:
@@ -358,16 +355,23 @@ def _m2m_checks(
             if not isinstance(selection, Iterable) or isinstance(selection, (str, bytes, Mapping)):
                 raise drf.ValidationError({name: ["Expected a list of keys."]})
             items = list(cast(Iterable[Any], selection))
+            if any(
+                isinstance(item, target) and item._state.db not in (None, alias) for item in items
+            ):
+                raise drf.ValidationError({name: ["Invalid selection."]}, code="invalid_choice")
             keys = [item.pk if isinstance(item, target) else item for item in items]
-            if is_integer_key_field(get_model_pk(target)):
-                check_keys(name, keys)
-            if items and all(isinstance(item, target) for item in items):
-                # A stale model instance can outlive its row. Check the entire
-                # set in one query, preserving the caller's original instances.
+            integer_keys = is_integer_key_field(get_model_pk(target))
+            if integer_keys:
+                keys = check_keys(name, keys)
+            if integer_keys and items and all(isinstance(item, target) for item in items):
+                # A bulk insert may leave a numeric PK as text on the caller's
+                # object. Validate the stored rows, not mutable in-memory values,
+                # without modifying the instances supplied to save().
                 allowed = field.child_relation.get_queryset().filter(pk__in=keys)
-                if set(allowed.values_list("pk", flat=True)) != set(keys):
+                stored = {row.pk: row for row in allowed}
+                if stored.keys() != set(keys):
                     raise drf.ValidationError({name: ["Invalid selection."]}, code="invalid_choice")
-                kwargs[name] = items
+                kwargs[name] = [stored[key] for key in keys]
                 continue
             try:
                 kwargs[name] = field.run_validation(keys)

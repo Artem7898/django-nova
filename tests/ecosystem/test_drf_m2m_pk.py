@@ -104,3 +104,15 @@ def test_non_integer_pk_keeps_its_identity(labeled_story, key):
     patch.is_valid(raise_exception=True)
     patch.save()
     assert story.tags.get().pk == key
+
+
+@pytest.mark.parametrize("labeled_story", ["uuid"], indirect=True)
+def test_instance_override_keeps_uuid_conversion_with_django(labeled_story):
+    story, label = labeled_story
+    key = UUID(int=123)
+    (item,) = label.objects.bulk_create([label(pk=str(key))])
+    serializer = to_drf_serializer(type(story))(story, data={}, partial=True)
+    serializer.is_valid(raise_exception=True)
+    serializer.save(tags=[item])
+    assert story.tags.get().pk == key
+    assert item.pk == str(key)

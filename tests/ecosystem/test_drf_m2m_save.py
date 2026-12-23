@@ -236,3 +236,30 @@ def test_manager_side_effect_cannot_borrow_another_instances_required_links(arti
     assert calls == ["New"]
     assert saved.tags.get().pk == 7
     assert not Article.objects.filter(title="Other").exists()
+
+
+def test_saved_instance_with_integer_text_key_remains_untouched(article, monkeypatch):
+    monkeypatch.setattr(Article._nova_config, "pydantic_schema", Input)
+    (tag,) = Tag.objects.bulk_create([Tag(pk="8", name="Eight")])
+    assert tag.pk == "8"
+    serializer = to_drf_serializer(Article)(article, data={}, partial=True)
+    serializer.is_valid(raise_exception=True)
+    serializer.save(tags=[tag])
+    assert article.tags.get().pk == 8
+    assert tag.pk == "8"
+
+
+def test_instance_override_checks_persisted_domain_values(article, monkeypatch):
+    monkeypatch.setattr(Article._nova_config, "pydantic_schema", Domain)
+    tag = Tag.objects.get(pk=9)
+    tag.name = "Uncommitted edit"
+    serializer = to_drf_serializer(Article)(
+        article, data={"title": "Draft", "tags": [7]}, partial=True
+    )
+    serializer.is_valid(raise_exception=True)
+    with pytest.raises(ValidationError):
+        serializer.save(tags=[tag])
+    article.refresh_from_db()
+    assert article.title == "Story"
+    assert article.tags.get().name == "Nine"
+    assert tag.name == "Uncommitted edit"
