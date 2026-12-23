@@ -69,3 +69,9 @@ These changes are unreleased. Test the write paths and database aliases your app
 **EN**  `TypedField` preserves the inner field’s `db_collation` for new columns, alterations and PostgreSQL index selection. Upgrading the package alone cannot repair existing DDL. Inspect the real column and indexes, identify and resolve duplicates under the target collation before rebuilding any unique index, and test rollback on a copy. Where migration state already says the desired collation, use a reviewed corrective migration, e.g. `SeparateDatabaseAndState` to align state with the actual column followed by `AlterField`. SQLite `nocase` and PostgreSQL `C` have different semantics. Choose a collation installed on your server.
 
 **RU**  `TypedField` сохраняет `db_collation` внутреннего поля при создании и изменении столбца, а также при выборе индекса PostgreSQL. Обновление пакета не исправит существующую схему. Проверьте столбец и индексы в самой БД, найдите и устраните дубли по целевым правилам сравнения до перестроения уникального индекса. Проверьте откат на копии. Если в истории миграций уже указано нужное правило, подготовьте отдельную миграцию. Например, выровняйте состояние с фактическим столбцом через `SeparateDatabaseAndState`, затем примените `AlterField`. В SQLite `nocase` и PostgreSQL `C` сравнение различается. Выберите правило, доступное на вашем сервере.
+
+## Admin aliases (C-N2)
+
+**EN**  Submit Django field names in generated admin forms. A string input alias such as `Field(alias="displayName")` is applied internally. Field errors appear under the original name and unknown paths become non-field errors.
+
+**RU**  В сгенерированных формах администратора используйте имена полей Django. Строковый псевдоним вроде `Field(alias="displayName")` применяется внутри формы. Ошибки появятся у исходного поля, неизвестные пути попадут в общие ошибки формы.
