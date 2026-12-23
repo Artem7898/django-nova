@@ -8,7 +8,7 @@ Designed to integrate with OpenTelemetry Metrics and Prometheus Histograms.
 
 from __future__ import annotations
 
-from contextlib import ContextDecorator
+from contextlib import ContextDecorator, suppress
 from time import perf_counter
 from typing import Any
 
@@ -39,9 +39,10 @@ class Timer(ContextDecorator):
     def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
         elapsed = (perf_counter() - self._start) * 1000.0
 
-        get_metrics_registry().timing(
-            self.metric,
-            elapsed,
-        )
-
-        return
+        if exc_type is not None:
+            # An exporter is third-party code. Preserve the original traceback
+            # when unwinding, but keep failures observable on normal exit.
+            with suppress(Exception):
+                get_metrics_registry().timing(self.metric, elapsed)
+            return
+        get_metrics_registry().timing(self.metric, elapsed)

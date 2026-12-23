@@ -75,3 +75,9 @@ These changes are unreleased. Test the write paths and database aliases your app
 **EN**  Submit Django field names in generated admin forms. A string input alias such as `Field(alias="displayName")` is applied internally. Field errors appear under the original name and unknown paths become non-field errors.
 
 **RU**  В сгенерированных формах администратора используйте имена полей Django. Строковый псевдоним вроде `Field(alias="displayName")` применяется внутри формы. Ошибки появятся у исходного поля, неизвестные пути попадут в общие ошибки формы.
+
+## Timed failures (C-N3)
+
+**EN**  When a timed operation raises, a failing metrics exporter can no longer mask that exception. The exporter still runs. After a successful operation, exporter failures still propagate to the caller.
+
+**RU**  Если измеряемая операция завершается исключением, вызывающий код получит именно его, даже если экспорт метрики тоже завершится ошибкой. После успешной операции ошибка экспортёра по-прежнему передаётся вызывающему коду.
