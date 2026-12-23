@@ -21,6 +21,7 @@ from packaging.version import Version
         ("urllib3", "2.8.0"),
         # Local and CI tooling.
         ("cryptography", "50.0.0"),
+        ("docutils", "0.23.1"),
         ("filelock", "4.3.0"),
         ("httpcore2", "2.10.0"),
         ("httpx2", "2.12.0"),
