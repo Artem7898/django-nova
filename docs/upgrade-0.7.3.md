@@ -93,3 +93,9 @@ These changes are unreleased. Test the write paths and database aliases your app
 **EN**  The asyncio worker classifies exceptions by their actual type. Unknown exceptions report `Exception`. Existing retries, terminal status and subsequent tasks work even when accessing the exception's `__class__` would raise.
 
 **RU**  Воркер asyncio определяет категорию исключения по его фактическому типу. Для неизвестных типов возвращается `Exception`. Повторы, завершение и обработка следующей задачи работают, даже если обращение к `__class__` вызывает ошибку.
+
+## Overlapping prefetches (DN72-12)
+
+**EN**  When a supplied queryset already prefetches a branch, Nova plans overlapping child paths there. Keep your nested `prefetch_related()` and any filters. A `to_attr` destination remains separate from the regular relation.
+
+**RU**  Если вложенная выборка уже загружает связь, Nova объединяет пересекающиеся пути внутри неё. Можно оставить вложенный `prefetch_related()` и фильтры. Имя, заданное через `to_attr`, остаётся отдельным от обычной связи.

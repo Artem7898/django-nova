@@ -710,3 +710,68 @@ def test_unbound_prefetch_inherits_parent_database(catalog, kind):
     assert len(primary) == 0
     assert lookup.queryset is original
     assert original is None or original._db is None
+
+
+@pytest.mark.parametrize("kind", ["string", "filtered", "to_attr", "pinned", "deeper"])
+@override_settings(DATABASE_ROUTERS=["nova.db.router.NovaDatabaseRouter"])
+def test_nested_queryset_prefetch_runs_once_on_its_own_alias(catalog, kind):
+    book, writer = catalog
+    agency = writer._meta.get_field("agency").related_model
+    agencies = agency.objects.filter(name="replica").annotate(marker=models.Value(7))
+    if kind == "pinned":
+        # The same FK target also exists on the primary, with different data.
+        agency.objects.using("default").bulk_create([agency(pk=2, slug="replica", name="other")])
+    nested = {
+        "string": "agency",
+        "filtered": models.Prefetch("agency", queryset=agencies),
+        "to_attr": models.Prefetch("agency", queryset=agencies, to_attr="employer"),
+        "pinned": models.Prefetch("agency", queryset=agency.objects.using("default")),
+        "deeper": "agency__writers",
+    }[kind]
+    authors = writer.objects.using("replica").prefetch_related(nested)
+    custom = models.Prefetch("writer", queryset=authors)
+    query = book.objects.using("replica").prefetch_related(custom)
+    with (
+        CaptureQueriesContext(connection) as primary,
+        CaptureQueriesContext(connections["replica"]) as replica,
+    ):
+        row = query.auto().get()
+        assert row.writer.name == "replica"
+        assert row.writer.agency.name == ("other" if kind == "pinned" else "replica")
+        if kind == "filtered":
+            assert row.writer.agency.marker == 7
+        if kind == "to_attr":
+            assert row.writer.employer.marker == 7
+            assert not hasattr(row.writer.agency, "marker")
+        if kind == "deeper":
+            assert [w.name for w in row.writer.agency.writers.all()] == ["replica"]
+    assert len(primary) == int(kind == "pinned")
+    assert len(primary) + len(replica) == 3 + int(kind in {"to_attr", "deeper"})
+    assert custom.queryset is authors
+    assert authors._prefetch_related_lookups[0] is nested
+
+
+@pytest.mark.parametrize("mode", ["joined", "alias", "nested_alias"])
+@override_settings(DATABASE_ROUTERS=["nova.db.router.NovaDatabaseRouter"])
+def test_to_attr_paths_follow_the_parent_when_the_schema_uses_joins(catalog, mode):
+    book, writer = catalog
+    authors = writer.objects.all()
+    if mode == "nested_alias":
+        authors = authors.prefetch_related(models.Prefetch("agency", to_attr="employer"))
+    custom = models.Prefetch("writer", queryset=authors, to_attr="author")
+    query = book.objects.using("replica").prefetch_related(custom)
+    if mode == "joined":
+        plan = QueryPlan(select_related=["writer__agency"])
+    else:
+        child = "employer" if mode == "nested_alias" else "agency"
+        plan = QueryPlan(prefetch_related=["author__" + child])
+
+    with CaptureQueriesContext(connection) as primary:
+        row = query.apply_plan(plan).get()
+        assert row.author.name == "replica"
+        if mode == "joined":
+            assert row.writer.agency.name == "replica"
+        else:
+            assert getattr(row.author, child).name == "replica"
+    assert len(primary) == 0
+    assert custom.queryset is authors
