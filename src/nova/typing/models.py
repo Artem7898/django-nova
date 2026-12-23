@@ -57,6 +57,14 @@ def _snapshot_field(field: Any, table: str) -> Any:
     return field
 
 
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Reject collisions after the encoder has converted object keys to strings."""
+    values = dict(pairs)
+    if len(values) != len(pairs):
+        raise NovaValidationError("Partial update contains duplicate JSON object keys.")
+    return values
+
+
 def _copy_partial_value(
     field: Any, table: str, value: Any, *, projected: NovaModel | None = None
 ) -> Any:
@@ -74,13 +82,12 @@ def _copy_partial_value(
     if isinstance(value, memoryview):
         return value.tobytes()
 
+    deep_json = False
     try:
         detached = deepcopy(value)
     except RecursionError:
         # Python's deepcopy reaches its recursion limit before the JSON codec.
-        if field.get_internal_type() == "JSONField":
-            output = _snapshot_field(field, table)
-            return json.loads(json.dumps(value, cls=output.encoder), cls=output.decoder)
+        deep_json = field.get_internal_type() == "JSONField"
     except (CopyError, TypeError, ValueError):
         pass
     else:
@@ -89,6 +96,14 @@ def _copy_partial_value(
             value, (str, bytes, int, float, Decimal, tuple, type(None))
         ):
             return detached
+
+    if deep_json:
+        output = _snapshot_field(field, table)
+        encoded = json.dumps(value, cls=output.encoder)
+        # Detect collisions before the decoder has a chance to discard entries.
+        # A custom decoder can depend on object_hook, which object_pairs_hook replaces.
+        json.loads(encoded, object_pairs_hook=_unique_json_object)
+        return json.loads(encoded, cls=output.decoder)
 
     raise NovaValidationError("Partial update requires a full save for this field value.")
 
@@ -115,7 +130,12 @@ def _partial_snapshot(field: Any, table: str, value: Any) -> object:
         # Decode objects as dictionaries so key order is irrelevant. Keep the
         # exact numeric tokens as bytes, distinct from JSON strings and booleans.
         encoded = json.dumps(value, cls=output.encoder)
-        return json.loads(encoded, parse_float=str.encode, parse_int=str.encode)
+        return json.loads(
+            encoded,
+            object_pairs_hook=_unique_json_object,
+            parse_float=str.encode,
+            parse_int=str.encode,
+        )
     return _copy_partial_value(field, table, value)
 
 

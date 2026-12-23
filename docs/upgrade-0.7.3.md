@@ -99,3 +99,9 @@ These changes are unreleased. Test the write paths and database aliases your app
 **EN**  When a supplied queryset already prefetches a branch, Nova plans overlapping child paths there. Keep your nested `prefetch_related()` and any filters. A `to_attr` destination remains separate from the regular relation.
 
 **RU**  Если вложенная выборка уже загружает связь, Nova объединяет пересекающиеся пути внутри неё. Можно оставить вложенный `prefetch_related()` и фильтры. Имя, заданное через `to_attr`, остаётся отдельным от обычной связи.
+
+## Partial JSON updates (DN72-13)
+
+**EN**  Partial saves now raise `NovaValidationError` for duplicate JSON object keys at any depth after encoding, including collisions introduced by `clean()`. Normalize keys before writing, e.g. resolve the values for `1` and `"1"` explicitly. An ordinary reordering of unique object keys remains valid.
+
+**RU**  При частичной записи Nova выдаёт `NovaValidationError`, если после кодирования ключи JSON совпадают на любой глубине, в том числе после `clean()`. Заранее устраните коллизии, например явно выберите значение для ключей `1` и `"1"`. Перестановка уникальных ключей объекта остаётся допустимой.
