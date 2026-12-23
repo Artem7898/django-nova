@@ -5,12 +5,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, cast
 
 from django.core.exceptions import ImproperlyConfigured
-from django.db import models
 from django.forms import ModelMultipleChoiceField
 from import_export.widgets import ManyToManyWidget
 
 from nova.typing.django import get_model_pk
-from nova.validation._m2m import integer_key
+from nova.validation._m2m import integer_key, is_integer_key_field
 
 if TYPE_CHECKING:
     _Widget = ManyToManyWidget[Any]
@@ -23,7 +22,7 @@ class IntegerManyToManyWidget(_Widget):
 
     def clean(self, value: Any, row: Any = None, **kwargs: Any) -> Any:
         pk = get_model_pk(self.model)
-        if not isinstance(pk, models.IntegerField) or self.field not in ("pk", pk.name):
+        if not is_integer_key_field(pk) or self.field not in ("pk", pk.name):
             raise ImproperlyConfigured("IntegerManyToManyWidget requires an integer primary key.")
 
         if isinstance(value, str):

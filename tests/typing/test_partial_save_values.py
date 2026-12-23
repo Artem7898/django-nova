@@ -178,6 +178,40 @@ def test_partial_save_rejects_json_array_or_type_change(monkeypatch, replacement
     assert (item.quantity, item.data) == (1, {"items": [1, 2]})
 
 
+@pytest.mark.parametrize("fields", [["quantity"], ["data"], ["quantity", "data"]])
+@pytest.mark.parametrize(("key", "encoded_key"), [(1, "1"), (True, "true"), (None, "null")])
+def test_partial_save_refuses_ambiguous_json_keys(monkeypatch, fields, key, encoded_key):
+    initial = {"items": [{encoded_key: 0}]}
+    item = JsonMirror.objects.create(quantity=1, data=initial)
+
+    def collide(self):
+        self.data = {"items": [{key: "PRIVATE", encoded_key: 0}]}
+
+    monkeypatch.setattr(JsonMirror, "clean", collide)
+    item.quantity = 2
+    with (
+        CaptureQueriesContext(connection) as queries,
+        pytest.raises(NovaValidationError, match="duplicate JSON") as exc,
+    ):
+        item.save(update_fields=fields)
+    assert "PRIVATE" not in str(exc.value)
+    assert not any(q["sql"].startswith("UPDATE ") for q in queries)
+    item.refresh_from_db()
+    assert (item.quantity, item.data) == (1, initial)
+
+
+def test_partial_save_rejects_duplicate_keys_before_deep_copy_can_collapse_them():
+    item = JsonMirror.objects.create(quantity=1, data={"saved": True})
+    payload = {1: "old", "1": "new"}
+    for _ in range(525):
+        payload = [payload]
+    item.data = payload
+    with pytest.raises(NovaValidationError, match="duplicate JSON"):
+        item.save(update_fields=["data"])
+    item.refresh_from_db()
+    assert item.data == {"saved": True}
+
+
 class ExactEncoder(json.JSONEncoder):
     def encode(self, obj):
         if isinstance(obj, Decimal):

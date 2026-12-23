@@ -16,6 +16,7 @@ from pydantic import BaseModel
 from pydantic import ValidationError as PydanticValidationError
 
 from nova.admin.types import AdminFieldSchema, AdminSchema
+from nova.validation.serialization import schema_input
 
 # Type utilities imported locally where needed
 
@@ -135,24 +136,36 @@ def compile_admin(model_cls: type[NovaModel]) -> type[Any]:
             payload = cleaned_data if cleaned_data is not None else {}
 
             try:
-                pydantic_schema.model_validate(payload)
+                values = schema_input(pydantic_schema, payload, model_cls=model_cls)
+                pydantic_schema.model_validate(values, from_attributes=True)
             except PydanticValidationError as exc:
                 form_errors: dict[str, list[str]] = {}
 
-                for err in cast("list[dict[str, Any]]", exc.errors()):
-                    loc = err.get("loc", ("__all__",))
-                    field_name = str(loc[0]) if loc and loc[0] != "__root__" else "__all__"
-                    msg = str(err.get("msg", "Validation error"))
+                aliases = {
+                    field.validation_alias: name
+                    for name, field in pydantic_schema.model_fields.items()
+                    if isinstance(field.validation_alias, str)
+                    and pydantic_schema.model_config.get("validate_by_alias", True)
+                    and pydantic_schema.model_config.get("loc_by_alias", True)
+                }
+                for err in exc.errors(
+                    include_input=False, include_context=False, include_url=False
+                ):
+                    loc = err["loc"]
+                    key = loc[0] if loc and isinstance(loc[0], str) else "__all__"
+                    field_name = aliases.get(key, key)
+                    if field_name not in self.fields:
+                        field_name = "__all__"
+                    form_errors.setdefault(field_name, []).append("Invalid value.")
+            except Exception:
+                # Validators may call external services. Never put their exceptions
+                # or the original inputs into Django's public error objects.
+                form_errors = {"__all__": ["Validation could not be completed."]}
+            else:
+                return payload
 
-                    form_errors.setdefault(field_name, []).append(msg)
-
-                assert forms is not None
-                raise forms.ValidationError(form_errors) from exc
-            except Exception as exc:
-                assert forms is not None
-                raise forms.ValidationError(str(exc)) from exc
-
-            return payload
+            assert forms is not None
+            raise forms.ValidationError(form_errors) from None
 
     class NovaModelAdmin(admin.ModelAdmin):  # type: ignore[misc]
         form = NovaAdminForm

@@ -182,9 +182,8 @@ def remote_rows(queryset: object, compiler: Any) -> RemoteRows | None:
     if iterable is NamedValuesListIterable:
         names = qs._fields or (*qs.query.values_select, *qs.query.annotation_select)
         return RemoteRows(qs.db, names=tuple(names))
-    # FilteredRelation uses compiler-specific setters for aliases. Related
-    # managers can bind a live parent object that must keep its identity.
-    if qs.query._filtered_relations or qs._known_related_objects:
+    # FilteredRelation uses compiler-specific setters for aliases.
+    if qs.query._filtered_relations:
         raise UncacheableQueryError("Query requires Django's local relation bindings")
     # Prefetch can implicitly load deferred join columns after compilation.
     # The initial SELECT alone cannot describe the final instance in this case.

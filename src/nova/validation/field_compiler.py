@@ -9,6 +9,7 @@ from typing import Any
 from uuid import UUID
 
 from django.db import models
+from django.db.models.expressions import DatabaseDefault
 
 from nova.typing.fields import TypedField
 
@@ -84,6 +85,14 @@ def get_pydantic_type(
     return Any
 
 
+def is_pending_default(field: object, value: object) -> bool:
+    """Only declared database defaults defer validation of the generated value."""
+    return (
+        isinstance(value, DatabaseDefault)
+        and getattr(field, "db_default", models.NOT_PROVIDED) is not models.NOT_PROVIDED
+    )
+
+
 def compile_field(
     field: models.Field[Any, Any],
 ) -> FieldContract:
@@ -94,7 +103,7 @@ def compile_field(
 
     primary_key = bool(field.primary_key)
     nullable = bool(field.null)
-    has_default = field.default is not models.NOT_PROVIDED
+    has_default = field.has_default() or field.db_default is not models.NOT_PROVIDED
 
     required = not (primary_key or generated or nullable or has_default)
 

@@ -117,6 +117,10 @@ In multi-table inheritance, saving a child also invalidates the cache for its
 concrete parent tables, even for a partial update.
 Cache reads inside `atomic()` or with autocommit disabled use the database.
 
+**EN**  Prefer `transaction.atomic(using=alias)` with Django autocommit enabled. For manual commits, Django rejects `on_commit()` outside an atomic block. Nova now logs the affected model and database instead of raising after SQL. After each successful `transaction.commit(using=alias)`, call `cache.invalidate_model(Model._meta.label_lower, db=alias)` for every affected table, including through tables, on each cache in use. Do this before allowing cached reads. Skip invalidation after rollback. Omitting this step can serve stale data until expiry.
+
+**RU**  Предпочтительнее `transaction.atomic(using=alias)` при включённом автоматическом подтверждении транзакций Django. В ручном режиме Django запрещает `on_commit()` вне атомарного блока. Теперь Nova записывает в журнал имя модели и алиас БД без исключения после выполнения SQL. После каждого успешного `transaction.commit(using=alias)` вызовите `cache.invalidate_model(Model._meta.label_lower, db=alias)` для всех затронутых таблиц, включая промежуточные, в каждом используемом кэше. Сделайте это до чтения из кэша. При откате инвалидация не нужна. Без явного сброса устаревшие данные могут оставаться в кэше до истечения TTL.
+
 Backends implementing the shared generation contract store a token for each
 model/database scope. Result keys include the generations captured before SQL.
 A late fill remains under its original generations even if a commit occurs while
@@ -157,7 +161,11 @@ preserves the cached results.
 Selected annotations bypass the cache because identical SQL can produce different
 Python values through Django's output field converters. The only exception is a
 plain `Value` with an uncustomized `JSONField`. Result keys use namespace
-`nova:qs:v5` so old entries cannot be reused.
+`nova:qs:v6` and include the ordered projection. A rolling upgrade starts
+with cold result keys. Let old keys expire normally.
+
+Ключи результатов `nova:qs:v6` учитывают порядок полей. При обновлении кэш
+заполнится заново. Старые ключи можно оставить до истечения TTL.
 
 Bulk writes and raw SQL may bypass the relevant signals. Arrange explicit
 invalidation after commit for every affected model/database scope, including a

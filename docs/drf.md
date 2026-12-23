@@ -248,13 +248,19 @@ during a partial request that omits the relation.
 
 ## Boundaries
 
-- Automatic writable nested objects, many-to-many write semantics, relationship
-  defaults, and arbitrary serializer `source` remapping need an explicit
-  application serializer and their own tests. A projected field name alone does
-  not establish those persistence contracts.
-- `many=True` uses DRF's list serializer. Invalid input items are detected before
-  list persistence, but a later save-time failure does not make the entire batch
-  atomic. Use an application transaction for that requirement.
+- Use an application serializer for writable nested objects, custom through
+  data, relationship defaults and arbitrary serializer `source` remapping.
+- Generated M2M serializers check shared `many=True` overrides before the
+  first insert and wrap the parent and link writes in one transaction on the
+  write database. Keep a batch on one database. For other list serializers,
+  use an explicit transaction if the batch must be atomic.
+
+При `many=True` сгенерированный сериализатор M2M проверяет общие аргументы
+`save()` до первой вставки. Родитель и связи записываются в одной транзакции
+в пределах одной базы. Для остальных списковых сериализаторов при необходимости
+открывайте транзакцию явно. Для данных промежуточной таблицы и создания
+вложенных объектов используйте собственный сериализатор.
+
 - This adapter does not add database locking between `is_valid()` and `save()`.
   Concurrent writes still require appropriate application/DB constraints.
 
@@ -394,3 +400,9 @@ Nova проверяет полученное значение. Если при �
 Пользовательские поля сериализатора сохраняют свои правила преобразования.
 Менеджер отношений Django и сторонние виджеты работают как прежде.
 Для импорта см. [инструкцию по переходу](upgrade-0.7.2.md#many-to-many-imports).
+
+## Integer foreign keys / Целочисленные внешние ключи
+
+**EN**  For foreign keys targeting integer columns, send an integer, an exact whole number in range, or signed decimal digits with optional outer whitespace. Nova checks the original value before looking up the row. Replace boolean IDs, fractions and decimal strings such as `"1.0"`. A text `to_field` keeps its own rules.
+
+**RU**  Если внешний ключ ссылается на целочисленный столбец, передавайте целое число, точное значение без дробной части в допустимом диапазоне или цифры с необязательным знаком и пробелами по краям. Nova проверяет значение до поиска строки. Замените логические значения, дроби и строки вида `"1.0"`. Для текстового `to_field` действуют прежние правила.

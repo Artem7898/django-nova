@@ -430,12 +430,63 @@ def _existing_prefetches(queryset: QuerySet[Any]) -> tuple[str | Prefetch[str], 
     return getattr(queryset, "_prefetch_related_lookups", ())
 
 
+def _related_queryset(field: Any, database: str | None) -> QuerySet[Any]:
+    target = field.related_model
+    manager = (
+        target._default_manager if field.one_to_many or field.many_to_many else target._base_manager
+    )
+    return manager.using(database) if database is not None else manager.all()
+
+
+def _nested_requests(item: Prefetch[str], requests: set[str]) -> list[str]:
+    """Delegate overlapping branches to the inner queryset that will load them."""
+    if item.queryset is None:
+        return []
+    roots: set[str] = set()
+    for lookup in _existing_prefetches(item.queryset):
+        if isinstance(lookup, str):
+            roots.add(lookup.partition("__")[0])
+        else:
+            roots.add(lookup.prefetch_through.partition("__")[0])
+            roots.add(lookup.prefetch_to.partition("__")[0])
+    if not roots:
+        return []
+    prefix = item.prefetch_to + "__"
+    return [
+        path[len(prefix) :]
+        for path in requests
+        if path.startswith(prefix) and path[len(prefix) :].partition("__")[0] in roots
+    ]
+
+
+def _prepare_prefetch(
+    item: Prefetch[str], field: Any, database: str | None, children: list[str], nested: list[str]
+) -> Prefetch[str]:
+    """Bind only unpinned queries, preserving user filters and the original Prefetch."""
+    related = item.queryset
+    if related is None:
+        if database is None:
+            return item
+        related = _related_queryset(field, database)
+    elif database is not None and getattr(related, "_db", None) is None:
+        related = related.using(database)
+    related = _project_relations(related, children, source=field)
+    if nested:
+        related = _prefetch(related, nested)
+    if related is item.queryset:
+        return item
+    bound = copy(item)
+    bound.queryset = related
+    return bound
+
+
 def _prefetch[QS: QuerySet[Any]](queryset: QS, paths: list[str]) -> QS:
     """Keep generated queries on an explicitly chosen database despite read routers."""
-    if not paths:
-        return queryset
     alias: str | None = getattr(queryset, "_db", None)
     supplied = _existing_prefetches(queryset)
+    routed = alias is not None and bool(supplied) and bool(router.routers)
+    if not paths and not routed:
+        return queryset
     fields, deferred = queryset.query.deferred_loading
     nested_fields = {column for column in fields if "__" in column}
     projected_custom = any(
@@ -457,16 +508,26 @@ def _prefetch[QS: QuerySet[Any]](queryset: QS, paths: list[str]) -> QS:
     requests = set(paths)
     retained: list[str | Prefetch[str]] = []
     aliases: dict[str, str | None] = {"": alias}
+    custom: dict[str, list[int]] = {}
+    source_names: dict[str, str] = {}
     for item in supplied:
-        if isinstance(item, str) and item.partition("__")[0] in roots:
+        if isinstance(item, str) and (routed or item.partition("__")[0] in roots):
             # Django executes an earlier string before a later bound Prefetch.
             # Merge matching strings into the plan to avoid that unbound read.
             requests.add(item)
         else:
             retained.append(item)
             if not isinstance(item, str):
-                if item.prefetch_through.partition("__")[0] in roots:
+                if (
+                    routed
+                    or item.prefetch_through.partition("__")[0] in roots
+                    or item.prefetch_to.partition("__")[0] in roots
+                ):
                     requests.update(_parent_paths([item.prefetch_through]))
+                    # Django traverses descendants via the destination attribute,
+                    # but field metadata always belongs to the original source.
+                    source_names[item.prefetch_to] = item.prefetch_through.rpartition("__")[2]
+                    custom.setdefault(item.prefetch_to, []).append(len(retained) - 1)
                 custom_alias = getattr(item.queryset, "_db", None)
                 if custom_alias:
                     aliases[item.prefetch_to] = custom_alias
@@ -478,33 +539,33 @@ def _prefetch[QS: QuerySet[Any]](queryset: QS, paths: list[str]) -> QS:
     def children(path: str) -> list[str]:
         return [key[len(path) + 2 :] for key in required if key.startswith(path + "__")]
 
-    covered = {
-        (item if isinstance(item, str) else item.prefetch_to): index
-        for index, item in enumerate(retained)
-    }
+    covered = {item if isinstance(item, str) else item.prefetch_to for item in retained}
     generated: dict[str, str | Prefetch[str]] = {}
     targets: dict[str, type[Model]] = {"": queryset.model}
-    for path in sorted(requests | _parent_paths(list(requests))):
+    planned = requests | _parent_paths(list(requests))
+    for path in sorted(planned | custom.keys()):
         parent, _, name = path.rpartition("__")
         model = targets.get(parent)
-        field = prefetch_field(model, name) if model is not None else None
+        field = prefetch_field(model, source_names.get(path, name)) if model is not None else None
         if field is None or field.related_model is None:
             # Django can resolve custom prefetch descriptors without field metadata.
             if path in requests and path not in covered:
                 generated[path] = path
             continue
-        target = targets[path] = field.related_model
+        targets[path] = field.related_model
         database = aliases.setdefault(path, aliases[parent])
-        if path in covered:
-            index = covered[path]
+        for index in custom.get(path, ()):
             item = retained[index]
-            if not isinstance(item, str) and item.queryset is not None:
-                # Clone only when a custom projection omits matching keys.
-                related = _project_relations(item.queryset, children(path), source=field)
-                if related is not item.queryset:
-                    item = copy(item)
-                    item.queryset = related
-                    retained[index] = item
+            if not isinstance(item, str):
+                # Django executes an inner queryset's lookups before any
+                # generated siblings. A second bound lookup would conflict.
+                nested = _nested_requests(item, requests)
+                for child in [*nested, *_parent_paths(nested)]:
+                    covered.add(item.prefetch_to + "__" + child)
+                retained[index] = _prepare_prefetch(
+                    item, field, aliases[parent], children(item.prefetch_to), nested
+                )
+        if path in covered or path not in planned:
             continue
         sql_path = _relation_path(queryset.model, path) if nested_fields else path
         projection = {
@@ -514,14 +575,12 @@ def _prefetch[QS: QuerySet[Any]](queryset: QS, paths: list[str]) -> QS:
             if path in requests:
                 generated[path] = path
             continue
-        many = field.one_to_many or field.many_to_many
-        manager = target._default_manager if many else target._base_manager
-        related = manager.using(database) if database is not None else manager.all()
+        related = _related_queryset(field, database)
         if projection:
             # A branch moved out of select_related no longer inherits the
             # root query's projection. Apply it on the generated query only.
             _keep_matching_keys(field, projection, deferred, target=True)
-            _keep_prefetch_keys(target, children(path), False, projection, deferred)
+            _keep_prefetch_keys(field.related_model, children(path), False, projection, deferred)
             related = related.defer(*projection) if deferred else related.only(*projection)
         generated[path] = Prefetch(path, queryset=related)
 

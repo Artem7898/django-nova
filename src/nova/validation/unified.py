@@ -14,10 +14,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import models
 
 from nova.core.exceptions import NovaValidationError, django_validation_details
 from nova.typing.django import get_model_pk, is_concrete_field
 from nova.validation import database
+from nova.validation._m2m import integer_key, is_integer_key_field
+from nova.validation.field_compiler import is_pending_default
 
 if TYPE_CHECKING:
     from nova.typing.models import NovaConfig, NovaModel
@@ -31,6 +34,24 @@ def _get_model_config(
 ) -> NovaConfig | None:
     """Return Nova configuration without coupling to _nova_config."""
     return getattr(type(instance), "_nova_config", None)
+
+
+def _check_reference_keys(instance: NovaModel) -> None:
+    """Prevent a nested schema from fetching the wrong row before field cleaning."""
+    for field in instance._meta.concrete_fields:
+        if not isinstance(field, models.ForeignKey):
+            continue
+        # Unloaded columns haven't been supplied by the caller.
+        value = vars(instance).get(field.attname)
+        if value is None or is_pending_default(field, value) or not is_integer_key_field(field):
+            continue
+        try:
+            integer_key(value)
+        except DjangoValidationError as exc:
+            details = django_validation_details(exc, fallback=field.name)
+        else:
+            continue
+        raise NovaValidationError("Django field validation failed.", details=details) from None
 
 
 def _validate_pydantic(
@@ -47,6 +68,7 @@ def _validate_pydantic(
 
 def _validate_django_fields(
     instance: NovaModel,
+    only: set[str] | None = None,
 ) -> None:
     """
     Run Django field-level validation through Nova's typing boundary.
@@ -59,6 +81,8 @@ def _validate_django_fields(
         pk_field = get_model_pk(type(instance))
         if not is_concrete_field(model_field):
             continue
+        if only is not None and model_field.attname not in only:
+            continue
 
         value = getattr(
             instance,
@@ -67,6 +91,8 @@ def _validate_django_fields(
         )
 
         if model_field.auto_created and model_field is pk_field and value is None:
+            continue
+        if is_pending_default(model_field, value):
             continue
 
         try:
@@ -79,6 +105,19 @@ def _validate_django_fields(
 
         # Raise outside the handler to keep the original input out of __context__.
         raise NovaValidationError("Django field validation failed.", details=details) from None
+
+
+def validate_database_defaults(instance: NovaModel, fields: set[str], alias: str) -> None:
+    """Verify resolved values before commit without running Model.clean() twice."""
+    # Some backends cannot return generated columns during INSERT.
+    if any(
+        field.attname in fields and is_pending_default(field, getattr(instance, field.attname))
+        for field in instance._meta.concrete_fields
+    ):
+        instance.refresh_from_db(using=alias, fields=fields)
+    with database.validation_database(instance, alias):
+        _validate_pydantic(instance)
+        _validate_django_fields(instance, only=fields)
 
 
 def _validate_django_model(instance: NovaModel) -> None:
@@ -113,6 +152,7 @@ def validate_model_instance(
         -> Unique
         -> Constraints
     """
+    _check_reference_keys(instance)
     _validate_pydantic(instance)
     _validate_django_fields(instance)
     _validate_django_model(instance)
