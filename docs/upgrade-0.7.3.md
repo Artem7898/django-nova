@@ -1,8 +1,27 @@
-# Upgrading from 0.7.2 / Переход с 0.7.2
+# Django Nova 0.7.3
 
-These changes are unreleased. Test the write paths and database aliases your application uses on a copy of its data.
+## Upgrading from 0.7.2 / Переход с 0.7.2
 
-Изменения ещё не выпущены. На копии данных проверьте операции записи и маршрутизацию между базами вашего приложения.
+Test the write paths and database aliases your application uses on a copy of
+its data. Check existing collations before changing a unique index and plan
+for a cold ORM cache. The public migration helper signature is unchanged.
+
+На копии данных проверьте операции записи и маршрутизацию между базами
+приложения. До изменения уникальных индексов проверьте правила сравнения
+столбцов. Запланируйте повторное заполнение кэша ORM. Публичная сигнатура
+помощника миграций сохранена.
+
+## Development environments / Среда разработки
+
+Run `uv sync --locked --all-extras --dev` to install Docutils 0.23.2 for
+Twine. If you maintain your own development lock, require Docutils 0.23.1
+or later to address CVE-2026-144963 and CVE-2026-144966. Installing Django
+Nova in an application does not require Docutils.
+
+Выполните `uv sync --locked --all-extras --dev`, чтобы установить Docutils
+0.23.2 для Twine. Если вы ведёте собственный lock-файл для разработки,
+задайте минимум 0.23.1 для устранения CVE-2026-144963 и CVE-2026-144966.
+Для установки Django Nova в приложение Docutils не требуется.
 
 ## Write database for nested relations (C-N1)
 

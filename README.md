@@ -24,11 +24,16 @@ tasks, and optional OpenTelemetry tracing.
 > yet be included in the published PyPI package. Check the
 > [changelog](CHANGELOG.md) and the version you install before adopting an API.
 
-**Upgrading to 0.7.2**
+**Upgrading to 0.7.3**
 
-Review many-to-many updates, partial saves and reads from replicas. On PATCH,
-omit a relation to keep its links. Use `[]` to clear it when the field allows
-an empty list. [Upgrade guide · Инструкция по переходу](https://github.com/Artem7898/django-nova/blob/v0.7.2/docs/upgrade-0.7.2.md).
+Review integer relation keys and multi-database writes. Inspect existing
+`TypedField` column collations before changing unique indexes. Expect a cold
+ORM cache as result keys move to `nova:qs:v6`.
+
+Проверьте целочисленные ключи связей, запись в несколько БД и правила
+сравнения столбцов `TypedField`. Кэш ORM при обновлении заполнится заново.
+
+[Upgrade guide · Инструкция по переходу](https://github.com/Artem7898/django-nova/blob/v0.7.3/docs/upgrade-0.7.3.md)
 
 ## Used in AI Agents Platform
 
