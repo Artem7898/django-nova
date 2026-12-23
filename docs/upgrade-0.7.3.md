@@ -21,3 +21,9 @@ These changes are unreleased. Test the write paths and database aliases your app
 **EN**  In `.auto()` and `.apply_plan()`, an unbound `Prefetch` on a planned path inherits the nearest explicit database alias. Keep `.using("default")` on the related queryset if you intentionally read that relation from the primary while the root uses a replica. Filters, annotations and `to_attr` are preserved.
 
 **RU**  В `.auto()` и `.apply_plan()` объект `Prefetch` без привязки к БД на пути из плана наследует ближайший явно заданный алиас. Если корневая выборка идёт с реплики, а связь нужно читать из основной БД, оставьте `.using("default")` на вложенном запросе. Фильтры, аннотации и `to_attr` сохраняются.
+
+## Wrapped primary keys (DN72-02)
+
+**EN**  Integer-key checks now apply to `TypedField` and relational primary keys, including `OneToOneField`. Send exact whole numbers or integer text. UUID and text keys keep their own identity.
+
+**RU**  Проверка целых ключей распространяется на `TypedField` и ключи-ссылки, включая `OneToOneField`. Передавайте целые числа или их целочисленную запись. UUID и строковые идентификаторы сохраняют исходное значение.

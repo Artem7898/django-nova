@@ -47,7 +47,7 @@ from pydantic import ValidationError as PydanticValidationError
 from pydantic_core.core_schema import ErrorType
 
 from nova.typing.django import get_model_pk
-from nova.validation._m2m import integer_key
+from nova.validation._m2m import integer_key, is_integer_key_field
 from nova.validation.serialization import model_to_dict, pending_reference, schema_input
 
 if TYPE_CHECKING:
@@ -285,7 +285,7 @@ def _m2m_checks(
                 if (
                     name in data
                     and (field := generated_field(self, name, alias)) is not None
-                    and isinstance(get_model_pk(target), models.IntegerField)
+                    and is_integer_key_field(get_model_pk(target))
                 ):
                     check_keys(name, field.get_value(data))
         return drf.ModelSerializer.to_internal_value(self, data)
@@ -301,7 +301,7 @@ def _m2m_checks(
                 raise drf.ValidationError({name: ["Expected a list of keys."]})
             items = list(cast(Iterable[Any], selection))
             keys = [item.pk if isinstance(item, target) else item for item in items]
-            if isinstance(get_model_pk(target), models.IntegerField):
+            if is_integer_key_field(get_model_pk(target)):
                 check_keys(name, keys)
             if items and all(isinstance(item, target) for item in items):
                 # A stale model instance can outlive its row. Check the entire

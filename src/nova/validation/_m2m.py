@@ -4,8 +4,24 @@ from __future__ import annotations
 
 import re
 from decimal import Decimal
+from typing import Any, cast
 
 from django.core.exceptions import ValidationError
+from django.db import models
+
+from nova.typing.fields import TypedField
+
+
+def is_integer_key_field(field: Any) -> bool:
+    """Follow relational primary keys and TypedField codecs to the stored type."""
+    while True:
+        if isinstance(field, models.ForeignKey):
+            field = cast(Any, field).target_field
+        elif isinstance(field, TypedField):
+            column: Any = field.get_col("")
+            field = column.output_field
+        else:
+            return isinstance(field, models.IntegerField)
 
 
 def integer_key(value: object) -> int:
