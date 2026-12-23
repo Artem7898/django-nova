@@ -1,13 +1,19 @@
 """Integer M2M keys must be checked before an adapter resolves them to objects."""
 
+from contextlib import contextmanager
+from decimal import Decimal
+
 import pytest
 from django.core.exceptions import ImproperlyConfigured, ValidationError
+from django.db import connection, models
 from django.http import QueryDict
+from django.test.utils import isolate_apps
 from import_export import fields, resources
 from pydantic import BaseModel, Field
 from tablib import Dataset
 from tests.models import ArticleWithRelations, Author, Tag, TagSchema
 
+from nova import NovaConfig, NovaModel
 from nova.ecosystem import to_drf_serializer
 from nova.ecosystem._import_export import IntegerManyToManyWidget
 
@@ -207,3 +213,153 @@ def test_custom_read_only_relation_retains_drf_behavior(tagged_article, monkeypa
     assert "tags" not in serializer.validated_data
     serializer.save()
     assert list(tagged_article.tags.values_list("pk", flat=True)) == [9]
+
+
+_NUMERIC_KEYS = [
+    pytest.param(1.0, {1}, id="whole-float"),
+    pytest.param(-0.0, {0}, id="negative-zero"),
+    pytest.param(Decimal("7.00"), {7}, id="whole-decimal"),
+    pytest.param([1.0, Decimal("1"), " +007 "], {1, 7}, id="equivalent-keys"),
+    pytest.param([7.0, 1.5], None, id="fraction"),
+    pytest.param([1.0, True], None, id="bool-before-deduplication"),
+    pytest.param([7.0, 999.0], None, id="missing-key"),
+    pytest.param(Decimal("1.00000000000000000001"), None, id="exact-fraction"),
+    pytest.param(Decimal("1e-400"), None, id="tiny-fraction"),
+    pytest.param(float("nan"), None, id="nan"),
+    pytest.param(Decimal("sNaN"), None, id="signaling-nan"),
+    pytest.param("1.0", None, id="decimal-string"),
+    pytest.param("1e0", None, id="exponent-string"),
+    pytest.param(" 7 ", {7}, id="integer-string"),
+]
+
+
+def _assert_selection(article, expected):
+    stored = ArticleWithRelations.objects.get(pk=article.pk)
+    assert stored.title == ("After" if expected is not None else "Story")
+    assert set(stored.tags.values_list("pk", flat=True)) == (
+        expected if expected is not None else {9}
+    )
+
+
+@pytest.mark.parametrize(("value", "expected"), _NUMERIC_KEYS)
+def test_import_numeric_keys(tagged_article, monkeypatch, value, expected):
+    monkeypatch.setattr(ArticleWithRelations._nova_config, "pydantic_schema", ArticleInput)
+    dataset = Dataset([tagged_article.pk, "After", value], headers=["id", "title", "tags"])
+    result = ArticleTags().import_data(
+        dataset, use_transactions=True, rollback_on_validation_errors=True
+    )
+    assert not result.has_errors(), result.row_errors()
+    assert result.has_validation_errors() is (expected is None)
+    _assert_selection(tagged_article, expected)
+
+
+@pytest.mark.parametrize(("value", "expected"), _NUMERIC_KEYS)
+def test_patch_numeric_keys(tagged_article, monkeypatch, value, expected):
+    monkeypatch.setattr(ArticleWithRelations._nova_config, "pydantic_schema", ArticleInput)
+    keys = value if isinstance(value, list) else [value]
+    serializer = to_drf_serializer(ArticleWithRelations)(
+        tagged_article, data={"title": "After", "tags": keys}, partial=True
+    )
+    if expected is None:
+        assert not serializer.is_valid()
+        assert "tags" in serializer.errors
+    else:
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+    _assert_selection(tagged_article, expected)
+
+
+@pytest.mark.parametrize(("value", "expected"), _NUMERIC_KEYS)
+def test_save_numeric_keys(tagged_article, monkeypatch, value, expected):
+    from rest_framework.exceptions import ValidationError as DRFValidationError
+
+    monkeypatch.setattr(ArticleWithRelations._nova_config, "pydantic_schema", ArticleInput)
+    serializer = to_drf_serializer(ArticleWithRelations)(
+        tagged_article, data={"title": "After"}, partial=True
+    )
+    serializer.is_valid(raise_exception=True)
+    keys = value if isinstance(value, list) else [value]
+    if expected is None:
+        with pytest.raises(DRFValidationError) as exc:
+            serializer.save(tags=keys)
+        assert "tags" in exc.value.detail
+    else:
+        serializer.save(tags=keys)
+    _assert_selection(tagged_article, expected)
+
+
+@contextmanager
+def _story_models(primary_key):
+    class Label(models.Model):
+        code = primary_key
+        name = models.CharField(max_length=32, default="Label")
+
+        class Meta:
+            app_label = "tests"
+
+    class Story(NovaModel):
+        title = models.CharField(max_length=80)
+        tags = models.ManyToManyField(Label)
+        _nova_config = NovaConfig(pydantic_schema=ArticleInput)
+
+        class Meta:
+            app_label = "tests"
+
+    with connection.schema_editor() as editor:
+        editor.create_model(Label)
+        editor.create_model(Story)
+    try:
+        yield Label, Story
+    finally:
+        with connection.schema_editor() as editor:
+            editor.delete_model(Story)
+            editor.delete_model(Label)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("via", ["payload", "save"])
+@isolate_apps("tests")
+def test_m2m_string_keys_preserve_identity(via):
+    with _story_models(models.CharField(primary_key=True, max_length=32)) as (
+        label_model,
+        story_model,
+    ):
+        keys = ["1.0", "1", "001", " 7 ", "1.5", "1e0"]
+        label_model.objects.bulk_create([label_model(pk=key) for key in [*keys, "7"]])
+        story = story_model.objects.create(title="Before")
+        story.tags.add("7")
+        serializer_class = to_drf_serializer(story_model)
+        for key in keys:
+            data = {"tags": [key]} if via == "payload" else {}
+            serializer = serializer_class(story, data=data, partial=True)
+            serializer.is_valid(raise_exception=True)
+            serializer.save(**({"tags": [key]} if via == "save" else {}))
+            stored = story_model.objects.get(pk=story.pk)
+            assert list(stored.tags.values_list("pk", flat=True)) == [key]
+
+
+@pytest.mark.django_db(transaction=True)
+@isolate_apps("tests")
+def test_rounded_float_cannot_select_an_adjacent_bigint_key():
+    with _story_models(models.BigIntegerField(primary_key=True)) as (label_model, story_model):
+        key = 2**53 + 1
+        label_model.objects.bulk_create([label_model(pk=key - 1), label_model(pk=key)])
+        story = story_model.objects.create(title="Before")
+        serializer_class = to_drf_serializer(story_model)
+        widget = IntegerManyToManyWidget(label_model)
+
+        precise = Decimal(key)
+        assert widget.clean(precise).get().pk == key
+        serializer = serializer_class(story, data={"tags": [precise]}, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        assert story.tags.get().pk == key
+
+        rounded = float(key)
+        assert rounded == key - 1
+        with pytest.raises(ValidationError):
+            widget.clean(rounded)
+        serializer = serializer_class(story, data={"tags": [rounded]}, partial=True)
+        assert not serializer.is_valid()
+        assert "tags" in serializer.errors
+        assert story_model.objects.get(pk=story.pk).tags.get().pk == key

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Changed
+
+- Generated DRF serializers and the opt-in import widget now accept whole
+  `float` values with `abs(value) < 2**53` and exact whole `Decimal` values
+  for integer many-to-many keys. Fractional values still fail validation.
+  String handling is unchanged. See the [input rules](docs/drf.md#integer-many-to-many-keys).
+- Для целочисленных ключей M2M сгенерированные сериализаторы DRF и виджет
+  импорта Nova теперь принимают `float` без дробной части при `abs(value) < 2**53`
+  и точные целые значения `Decimal`. Дробные значения по-прежнему отклоняются.
+  [Правила обработки строк](docs/drf.md#целочисленные-ключи-связей-многие-ко-многим) не изменились.
+
 ## [0.7.2] - 2026-12-21
 
 ### Overview
