@@ -26,7 +26,7 @@ from ..core.tracing import SpanAttribute, nova_span
 from .backends.memory import MemoryCacheBackend
 from .backends.null import NullCacheBackend
 from .backends.protocol import CacheBackend
-from .dependencies import UncacheableQueryError, query_dependencies
+from .dependencies import UncacheableQueryError, proxy_targets, query_dependencies
 from .generation import (
     BatchGenerationBackend,
     GenerationBackend,
@@ -631,6 +631,10 @@ class QuerySetCache[T: django_models.Model]:
                 _set_attribute(span, "cache.invalidated", 0)
                 return 0
 
+            # Proxy rows and joins already depend on the concrete table.
+            # Rotate it even on a worker with no local query index.
+            scopes = {short_name, *proxy_targets(model_name)}
+            names = names.union(scopes)
             match_all_dbs = db == "*"
             prefix = "" if match_all_dbs else _database_prefix(db)
 
@@ -641,17 +645,18 @@ class QuerySetCache[T: django_models.Model]:
                 # in-flight fills, including those not yet in the key index.
                 state.generation += 1
                 if isinstance(state.backend, GenerationBackend):
-                    scope = generation_scope(short_name, db)
-                    state.pending_generations.add(scope)
-                    try:
-                        validate_generation(state.backend.rotate_generation(scope))
-                    except Exception:
-                        logger.error(
-                            "Shared cache generation rotation failed; remote readers may "
-                            "retain stale data until retry or expiry",
-                        )
-                    else:
-                        state.pending_generations.discard(scope)
+                    for target in sorted(scopes):
+                        scope = generation_scope(target, db)
+                        state.pending_generations.add(scope)
+                        try:
+                            validate_generation(state.backend.rotate_generation(scope))
+                        except Exception:
+                            logger.error(
+                                "Shared cache generation rotation failed; remote readers may "
+                                "retain stale data until retry or expiry",
+                            )
+                        else:
+                            state.pending_generations.discard(scope)
                 keys: set[str] = set()
 
                 for name in names:

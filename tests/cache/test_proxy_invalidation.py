@@ -112,3 +112,37 @@ def test_proxy_and_concrete_rows_share_invalidation_but_keep_their_type(
     read("new")
     with django_assert_num_queries(0):
         read("new")
+
+
+def check_explicit_proxy_invalidation(reader, writer, profile, name):
+    proxy = apps.get_model("nova_cache_relations_tests", "NestedProfileProxy")
+    sibling = apps.get_model("nova_cache_relations_tests", "ProfileProxy")
+    queries = [model.objects.all() for model in (profile, sibling, proxy)]
+    for query in queries:
+        assert reader.get_or_set(query)[0].label == "profile-old"
+        assert reader.get(query)[0].label == "profile-old"
+
+    assert proxy.objects.update(label="new") == 1
+    writer.invalidate_model(name, db="default")
+    for query in queries:
+        assert reader.get(query) is None
+        row = reader.get_or_set(query)[0]
+        assert row.label == "new"
+        assert type(row) is query.model
+
+
+@pytest.mark.parametrize(
+    "name", ["NestedProfileProxy", "nova_cache_relations_tests.nestedprofileproxy"]
+)
+def test_bulk_proxy_invalidation(relations, cache_pair, name):
+    check_explicit_proxy_invalidation(*cache_pair, relations.Profile, name)
+
+
+def test_remote_bulk_proxy_invalidation(relations, remote_pair):
+    backend, make = remote_pair
+    check_explicit_proxy_invalidation(
+        QuerySetCache(backend=backend),
+        QuerySetCache(backend=make()),
+        relations.Profile,
+        "nova_cache_relations_tests.NestedProfileProxy",
+    )

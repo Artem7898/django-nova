@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, cast
 
+from django.apps import apps
 from django.core.exceptions import FieldDoesNotExist
 from django.db import router
 from django.db.models import JSONField, Manager, Model, Value
@@ -70,6 +71,28 @@ def related_model_graph(root: Any) -> tuple[tuple[Any, ...], tuple[Any, ...]]:
                 pending.append(through)
                 through_models.add(through)
     return tuple(seen), tuple(through_models)
+
+
+def proxy_targets(label: str) -> set[str]:
+    """Find concrete table scopes for an explicit proxy invalidation."""
+    if not apps.models_ready:
+        return set()
+    app, sep, name = label.strip().rpartition(".")
+    if sep:
+        # Signal invalidations normally supply a full label. Keep those O(1).
+        try:
+            candidates = [apps.get_model(app, name)]
+        except LookupError:
+            return set()
+    else:
+        # A short name can refer to proxies from several installed apps.
+        candidates = apps.get_models()
+    names: set[str] = set()
+    for candidate in candidates:
+        meta: Any = candidate._meta
+        if meta.proxy and meta.model_name == name.lower():
+            names.add(str(meta.concrete_model._meta.model_name))
+    return names
 
 
 def models_updated_on_delete(model: Any) -> set[Any]:

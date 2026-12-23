@@ -45,3 +45,9 @@ These changes are unreleased. Test the write paths and database aliases your app
 **EN**  For foreign keys targeting integer columns, send an integer, an exact whole number in range, or signed decimal digits with optional outer whitespace. Nova checks the original value before looking up the row. Replace boolean IDs, fractions and decimal strings such as `"1.0"`. A text `to_field` keeps its own rules.
 
 **RU**  Если внешний ключ ссылается на целочисленный столбец, передавайте целое число, точное значение без дробной части в допустимом диапазоне или цифры с необязательным знаком и пробелами по краям. Nova проверяет значение до поиска строки. Замените логические значения, дроби и строки вида `"1.0"`. Для текстового `to_field` действуют прежние правила.
+
+## Proxy invalidation (DN72-06)
+
+**EN**  Bulk writes such as `Proxy.objects.update(...)` still bypass save signals. After a successful commit call `cache.invalidate_model(Proxy._meta.label_lower, db=alias)`. Nova resolves registered proxy labels to their concrete table, including sibling proxies and joins. Use a fully qualified label if several apps have the same model name.
+
+**RU**  Массовые операции вроде `Proxy.objects.update(...)` по-прежнему обходят сигналы сохранения. После успешной фиксации вызовите `cache.invalidate_model(Proxy._meta.label_lower, db=alias)`. Nova определит таблицу зарегистрированной прокси-модели и сбросит зависимые выборки, включая другие прокси и соединения. Если имена моделей в приложениях совпадают, используйте полное имя с меткой приложения.
