@@ -7,13 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## [0.7.4] - 2026-12-24
+
 ### Fixed
 
 - Generated DRF serializers return HTTP 400 for rejected model saves, including
   list and many-to-many writes. See [save errors](docs/drf.md).
 - При отказе валидации модели сгенерированные сериализаторы DRF возвращают
   HTTP 400, в том числе для списков и связей M2M. См. [ошибки сохранения](docs/drf.md).
-
 - Validation reads during `save()` and `asave()` no longer overwrite concurrent
   changes to deferred columns. Load fields changed by `clean()` before saving.
 - При `save()` и `asave()` чтение отложенных полей для валидации больше
@@ -1069,6 +1070,7 @@ None - fully backward compatible.
 
 [0.6.3]: https://github.com/Artem7898/django-nova/compare/v0.6.2...v0.6.3
 [0.6.4]: https://github.com/Artem7898/django-nova/compare/v0.6.3...v0.6.4
+[0.7.4]: https://github.com/Artem7898/django-nova/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/Artem7898/django-nova/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/Artem7898/django-nova/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/Artem7898/django-nova/compare/v0.7.0...v0.7.1

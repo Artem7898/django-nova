@@ -39,6 +39,7 @@ plugins:
 nav:
   - Home: index.md
   - Installation: installation.md
+  - Upgrading to 0.7.4 (ORM and DRF): orm-integrity.md
   - Upgrading to 0.7.3: upgrade-0.7.3.md
   - Upgrading to 0.7.2: upgrade-0.7.2.md
   - Upgrading to 0.7.1: upgrade-0.7.1.md
@@ -47,7 +48,6 @@ nav:
   - Application use: adoption.md
   - Guides:
       - Validation and serialization: validation.md
-      - ORM and DRF migration guide: orm-integrity.md
       - Architecture: architecture.md
       - Caching: caching.md
       - Tasks: tasks.md

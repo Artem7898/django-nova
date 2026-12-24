@@ -24,16 +24,18 @@ tasks, and optional OpenTelemetry tracing.
 > yet be included in the published PyPI package. Check the
 > [changelog](CHANGELOG.md) and the version you install before adopting an API.
 
-**Upgrading to 0.7.3**
+**Upgrading to 0.7.4**
 
-Review integer relation keys and multi-database writes. Inspect existing
-`TypedField` column collations before changing unique indexes. Expect a cold
-ORM cache as result keys move to `nova:qs:v6`.
+Review partial saves and generated DRF updates. Load fields changed by `clean()`
+before saving. Use concrete `create_defaults` when an `F()` update can also
+create a row. Clients should handle HTTP 400 when the model rejects a write.
 
-Проверьте целочисленные ключи связей, запись в несколько БД и правила
-сравнения столбцов `TypedField`. Кэш ORM при обновлении заполнится заново.
+Проверьте частичные сохранения и обновления через DRF. Загрузите поля,
+которые меняет `clean()`. Если при обновлении с `F()` возможна вставка,
+задайте конкретные значения в `create_defaults`. Обработайте HTTP 400
+при отказе модели сохранить данные.
 
-[Upgrade guide · Инструкция по переходу](https://github.com/Artem7898/django-nova/blob/v0.7.3/docs/upgrade-0.7.3.md)
+[Upgrade guide · Инструкция по переходу](https://github.com/Artem7898/django-nova/blob/v0.7.4/docs/orm-integrity.md)
 
 ## Used in AI Agents Platform
 
