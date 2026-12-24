@@ -2,12 +2,36 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any, cast
 
+from django.db import models
+
+from nova.typing.django import get_model_pk
 from nova.validation.serialization import pending_reference
 
-if TYPE_CHECKING:
-    from django.db import models
+
+def check_identity(serializer: Any, instance: models.Model, attrs: dict[str, Any]) -> None:
+    """Bind validation and late save overrides to the same primary key."""
+    from rest_framework.exceptions import ValidationError
+
+    original = getattr(serializer, "_nova_update_pk", instance.pk)
+    pk = get_model_pk(type(instance))
+    changed = instance.pk != original or attrs.get("pk", original) != original
+    # Django 5.2 exposes component fields for composite keys. Include parent
+    # links too, since changing an inherited key can redirect a parent write.
+    components = getattr(instance._meta, "pk_fields", ())
+    for field in instance._meta.concrete_fields:
+        if not field.primary_key and field not in components:
+            continue
+        for name in {field.name, field.attname}.intersection(attrs):
+            value = attrs[name]
+            if field.is_relation and isinstance(value, models.Model):
+                value = getattr(value, cast(Any, field).target_field.attname)
+            if value != getattr(instance, field.attname):
+                changed = True
+    if changed:
+        raise ValidationError({pk.name: ["The primary key cannot be changed."]}, code="immutable")
+    serializer._nova_update_pk = original
 
 
 def update_instance(
@@ -18,6 +42,7 @@ def update_instance(
     from rest_framework.utils import model_meta
 
     cast(Any, serializers).raise_errors_on_nested_writes("update", serializer, validated_data)
+    check_identity(serializer, instance, validated_data)
     relations = cast(Any, model_meta).get_field_info(instance).relations
     links: dict[str, Any] = {}
     for name, value in validated_data.items():

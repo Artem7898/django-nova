@@ -33,3 +33,9 @@
 **EN** When Nova rolls back a new row with database defaults, it restores the original key, pending defaults and insert state. Correct the input before retrying. If an `on_commit()` callback fails, check whether the row already exists before retrying. After rolling back your own outer transaction, rebuild the instance.
 
 **RU** Если Nova откатывает вставку с вычисляемыми в БД значениями по умолчанию, она восстанавливает исходный ключ, ожидающие вычисления значения и состояние нового объекта. Перед повтором исправьте данные. При ошибке обработчика `on_commit()` сначала проверьте, успела ли сохраниться строка. После отката внешней транзакции приложения создайте экземпляр заново.
+
+## D02 Primary key changes / Изменение первичного ключа
+
+**EN** Generated DRF updates reject primary key changes with code `immutable`, including overrides passed to `save()`. Omit the key or send its current value. Handle key changes separately with an explicit plan for dependent rows.
+
+**RU** При обновлении сгенерированный сериализатор DRF отклоняет смену первичного ключа с кодом `immutable`, в том числе через аргументы `save()`. Пропустите ключ или передайте текущее значение. Смену ключа выполняйте отдельно с учётом зависимых строк.

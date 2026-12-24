@@ -46,7 +46,7 @@ from pydantic import BaseModel
 from pydantic import ValidationError as PydanticValidationError
 from pydantic_core.core_schema import ErrorType
 
-from nova.ecosystem._drf_update import update_instance
+from nova.ecosystem._drf_update import check_identity, update_instance
 from nova.typing.django import get_model_pk
 from nova.validation._m2m import integer_key, is_integer_key_field, propose_links
 from nova.validation.serialization import model_to_dict, pending_reference, schema_input
@@ -469,6 +469,8 @@ def to_drf_serializer(model_cls: type[NovaModel]) -> type[Any]:
         from rest_framework.exceptions import ErrorDetail
         from rest_framework.settings import api_settings
 
+        if isinstance(self.instance, models.Model):
+            check_identity(self, self.instance, attrs)
         save_attrs = _apply_create_defaults(self, attrs)
         # Only exclude persistence-only defaults. Explicit input must still
         # pass the schema's extra-field policy.
