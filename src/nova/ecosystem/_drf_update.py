@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, cast
 
-from django.db import models
+from django.db import models, router, transaction
 
 from nova.typing.django import get_model_pk
 from nova.validation.serialization import pending_reference
@@ -34,15 +34,35 @@ def check_identity(serializer: Any, instance: models.Model, attrs: dict[str, Any
     serializer._nova_update_pk = original
 
 
+def lock_parent(instance: models.Model, alias: str) -> None:
+    """Reject stale writes, including link-only updates with no parent SQL."""
+    from rest_framework.exceptions import ValidationError
+
+    rows = type(instance)._base_manager.using(alias).select_for_update()
+    if not rows.filter(pk=instance.pk).exists():
+        raise ValidationError("The record no longer exists.", code="missing_instance")
+
+
 def update_instance(
     serializer: Any, instance: models.Model, validated_data: dict[str, Any]
 ) -> models.Model:
     """Mirror DRF's assignment order and persist only the selected columns."""
     from rest_framework import serializers
-    from rest_framework.utils import model_meta
 
     cast(Any, serializers).raise_errors_on_nested_writes("update", serializer, validated_data)
     check_identity(serializer, instance, validated_data)
+    locked_alias = getattr(serializer, "_nova_locked_alias", None)
+    if locked_alias is not None:
+        return _persist(instance, validated_data, locked_alias)
+    alias = router.db_for_write(type(instance), instance=instance)
+    with transaction.atomic(using=alias):
+        lock_parent(instance, alias)
+        return _persist(instance, validated_data, alias)
+
+
+def _persist(instance: models.Model, validated_data: dict[str, Any], alias: str) -> models.Model:
+    from rest_framework.utils import model_meta
+
     relations = cast(Any, model_meta).get_field_info(instance).relations
     links: dict[str, Any] = {}
     for name, value in validated_data.items():
@@ -66,7 +86,7 @@ def update_instance(
 
     # An empty write set still runs Nova's validation (including proposed
     # M2M links) but Django skips the UPDATE and its model save signals.
-    instance.save(update_fields=columns)
+    instance.save(using=alias, update_fields=columns)
     for name, values in links.items():
         getattr(instance, name).set(values)
     return instance

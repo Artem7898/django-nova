@@ -1,12 +1,14 @@
 """An API update must stay bound to the row selected for validation."""
 
 import pytest
-from django.db import models
+from django.db import connection, models
+from django.test.utils import CaptureQueriesContext
 from pydantic import BaseModel
 from rest_framework.exceptions import ValidationError
 
 from nova import NovaConfig, NovaModel
 from nova.ecosystem import to_drf_serializer
+from tests.models import ArticleWithRelations, Author, Tag
 
 pytestmark = pytest.mark.django_db
 
@@ -66,3 +68,37 @@ def test_create_and_update_with_the_same_key_remain_supported():
     update.is_valid(raise_exception=True)
     update.save()
     assert list(DocumentLine.objects.values_list("key", "title")) == [("original", "edited")]
+
+
+@pytest.mark.parametrize("data", [{"title": "edited"}, {}])
+def test_deleted_target_is_reported_before_assigning_or_writing(data):
+    row = DocumentLine.objects.create(key="original", title="first")
+    request = to_drf_serializer(DocumentLine)(row, data=data, partial=True)
+    request.is_valid(raise_exception=True)
+    DocumentLine.objects.filter(pk=row.pk).delete()
+
+    with CaptureQueriesContext(connection) as queries, pytest.raises(ValidationError) as error:
+        request.save()
+
+    assert error.value.get_codes() == ["missing_instance"]
+    assert row.title == "first"
+    assert not any(q["sql"].startswith(("INSERT ", "UPDATE ")) for q in queries)
+    assert not DocumentLine.objects.exists()
+
+
+def test_link_patch_rejects_a_deleted_parent_before_touching_links():
+    author = Author.objects.create(name="author")
+    tag = Tag.objects.create(name="tag")
+    (item,) = ArticleWithRelations.objects.bulk_create(
+        [ArticleWithRelations(title="old", author=author)]
+    )
+    request = to_drf_serializer(ArticleWithRelations)(item, data={"tags": [tag.pk]}, partial=True)
+    request.is_valid(raise_exception=True)
+    ArticleWithRelations.objects.filter(pk=item.pk).delete()
+
+    with pytest.raises(ValidationError) as error:
+        request.save()
+
+    assert error.value.get_codes() == ["missing_instance"]
+    assert not ArticleWithRelations.objects.exists()
+    assert not ArticleWithRelations.tags.through.objects.exists()

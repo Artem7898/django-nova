@@ -302,10 +302,17 @@ class NovaModel(database.ValidationModel):
             None,
         )
 
+        # A link-only update still needs validation against the locked parent.
+        # Its scalar write set is intentionally empty.
+        link_update = update_fields is not None and proposed_links(self) is not None
         if defaults and self._state.adding:
             atomic = _insert_transaction(self, defaults, db)
         else:
-            atomic = transaction.atomic(using=db) if update_fields or defaults else nullcontext()
+            atomic = (
+                transaction.atomic(using=db)
+                if update_fields or defaults or link_update
+                else nullcontext()
+            )
         with (
             atomic,
             nova_span(
@@ -336,7 +343,11 @@ class NovaModel(database.ValidationModel):
                         raise NovaValidationError(
                             "Partial update requires a full save after cleaning."
                         )
-                if update_fields and pk_value is not None:
+                if (
+                    update_fields is not None
+                    and (update_fields or link_update)
+                    and pk_value is not None
+                ):
                     self._validate_partial_update(db, update_fields)
 
                 val_time = (time.perf_counter() - start_time) * 1000

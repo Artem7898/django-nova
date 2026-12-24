@@ -46,7 +46,7 @@ from pydantic import BaseModel
 from pydantic import ValidationError as PydanticValidationError
 from pydantic_core.core_schema import ErrorType
 
-from nova.ecosystem._drf_update import check_identity, update_instance
+from nova.ecosystem._drf_update import check_identity, lock_parent, update_instance
 from nova.typing.django import get_model_pk
 from nova.validation._m2m import integer_key, is_integer_key_field, propose_links
 from nova.validation.serialization import model_to_dict, pending_reference, schema_input
@@ -408,9 +408,15 @@ def _m2m_checks(
         # DRF saves the parent before setting the through table. Treat both
         # steps as one write so signals or constraints cannot leave half a PATCH.
         with transaction.atomic(using=alias):
+            if self.instance is not None:
+                lock_parent(self.instance, alias)
             resolve_overrides(self, kwargs, alias)
             validate_overrides(self, [self.validated_data], kwargs)
-            return drf.ModelSerializer.save(self, **kwargs)
+            self._nova_locked_alias = alias
+            try:
+                return drf.ModelSerializer.save(self, **kwargs)
+            finally:
+                del self._nova_locked_alias
 
     def save_many(self: Any, **kwargs: Any) -> Any:
         # ListSerializer.create calls child.create directly, bypassing child.save.

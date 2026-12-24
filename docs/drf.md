@@ -140,10 +140,15 @@ for that test application. These policies are not added to Nova's generated
 serializer or global exception handling.
 
 The [Persistence Safety example](persistence-safety.md) adds a separate
-application service with transactions and row locks. The generated DRF serializer
-does not acquire those locks automatically. An application that needs the same
-concurrency policy must arrange locking, fresh-state validation and persistence
-inside its own transaction; validating a stale instance is insufficient.
+application service with transactions and row locks. Generated serializers
+check the target row and request a lock during `save()` on supported databases.
+They do not hold a lock across `is_valid()` and `save()`. Use a revision
+check to detect changes to the same field or replacement under the same key.
+
+Сгенерированный сериализатор проверяет наличие строки и запрашивает её
+блокировку в `save()`, если это поддерживает СУБД. Между `is_valid()` и
+`save()` блокировки нет. Для обнаружения правок того же поля или замены
+строки с прежним ключом проверяйте ревизию.
 
 ### Related objects that change before a PATCH
 

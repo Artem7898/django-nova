@@ -39,3 +39,9 @@
 **EN** Generated DRF updates reject primary key changes with code `immutable`, including overrides passed to `save()`. Omit the key or send its current value. Handle key changes separately with an explicit plan for dependent rows.
 
 **RU** При обновлении сгенерированный сериализатор DRF отклоняет смену первичного ключа с кодом `immutable`, в том числе через аргументы `save()`. Пропустите ключ или передайте текущее значение. Смену ключа выполняйте отдельно с учётом зависимых строк.
+
+## D03 Deleted records / Удалённые записи
+
+**EN** DRF checks that the parent still exists on the write database, including for updates that only change links. It requests a row lock where supported. Handle `missing_instance` as a stale update and ask the client to refresh before retrying.
+
+**RU** DRF проверяет наличие родительской строки в БД записи, даже если меняются только связи. Если СУБД поддерживает блокировку строк, DRF запрашивает её. При коде `missing_instance` сообщите клиенту об устаревших данных и предложите перечитать их перед повторной попыткой.

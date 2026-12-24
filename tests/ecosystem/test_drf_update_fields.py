@@ -7,11 +7,12 @@ from django.core.files.storage import InMemoryStorage
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection, models
 from django.test.utils import CaptureQueriesContext
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 from nova import NovaConfig, NovaModel
+from nova.core.exceptions import NovaValidationError
 from nova.ecosystem import to_drf_serializer
-from tests.models import ArticleWithRelations, Author, Tag
+from tests.models import ArticleWithRelations, ArticleWithRelationsSchema, Author, Tag
 
 pytestmark = pytest.mark.django_db
 
@@ -120,3 +121,32 @@ def test_uploaded_file_patch_uses_the_supplied_file_without_overwriting_label():
     assert row.label == "current"
     with row.filename.open() as stored:
         assert stored.read() == b"new file"
+
+
+def test_link_only_patch_validates_the_latest_parent_values(monkeypatch):
+    class VisibilityChange(ArticleWithRelationsSchema):
+        @model_validator(mode="after")
+        def check_visibility(self):
+            if self.title == "draft" and any(tag.name == "public" for tag in self.tags):
+                raise ValueError("Draft articles cannot be made public.")
+            return self
+
+    monkeypatch.setattr(ArticleWithRelations._nova_config, "pydantic_schema", VisibilityChange)
+    author = Author.objects.create(name="author")
+    public = Tag.objects.create(name="public")
+    (item,) = ArticleWithRelations.objects.bulk_create(
+        [ArticleWithRelations(title="article", author=author)]
+    )
+    request = to_drf_serializer(ArticleWithRelations)(
+        item, data={"tags": [public.pk]}, partial=True
+    )
+    request.is_valid(raise_exception=True)
+    rows = ArticleWithRelations.objects.filter(pk=item.pk)
+    rows.update(title="draft")
+
+    with pytest.raises(NovaValidationError):
+        request.save()
+
+    assert item.title == "article"
+    assert rows.get().title == "draft"
+    assert not item.tags.exists()
