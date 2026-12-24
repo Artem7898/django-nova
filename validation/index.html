@@ -607,6 +607,62 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#saving-objects-loaded-with-only-or-defer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Saving objects loaded with only() or defer()
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Saving objects loaded with only() or defer()">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#only-defer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Сохранение после only() и defer()
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#f-and-validated-writes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        F() and validated writes
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="F() and validated writes">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#f" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Выражения F() при сохранении
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#writes-across-databases" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1542,6 +1598,62 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#saving-objects-loaded-with-only-or-defer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Saving objects loaded with only() or defer()
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Saving objects loaded with only() or defer()">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#only-defer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Сохранение после only() и defer()
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#f-and-validated-writes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        F() and validated writes
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="F() and validated writes">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#f" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Выражения F() при сохранении
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#writes-across-databases" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1760,6 +1872,73 @@ or use a full save. A rejected partial update leaves the stored row unchanged.</
 <p><code>QuerySet.update()</code>,
 <code>bulk_create()</code>, and <code>bulk_update()</code> bypass model <code>save()</code> and its validation.
 Directly calling <code>clean()</code> also omits the preceding field-conversion stage.</p>
+<h2 id="saving-objects-loaded-with-only-or-defer">Saving objects loaded with only() or defer()</h2>
+<p>When updating a row on the database it came from, Nova reads missing columns
+together from that database for validation. These reads do not add columns to
+Django's implicit update. The columns stay deferred even after failed validation.
+Assigning or reading a deferred field <strong>before</strong> calling <code>save()</code> makes it a
+loaded field. Pass <code>update_fields</code> to limit the write further.</p>
+<pre><code class="language-python">article = Article.objects.only(&quot;title&quot;).get(pk=pk)
+article.title = &quot;Revised&quot;
+article.save()  # A concurrent change to note is preserved.
+</code></pre>
+<p>A <code>clean()</code> hook may read a deferred field. If it changes an omitted value
+during an implicit partial save, Nova raises <code>NovaValidationError</code>. Load and
+save the dependent fields together. This protection does not resolve conflicting
+writes to the same loaded column. Django still determines the write for inserts,
+copies to another database and rows with no loaded updatable fields.</p>
+<h3 id="only-defer">Сохранение после only() и defer()</h3>
+<p>При обновлении объекта в исходной БД Nova одним запросом читает из неё
+недостающие поля для валидации. Эти чтения не расширяют список полей
+для записи. Поля остаются отложенными даже после ошибки валидации.
+Если до вызова <code>save()</code> прочитать отложенное поле или присвоить ему значение,
+Django считает его загруженным. Чтобы ограничить запись, укажите <code>update_fields</code>.</p>
+<p>В примере выше сохраняется только заголовок. Параллельное изменение <code>note</code>
+сохранится, даже если <code>clean()</code> прочитает это поле. Если при неявном частичном
+сохранении <code>clean()</code> изменит пропущенное поле, Nova вызовет <code>NovaValidationError</code>.
+Загрузите и сохраните связанные поля вместе. Это не устраняет конфликты записи
+в один и тот же столбец. Для вставки, копирования в другую БД и объектов без
+загруженных полей для обновления действуют правила Django.</p>
+<h2 id="f-and-validated-writes">F() and validated writes</h2>
+<p>Assign concrete values to fields passed to <code>save()</code> or <code>asave()</code>. Nova checks
+the whole instance before SQL runs, including on partial saves. Django
+expressions such as <code>F("views") + 1</code> have no result to validate yet. Nova raises
+<code>NovaValidationError</code> with <code>details == {"views": "unsupported_expression"}</code>.
+This also prevents a text field from storing the expression's string
+representation when <code>strict_validation=False</code>. Declared <code>db_default</code> values
+keep their separate validation after the database resolves them.</p>
+<p><code>update_or_create()</code> validates the values selected for the actual write.
+An expression in <code>defaults</code> is rejected on update and on insert when those
+defaults are used. Separate, concrete <code>create_defaults</code> allow insertion even
+if the unused update defaults contain an expression.</p>
+<p>To increment an existing counter atomically in the database, use Django's
+queryset API and reload any instance you want to reuse.</p>
+<pre><code class="language-python">from django.db.models import F
+
+changed = Article.objects.filter(pk=article.pk).update(views=F(&quot;views&quot;) + 1)
+if changed:
+    article.refresh_from_db(fields=[&quot;views&quot;])
+</code></pre>
+<p>This bypasses model validation and save signals. Use database constraints
+and <a href="../upgrade-0.7.3/#proxy-invalidation-dn72-06">invalidate affected cached queries</a>
+after commit when caching is enabled.</p>
+<h3 id="f">Выражения F() при сохранении</h3>
+<p>Передавайте в <code>save()</code> и <code>asave()</code> конкретные значения. Nova проверяет весь
+объект до выполнения SQL, в том числе при частичном сохранении. Результат
+<code>F("views") + 1</code> в этот момент ещё неизвестен. Nova вызывает
+<code>NovaValidationError</code> с <code>details == {"views": "unsupported_expression"}</code>.
+При <code>strict_validation=False</code> это также предотвращает запись выражения
+в строковое поле в виде текста. Объявленные значения <code>db_default</code> по-прежнему
+проверяются после вычисления в БД.</p>
+<p>В <code>update_or_create()</code> проверяются значения, выбранные для текущей операции.
+Выражение в <code>defaults</code> вызовет ошибку при обновлении и при вставке, если для
+неё используются те же значения. При отдельных <code>create_defaults</code> с конкретными
+значениями вставка пройдёт, даже если в неиспользованных <code>defaults</code> есть выражение.</p>
+<p>В примере выше <code>QuerySet.update()</code> атомарно увеличивает счётчик, а
+<code>refresh_from_db()</code> обновляет его значение в памяти. Такой запрос обходит
+проверки модели и сигналы сохранения. Используйте ограничения БД и после
+фиксации записи <a href="../upgrade-0.7.3/#proxy-invalidation-dn72-06">сбросьте кэш затронутых запросов</a>,
+если кэширование включено.</p>
 <h2 id="writes-across-databases">Writes across databases</h2>
 <p>For <code>save()</code> and <code>asave()</code>, Nova runs Django's <code>unique</code>, <code>unique_together</code>,
 <code>unique_for_date</code>, <code>unique_for_month</code>, <code>unique_for_year</code> and model constraint
