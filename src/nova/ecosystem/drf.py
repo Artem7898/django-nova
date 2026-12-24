@@ -48,7 +48,7 @@ from pydantic_core.core_schema import ErrorType
 
 from nova.ecosystem._drf_update import check_identity, lock_parent, update_instance
 from nova.typing.django import get_model_pk
-from nova.validation._m2m import integer_key, is_integer_key_field, propose_links
+from nova.validation._m2m import integer_key, is_integer_key_field, propose_links, stored_links
 from nova.validation.serialization import model_to_dict, pending_reference, schema_input
 
 if TYPE_CHECKING:
@@ -190,7 +190,7 @@ def _selection(
     if instance is None or instance.pk is None:
         return []
     alias = router.db_for_write(type(instance), instance=instance)
-    return list(getattr(instance, name).using(alias))
+    return stored_links(instance, name, alias)
 
 
 def _build_validation_payload(

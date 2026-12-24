@@ -13,6 +13,7 @@ from typing import Any, cast
 from django.core.exceptions import ValidationError
 from django.db import models
 
+from nova.typing.django import get_model_field
 from nova.typing.fields import TypedField
 
 
@@ -90,6 +91,15 @@ def integer_key(value: object) -> int:
     if not -(2**63) <= value < 2**63:
         raise ValidationError("Integer key out of range.", code="invalid_choice")
     return int(value)
+
+
+def stored_links(instance: models.Model, name: str, alias: str) -> list[models.Model]:
+    """Read the actual selection, independent of filtered or stale prefetches."""
+    field = get_model_field(type(instance), name)
+    if field is None:
+        raise ValueError("Unknown relationship.")
+    targets = field.related_model._default_manager.db_manager(alias)
+    return list(targets.using(alias).filter(**{field.related_query_name(): instance}))
 
 
 @contextmanager

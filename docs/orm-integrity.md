@@ -87,3 +87,29 @@
 **EN** Generated DRF foreign key fields resolve primary keys and `to_field` values on the destination database while retaining queryset filters. Verify that your write router selects the intended database and that each allowed target exists there. Check custom relation fields separately.
 
 **RU** Сгенерированные поля внешних ключей DRF ищут первичные ключи и значения `to_field` в целевой БД с сохранением фильтров queryset. Убедитесь, что маршрутизатор записи выбирает нужную БД и допустимые связанные объекты есть в ней. Отдельно проверьте собственные поля связей.
+
+## D15 Existing M2M links / Сохранённые связи M2M
+
+**EN** When validating an existing model against a schema with defaulted M2M fields, Nova loads the stored links from the write database unless a selection was proposed. A filtered prefetch cannot hide these links. Required fields still need explicit selections. Standalone `to_pydantic()` is unchanged. Route direct `.add()`, `.set()` and through-table writes through application validation because they bypass the parent’s `save()`.
+
+**RU** При проверке существующей модели по схеме с полями M2M, имеющими значения по умолчанию, Nova читает сохранённые связи из БД записи, если новый набор не передан. Фильтр предварительной загрузки не скрывает эти связи. Обязательные поля по-прежнему требуют явного выбора. Поведение отдельного вызова `to_pydantic()` сохранено. Проверяйте в приложении прямые вызовы `.add()`, `.set()` и запись в промежуточную таблицу, поскольку они обходят `save()` родительской модели.
+
+### Direct manager writes / Прямая запись через менеджер
+
+**EN** For an existing article with a defaulted `tags` schema field, this application service validates the actual links inside the same transaction. Pass a permission-filtered parent queryset and a list of already authorized tag objects from the same database. Use the same lock order for all writers. Empty `update_fields` runs Nova validation without issuing a parent update. Catch validation errors outside the transaction. Schedule any side effects of `m2m_changed` with `transaction.on_commit()`.
+
+**RU** Если в схеме статьи есть поле `tags` со значением по умолчанию, этот пример проверяет записанные связи в той же транзакции. Передавайте выборку статей с учётом прав доступа и список уже разрешённых объектов тегов из той же БД. Во всех местах записи соблюдайте один порядок блокировок. Пустой `update_fields` запускает валидацию Nova без обновления родительской строки. Обрабатывайте ошибку за пределами транзакции. Внешние действия в обработчиках `m2m_changed` планируйте через `transaction.on_commit()`.
+
+```python
+from django.db import transaction
+
+
+def change_tags(articles, pk, tags, *, using, append):
+    with transaction.atomic(using=using):
+        article = articles.using(using).select_for_update().get(pk=pk)
+        if append:
+            article.tags.add(*tags)
+        else:
+            article.tags.set(tags)
+        article.save(using=using, update_fields=[])
+```

@@ -336,3 +336,47 @@ def test_save_rechecks_filtered_selection_on_writer(article, monkeypatch, remove
 
     assert "tags" in error.value.detail
     assert article.tags.get().pk == 9
+
+
+@pytest.mark.parametrize("update_fields", [None, ["title"]])
+def test_orm_save_checks_stored_links_despite_filtered_prefetch(
+    article, monkeypatch, django_assert_num_queries, update_fields
+):
+    from django.db.models import Prefetch
+
+    from nova.core.exceptions import NovaValidationError
+
+    monkeypatch.setattr(Article._nova_config, "pydantic_schema", Domain)
+    row = Article.objects.prefetch_related(
+        Prefetch("tags", queryset=Tag.objects.exclude(name="Nine"))
+    ).get(pk=article.pk)
+    row.title = "Draft"
+    with django_assert_num_queries(0):
+        # Standalone conversion retains its no-M2M-loading contract.
+        assert row.to_pydantic().tags == []
+    with pytest.raises(NovaValidationError):
+        row.save(update_fields=update_fields)
+    patch = to_drf_serializer(Article)(row, data={"title": "Draft"}, partial=True)
+    assert not patch.is_valid()
+    assert "non_field_errors" in patch.errors
+    assert Article.objects.get(pk=row.pk).title == "Story"
+    assert article.tags.get().pk == 9
+
+
+def test_projected_orm_row_checks_stored_links_for_omitted_columns(article, monkeypatch):
+    from nova.core.exceptions import NovaValidationError
+
+    monkeypatch.setattr(Article._nova_config, "pydantic_schema", Domain)
+    new_author = Author.objects.create(name="Editor")
+    Article.objects.filter(pk=article.pk).update(title="Draft")
+    article.author = new_author
+    with pytest.raises(NovaValidationError):
+        article.save(update_fields=["author"])
+    article.refresh_from_db()
+    assert article.title == "Draft"
+    assert article.author.name == "Writer"
+    article.tags.clear()
+    article.author = new_author
+    article.save(update_fields=["author"])
+    article.refresh_from_db()
+    assert article.author == new_author
