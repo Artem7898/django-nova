@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Container
 from contextlib import suppress
+from datetime import datetime
 from types import UnionType
 from typing import Any, Union, cast, get_args, get_origin
 
@@ -101,6 +102,11 @@ def _serialize_value(
 
     if isinstance(field, models.FileField):
         return str(value)
+
+    if isinstance(value, datetime) and field.get_internal_type() == "DateField":
+        # An aware midnight may belong to another calendar day in Django's
+        # default timezone. Project the stored date without changing the draft.
+        return field.to_python(value)
 
     return value
 

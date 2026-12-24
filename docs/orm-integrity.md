@@ -63,3 +63,9 @@
 **EN** Nova rechecks values replaced by `clean()` and mutable containers such as JSON dictionaries. Django field checks still run with `strict_validation=False`. Strict mode also reapplies the Pydantic schema. Make normalization repeatable and test the final values.
 
 **RU** Nova повторно проверяет значения, заменённые в `clean()`, и изменяемые контейнеры, например словари JSON. Проверки полей Django действуют и при `strict_validation=False`. В строгом режиме повторно применяется схема Pydantic. Убедитесь, что повторная нормализация даёт тот же результат, и проверьте итоговые значения.
+
+## D13 Calendar dates / Календарные даты
+
+**EN** Validation of a `datetime` assigned to a `DateField` uses Django's date conversion. With time zones enabled, an aware timestamp may fall on a different day in the default time zone. Send a `date` for calendar dates and use `DateTimeField` for instants.
+
+**RU** При присвоении `datetime` полю `DateField` валидация использует преобразование даты Django. При включённой поддержке часовых поясов время с указанием пояса может соответствовать другому дню в часовом поясе по умолчанию. Для календарной даты передавайте `date`, а для момента времени используйте `DateTimeField`.
