@@ -84,6 +84,92 @@ or use a full save. A rejected partial update leaves the stored row unchanged.
 `bulk_create()`, and `bulk_update()` bypass model `save()` and its validation.
 Directly calling `clean()` also omits the preceding field-conversion stage.
 
+## Saving objects loaded with only() or defer()
+
+When updating a row on the database it came from, Nova reads missing columns
+together from that database for validation. These reads do not add columns to
+Django's implicit update. The columns stay deferred even after failed validation.
+Assigning or reading a deferred field **before** calling `save()` makes it a
+loaded field. Pass `update_fields` to limit the write further.
+
+```python
+article = Article.objects.only("title").get(pk=pk)
+article.title = "Revised"
+article.save()  # A concurrent change to note is preserved.
+```
+
+A `clean()` hook may read a deferred field. If it changes an omitted value
+during an implicit partial save, Nova raises `NovaValidationError`. Load and
+save the dependent fields together. This protection does not resolve conflicting
+writes to the same loaded column. Django still determines the write for inserts,
+copies to another database and rows with no loaded updatable fields.
+
+### Сохранение после only() и defer()
+
+При обновлении объекта в исходной БД Nova одним запросом читает из неё
+недостающие поля для валидации. Эти чтения не расширяют список полей
+для записи. Поля остаются отложенными даже после ошибки валидации.
+Если до вызова `save()` прочитать отложенное поле или присвоить ему значение,
+Django считает его загруженным. Чтобы ограничить запись, укажите `update_fields`.
+
+В примере выше сохраняется только заголовок. Параллельное изменение `note`
+сохранится, даже если `clean()` прочитает это поле. Если при неявном частичном
+сохранении `clean()` изменит пропущенное поле, Nova вызовет `NovaValidationError`.
+Загрузите и сохраните связанные поля вместе. Это не устраняет конфликты записи
+в один и тот же столбец. Для вставки, копирования в другую БД и объектов без
+загруженных полей для обновления действуют правила Django.
+
+## F() and validated writes
+
+Assign concrete values to fields passed to `save()` or `asave()`. Nova checks
+the whole instance before SQL runs, including on partial saves. Django
+expressions such as `F("views") + 1` have no result to validate yet. Nova raises
+`NovaValidationError` with `details == {"views": "unsupported_expression"}`.
+This also prevents a text field from storing the expression's string
+representation when `strict_validation=False`. Declared `db_default` values
+keep their separate validation after the database resolves them.
+
+`update_or_create()` validates the values selected for the actual write.
+An expression in `defaults` is rejected on update and on insert when those
+defaults are used. Separate, concrete `create_defaults` allow insertion even
+if the unused update defaults contain an expression.
+
+To increment an existing counter atomically in the database, use Django's
+queryset API and reload any instance you want to reuse.
+
+```python
+from django.db.models import F
+
+changed = Article.objects.filter(pk=article.pk).update(views=F("views") + 1)
+if changed:
+    article.refresh_from_db(fields=["views"])
+```
+
+This bypasses model validation and save signals. Use database constraints
+and [invalidate affected cached queries](upgrade-0.7.3.md#proxy-invalidation-dn72-06)
+after commit when caching is enabled.
+
+### Выражения F() при сохранении
+
+Передавайте в `save()` и `asave()` конкретные значения. Nova проверяет весь
+объект до выполнения SQL, в том числе при частичном сохранении. Результат
+`F("views") + 1` в этот момент ещё неизвестен. Nova вызывает
+`NovaValidationError` с `details == {"views": "unsupported_expression"}`.
+При `strict_validation=False` это также предотвращает запись выражения
+в строковое поле в виде текста. Объявленные значения `db_default` по-прежнему
+проверяются после вычисления в БД.
+
+В `update_or_create()` проверяются значения, выбранные для текущей операции.
+Выражение в `defaults` вызовет ошибку при обновлении и при вставке, если для
+неё используются те же значения. При отдельных `create_defaults` с конкретными
+значениями вставка пройдёт, даже если в неиспользованных `defaults` есть выражение.
+
+В примере выше `QuerySet.update()` атомарно увеличивает счётчик, а
+`refresh_from_db()` обновляет его значение в памяти. Такой запрос обходит
+проверки модели и сигналы сохранения. Используйте ограничения БД и после
+фиксации записи [сбросьте кэш затронутых запросов](upgrade-0.7.3.md#proxy-invalidation-dn72-06),
+если кэширование включено.
+
 ## Writes across databases
 
 For `save()` and `asave()`, Nova runs Django's `unique`, `unique_together`,

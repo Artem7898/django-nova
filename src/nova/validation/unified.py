@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import models
+from django.db.models.expressions import BaseExpression
 
 from nova.core.exceptions import NovaValidationError, django_validation_details
 from nova.typing.django import get_model_pk, is_concrete_field
@@ -36,14 +37,22 @@ def _get_model_config(
     return getattr(type(instance), "_nova_config", None)
 
 
-def _check_reference_keys(instance: NovaModel) -> None:
-    """Prevent a nested schema from fetching the wrong row before field cleaning."""
+def _check_field_inputs(instance: NovaModel) -> None:
+    """Reject unsafe inputs before schema traversal or Django field conversion."""
     for field in instance._meta.concrete_fields:
-        if not isinstance(field, models.ForeignKey):
-            continue
-        # Unloaded columns haven't been supplied by the caller.
         value = vars(instance).get(field.attname)
-        if value is None or is_pending_default(field, value) or not is_integer_key_field(field):
+        if value is None or is_pending_default(field, value):
+            continue
+        # The result is unknown until SQL runs. CharField.clean() can even
+        # stringify an F() assignment when Pydantic validation is disabled.
+        if isinstance(value, (models.F, models.Q, BaseExpression)):
+            raise NovaValidationError(
+                "Model validation requires concrete values. Use QuerySet.update() "
+                "for database expressions on existing rows.",
+                details={field.name: "unsupported_expression"},
+            )
+        # A nested schema must not resolve a fractional key to a different row.
+        if not isinstance(field, models.ForeignKey) or not is_integer_key_field(field):
             continue
         try:
             integer_key(value)
@@ -115,7 +124,7 @@ def validate_database_defaults(instance: NovaModel, fields: set[str], alias: str
         for field in instance._meta.concrete_fields
     ):
         instance.refresh_from_db(using=alias, fields=fields)
-    with database.validation_database(instance, alias):
+    with database.validation_database(instance, alias, keep_deferred=True):
         _validate_pydantic(instance)
         _validate_django_fields(instance, only=fields)
 
@@ -152,7 +161,7 @@ def validate_model_instance(
         -> Unique
         -> Constraints
     """
-    _check_reference_keys(instance)
+    _check_field_inputs(instance)
     _validate_pydantic(instance)
     _validate_django_fields(instance)
     _validate_django_model(instance)
