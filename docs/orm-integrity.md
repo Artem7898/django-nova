@@ -21,3 +21,9 @@
 **EN** Generated updates write supplied columns, including values passed to `serializer.save(...)`. Django-managed timestamps and pending foreign keys may also be included. Pass server-side edits explicitly. Review signal handlers that assume a full save, since an empty set of columns skips the parent SQL update and its save signals.
 
 **RU** При обновлении через сгенерированный сериализатор записываются переданные поля, включая аргументы `serializer.save(...)`. В запись также могут попасть автоматические отметки времени и внешние ключи, полученные после присвоения связанного объекта. Явно передавайте изменения с сервера. Проверьте обработчики сигналов. При пустом наборе столбцов Django пропускает обновление родительской строки и сигналы её сохранения.
+
+## D05 Database defaults / Значения по умолчанию из БД
+
+**EN** Nova validates resolved `db_default` values against the persisted row. Unsaved changes to omitted fields stay on the Python object. Include all interdependent changes in `update_fields` and use `refresh_from_db()` when you need the stored state.
+
+**RU** Nova проверяет вычисленные значения `db_default` с учётом фактически записанной строки. Несохранённые изменения пропущенных полей остаются в объекте Python. Включайте все взаимозависимые изменения в `update_fields`. Для чтения сохранённого состояния используйте `refresh_from_db()`.

@@ -6,7 +6,7 @@ from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models.expressions import DatabaseDefault
 from django.db.models.functions import Now
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from nova import NovaConfig, NovaModel, TypedField
 from nova.core.exceptions import NovaValidationError
@@ -130,3 +130,32 @@ def test_rechecking_a_database_default_preserves_deferred_fields(explicit):
     item.count = 3
     item.save()
     assert rows.values_list("count", "preferred").get() == (3, 9)
+
+
+@pytest.mark.django_db
+def test_partial_default_uses_persisted_limit_without_discarding_draft(monkeypatch):
+    class Bounded(BaseModel):
+        count: int | None = None
+        preferred: int
+
+        @model_validator(mode="after")
+        def check_limit(self):
+            if self.count is not None and self.count > self.preferred:
+                raise ValueError("Over limit")
+            return self
+
+    monkeypatch.setattr(DefaultCounter, "_nova_config", NovaConfig(pydantic_schema=Bounded))
+    item = DefaultCounter.objects.create(count=1, preferred=3)
+    item.preferred = 10
+    item.count = DefaultCounter().count
+
+    with pytest.raises(NovaValidationError):
+        item.save(update_fields=["count"])
+    assert DefaultCounter.objects.values_list("count", "preferred").get() == (1, 3)
+    assert item.preferred == 10
+
+    DefaultCounter.objects.update(preferred=8)
+    item.count = DefaultCounter().count
+    item.save(update_fields=["count"])
+    assert (item.count, item.preferred) == (7, 10)
+    assert DefaultCounter.objects.values_list("count", "preferred").get() == (7, 8)
