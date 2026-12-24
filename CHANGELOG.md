@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Generated DRF serializers return HTTP 400 for rejected model saves, including
+  list and many-to-many writes. See [save errors](docs/drf.md).
+- При отказе валидации модели сгенерированные сериализаторы DRF возвращают
+  HTTP 400, в том числе для списков и связей M2M. См. [ошибки сохранения](docs/drf.md).
+
 - Validation reads during `save()` and `asave()` no longer overwrite concurrent
   changes to deferred columns. Load fields changed by `clean()` before saving.
 - При `save()` и `asave()` чтение отложенных полей для валидации больше

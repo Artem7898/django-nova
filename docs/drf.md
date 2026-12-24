@@ -122,10 +122,42 @@ contain stored data. Database exceptions still propagate.
 данные из БД, поэтому в ответ он не попадает. Исключения БД передаются
 вызывающему коду без изменений.
 
-An ORM `NovaValidationError` raised later by `save()` is not automatically
-translated into a DRF exception. Applications must choose how to expose these
-save-time errors. Database exceptions and errors in custom hooks likewise retain
-their normal handling requirements.
+### Save-time validation / Валидация при сохранении
+
+A generated serializer can pass `is_valid()` and still fail in `Model.clean()`.
+During `serializer.save()`, a Nova validation failure now raises a DRF
+`ValidationError`. The standard DRF handler returns HTTP 400 with a safe
+field error such as `{"title": ["Invalid value (invalid)."]}`. Unprojected
+fields and failures without a field use `NON_FIELD_ERRORS_KEY`. Custom error
+messages and codes stay out of the response. A rejected write rolls back
+on the write database, including any earlier items in a `many=True` create.
+Use `transaction.on_commit()` for external effects.
+
+Existing callers can continue catching `NovaValidationError` and reading
+`.details`. DRF callers can catch `rest_framework.exceptions.ValidationError`
+and inspect `.detail` or `.get_codes()`. The same exception matches both
+handlers, so review their order if your application handles them differently.
+Read save errors from the exception. `serializer.errors` describes the earlier
+`is_valid()` check. Direct ORM saves, database errors and exceptions from
+post-commit callbacks retain their own handling.
+
+После успешного `is_valid()` модель всё ещё может отклонить данные в
+`Model.clean()`. Если во время `serializer.save()` сгенерированный
+сериализатор получает ошибку валидации Nova, стандартный обработчик DRF
+возвращает HTTP 400. Например, клиент получит
+`{"title": ["Invalid value (invalid)."]}`. Для скрытых полей и ошибок
+без привязки к полю используется `NON_FIELD_ERRORS_KEY`. Произвольные
+сообщения и коды валидаторов в ответ не попадают. При отказе транзакция
+откатывается в БД записи, включая предыдущие элементы пакета `many=True`.
+Внешние действия планируйте через `transaction.on_commit()`.
+
+Существующий код может продолжать перехватывать `NovaValidationError`
+и читать `.details`. В DRF доступен также перехват
+`rest_framework.exceptions.ValidationError` с `.detail` и `.get_codes()`.
+Оба обработчика подходят для одного исключения, поэтому проверьте их порядок.
+Читайте ошибку сохранения из исключения. В `serializer.errors` остаётся
+результат `is_valid()`. Прямой вызов ORM, ошибки БД и исключения из
+обработчиков после фиксации транзакции сохраняют прежнее поведение.
 
 The adapter validates Pydantic transformations but does not automatically write
 the transformed Pydantic model back to Django. Persisted values follow DRF
@@ -136,8 +168,8 @@ The 0.6.6 [cross-adapter invoice suite](cross-adapter-validation.md)
 demonstrates an application-owned normalization boundary shared with document
 import and a domain service. Its view normalizes supplied fields before the
 generated serializer, preserves omission/null, and translates save-time errors
-for that test application. These policies are not added to Nova's generated
-serializer or global exception handling.
+for that test application. Its custom response format remains local to the
+application. No global exception handler is required.
 
 The [Persistence Safety example](persistence-safety.md) adds a separate
 application service with transactions and row locks. Generated serializers
@@ -318,8 +350,8 @@ Its canary stores USD while the callable default returns EUR, then patches a
 different field. It checks unchanged omitted values, default call counts, and
 the candidate passed to real Pydantic validation at both the adapter and ORM
 boundaries. Rejected updates compare the entire database row, including fields
-that were valid in the same request. Save-time `NovaValidationError` propagation
-remains unchanged; these tests do not introduce an HTTP exception handler.
+that were valid in the same request. A rejected `Model.clean()` now returns HTTP
+400 through the built-in DRF exception handler, with the whole row unchanged.
 
 The 0.6.6 extension creates an invoice through POST using a counted USD
 default and commits it before installing a separate EUR default. It repeats the

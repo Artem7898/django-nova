@@ -32,6 +32,11 @@ _DJANGO_ERROR_CODES = frozenset(
 )
 
 
+def django_validation_code(code: object) -> str:
+    """Keep only standard codes that cannot contain input from custom validators."""
+    return code if type(code) is str and code in _DJANGO_ERROR_CODES else "invalid"
+
+
 def django_validation_details(
     exc: Exception, *, fields: Collection[str] = (), fallback: str = "non_field_errors"
 ) -> dict[str, str]:
@@ -43,9 +48,7 @@ def django_validation_details(
     for name, failures in errors.items():
         key = name if type(name) is str and name in fields else fallback
         code = failures[0].code if failures else None
-        details.setdefault(
-            key, code if type(code) is str and code in _DJANGO_ERROR_CODES else "invalid"
-        )
+        details.setdefault(key, django_validation_code(code))
     return details or {fallback: "invalid"}
 
 
