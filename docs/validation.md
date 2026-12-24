@@ -540,9 +540,9 @@ and `limit_choices_to`. Both validation passes of a partial save use the same
 destination. An explicit `using=` overrides the write router.
 
 Custom field overrides of `clean()` or `validate()` keep their own validation
-path. Queries in custom validators and nested schema reads also keep their
-normal routing. Select the database explicitly in application queries when
-they need to follow the write.
+path. Nova reads persisted nested foreign keys on the write database during
+save validation. Queries issued by your own validators follow their normal
+routing. Select the database explicitly when they need to follow the write.
 
 При вызове `save()` или `asave()` Nova проверяет стандартные связи Django
 `ForeignKey` и `OneToOneField` в базе записи с учётом `to_field` и
@@ -550,6 +550,26 @@ they need to follow the write.
 базу. Явный параметр `using=` имеет приоритет перед роутером записи.
 
 Если у поля переопределён метод `clean()` или `validate()`, проверкой
-управляет само поле. Запросы в пользовательских валидаторах и чтение
-данных для вложенных схем сохраняют обычную маршрутизацию. Если запрос
-приложения должен обращаться к базе записи, укажите её явно.
+управляет само поле. При проверке перед сохранением Nova читает связанные
+объекты для вложенных схем из БД записи. Запросы пользовательских валидаторов
+сохраняют обычную маршрутизацию. Для обращения к БД записи укажите её явно.
+
+### Avoiding duplicate foreign key queries / Устранение повторных запросов по внешнему ключу
+
+For a standard foreign key or one-to-one field backed by a database constraint,
+a nested schema already reads the related row from the write database. Nova
+reuses that lookup for the existence check in the same validation pass. For
+example, a simple update with one nested owner now issues one `SELECT` and one
+`UPDATE`. A previously loaded `select_related()` object can be stale and is
+still checked against the writer. A changed key, custom manager or field,
+`limit_choices_to` restrictions or `db_constraint=False` can require a separate
+query. Field validators still run.
+
+Для стандартного внешнего ключа или связи один-к-одному с ограничением в БД
+Nova использует результат чтения вложенного объекта из БД записи для проверки
+его существования в рамках той же валидации. Например, при простом обновлении
+с одним вложенным владельцем выполняются один `SELECT` и один `UPDATE`.
+Объект из `select_related()` может устареть, поэтому чтение из БД записи
+сохраняется. При смене ключа, нестандартном менеджере или поле, ограничениях
+`limit_choices_to` или `db_constraint=False` возможен отдельный запрос.
+Валидаторы поля продолжают работать.

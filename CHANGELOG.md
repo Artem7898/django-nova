@@ -38,6 +38,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   связей M2M, результатов `clean()`, дат, псевдонимов и совпадений ключей
   JSON. Перед обновлением прочитайте [руководство по переходу](docs/orm-integrity.md).
 
+### Performance
+
+- A nested schema reuses a fresh foreign key lookup on the write database
+  for a matching unrestricted existence check within one validation pass.
+- При проверке вложенной схемы Nova повторно использует результат чтения
+  связанной строки из БД записи для проверки существования без дополнительных
+  условий в рамках одного прохода валидации.
+
 ## [0.7.3] - 2026-12-23
 
 ### Security

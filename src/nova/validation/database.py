@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Collection, Generator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import TYPE_CHECKING, Any, Protocol, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, cast
 
 from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
 from django.db import connections, models
@@ -39,9 +39,13 @@ class _Constraint(Protocol):
     ) -> None: ...
 
 
-_target: ContextVar[tuple[models.Model, str] | None] = ContextVar(
-    "nova_validation_db", default=None
-)
+class _ValidationTarget(NamedTuple):
+    instance: models.Model
+    alias: str
+    loaded_keys: dict[str, object]
+
+
+_target: ContextVar[_ValidationTarget | None] = ContextVar("nova_validation_db", default=None)
 
 
 @contextmanager
@@ -70,13 +74,15 @@ def validation_database(
             and field.attname not in requested
         }
 
-    token = _target.set((instance, alias))
+    target = _ValidationTarget(instance, alias, {})
+    token = _target.set(target)
     try:
         if deferred:
             # Avoid one descriptor lookup per column through the read router.
             instance.refresh_from_db(using=alias, fields=deferred)
         yield temporary
     finally:
+        target.loaded_keys.clear()
         _target.reset(token)
         if deferred and source != alias:
             # refresh_from_db() changes the alias, even if validation fails.
@@ -94,7 +100,33 @@ def validation_database(
 
 def validation_alias(instance: models.Model) -> str | None:
     target = _target.get()
-    return target[1] if target is not None and target[0] is instance else None
+    return target.alias if target is not None and target.instance is instance else None
+
+
+def record_loaded_key(
+    instance: models.Model, fk: models.ForeignKey[Any, Any], alias: str, key: object
+) -> None:
+    """Record a successful writer lookup for this validation pass only."""
+    target = _target.get()
+    if target is not None and target.instance is instance and target.alias == alias:
+        target.loaded_keys[fk.attname] = key
+
+
+def _already_loaded(fk: models.ForeignKey[Any, Any], value: Any) -> bool:
+    # Only the exact same unrestricted lookup can replace exists(). Leave
+    # custom fields, filtered managers and choice restrictions untouched.
+    target = _target.get()
+    if target is None:
+        return False
+    key = target.loaded_keys.pop(fk.attname, None)
+    return (
+        type(key) is type(value)
+        and key == value
+        and type(fk) in (models.ForeignKey, models.OneToOneField)
+        and getattr(fk, "db_constraint", False) is True
+        and not fk.remote_field.limit_choices_to
+        and type(fk.remote_field.model._base_manager) is models.Manager
+    )
 
 
 def clean_field(instance: models.Model, field: ConcreteFieldProtocol, value: Any) -> Any:
@@ -114,7 +146,7 @@ def clean_field(instance: models.Model, field: ConcreteFieldProtocol, value: Any
     remote = fk.remote_field
     if not remote.parent_link:
         super(models.ForeignKey, fk).validate(value, instance)
-        if value is not None:
+        if value is not None and not _already_loaded(fk, value):
             manager = remote.model._base_manager.db_manager(alias)
             matches = manager.using(alias).filter(**{remote.field_name or "pk": value})
             if not matches.complex_filter(fk.get_limit_choices_to()).exists():
