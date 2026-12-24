@@ -47,6 +47,7 @@ nav:
   - Application use: adoption.md
   - Guides:
       - Validation and serialization: validation.md
+      - ORM and DRF migration guide: orm-integrity.md
       - Architecture: architecture.md
       - Caching: caching.md
       - Tasks: tasks.md

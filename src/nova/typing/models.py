@@ -234,6 +234,19 @@ class NovaModel(database.ValidationModel):
         # Mirror Django's reassignment before validating either write candidate.
         if update_fields is not None:
             update_fields = tuple(update_fields)
+        elif not force_insert and not self._state.adding and self.get_deferred_fields():
+            # Django falls back to a full write for PK-only rows and for
+            # transfers between databases. Neither may replay a replica.
+            primary = getattr(self._meta, "pk_fields", (get_model_pk(type(self)),))
+            loaded = tuple(
+                field.attname
+                for field in self._meta.concrete_fields
+                if field not in primary and not field.generated and field.attname in vars(self)
+            )
+            if not loaded:
+                raise NovaValidationError("A deferred update requires a loaded non-key field.")
+            if self._state.db != db:
+                update_fields = loaded
         defaults: set[str] = set()
         for field in self._meta.concrete_fields:
             if (

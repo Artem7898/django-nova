@@ -53,9 +53,10 @@ def validation_database(
     update_fields: Collection[str] | None = None,
 ) -> Generator[set[str]]:
     """Bind validation to the writer and isolate columns read only by validation."""
+    source = instance._state.db
     deferred: set[str] = (
         instance.get_deferred_fields()
-        if not instance._state.adding and instance._state.db == alias
+        if not instance._state.adding and (source == alias or keep_deferred)
         else set()
     )
     temporary = set[str]()
@@ -77,6 +78,10 @@ def validation_database(
         yield temporary
     finally:
         _target.reset(token)
+        if deferred and source != alias:
+            # refresh_from_db() changes the alias, even if validation fails.
+            # Only a successful save should move the instance to the writer.
+            instance._state.db = source
         # Let Django infer its normal UPDATE from the original projection. Restore
         # it on failure too, so a retry cannot write a stale validation read.
         if temporary:

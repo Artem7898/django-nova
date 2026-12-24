@@ -654,3 +654,52 @@ def test_deferred_scalars_are_validated_on_the_write_database(records):
     assert not unexpected.captured_queries
     assert row.get_deferred_fields() == deferred
     assert rows.get().section == "revision"
+
+
+@pytest.mark.parametrize("invalid_replica", [False, True])
+@override_settings(DATABASE_ROUTERS=[WriterRouter()])
+def test_pk_only_save_never_reloads_a_replica_for_a_full_update(records, invalid_replica):
+    record, _ = records
+    writer = record.objects.using(OTHER)
+    writer.create(pk=1, **values("current"))
+    replica = record.objects.using("default")
+    replica.create(pk=1, **values("stale"))
+    if invalid_replica:
+        replica.update(code="")
+
+    row = writer.only("pk").get()
+    with (
+        CaptureQueriesContext(connection) as reads,
+        CaptureQueriesContext(connections[OTHER]) as writes,
+        pytest.raises(NovaValidationError, match="loaded"),
+    ):
+        row.save()
+    assert not reads.captured_queries
+    assert not any(q["sql"].startswith("UPDATE") for q in writes)
+    assert writer.get().code == "current"
+
+    row.section = "edited"
+    row.save()
+    assert writer.values_list("code", "section").get() == ("current", "edited")
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+@override_settings(DATABASE_ROUTERS=[WriterRouter()])
+def test_deferred_replica_edit_uses_only_selected_fields_on_the_writer(records, explicit):
+    record, _ = records
+    writer = record.objects.using(OTHER)
+    writer.create(pk=1, **values("current"))
+    replica = record.objects.using("default")
+    replica.create(pk=1, **values("stale"))
+    row = replica.only("section").get()
+    row.section = "edited"
+    deferred = row.get_deferred_fields()
+
+    with CaptureQueriesContext(connection) as reads:
+        row.save(update_fields=["section"] if explicit else None)
+
+    assert not reads.captured_queries
+    assert row.get_deferred_fields() == deferred
+    assert row._state.db == OTHER
+    assert writer.values_list("code", "section").get() == ("current", "edited")
+    assert replica.get().code == "stale"
