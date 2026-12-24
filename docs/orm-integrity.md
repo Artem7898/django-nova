@@ -9,7 +9,7 @@ a row. Test how clients handle [HTTP 400 responses](drf.md#validation-and-persis
 when the model rejects a write.
 
 **RU** Миграция БД не требуется. Заранее загрузите поля, которые меняет
-`clean()`. При [обновлениях с F()](validation.md#выражения-f-при-сохранении)
+`clean()`. При [обновлениях с F()](validation.md#f-and-validated-writes)
 передайте конкретные значения в `create_defaults`, если `update_or_create()`
 может создать строку. Проверьте, как клиенты обрабатывают
 [ответ HTTP 400](drf.md#validation-and-persistence) при отказе модели сохранить данные.
