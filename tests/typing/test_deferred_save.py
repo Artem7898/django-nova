@@ -147,3 +147,60 @@ def test_deferred_values_are_loaded_once_and_an_explicit_target_is_kept(drafts):
     item.save(update_fields=["note"])
     assert item.get_deferred_fields() == {"views"}
     assert item.note == "original"
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("rule", ["schema", "clean"])
+@pytest.mark.parametrize("new_limit", [4, 9])
+def test_deferred_edits_check_the_committed_limit(drafts, monkeypatch, rule, new_limit):
+    from django.core.exceptions import ValidationError
+    from pydantic import BaseModel, model_validator
+
+    class Limit(BaseModel):
+        title: str
+        views: int
+
+        @model_validator(mode="after")
+        def validate_views(self):
+            if self.views > int(self.title):
+                raise ValueError("over limit")
+            return self
+
+    def check_limit(self):
+        if self.views > int(self.title):
+            raise ValidationError("over limit")
+
+    if rule == "schema":
+        monkeypatch.setattr(Draft, "_nova_config", NovaConfig(pydantic_schema=Limit))
+    else:
+        monkeypatch.setattr(Draft, "clean", check_limit)
+    drafts.update(title="10")
+    item = drafts.only("views").get()
+    item.views = 7
+
+    def change_limit():
+        try:
+            return Draft.objects.filter(pk=item.pk).update(title=str(new_limit))
+        finally:
+            connection.close()
+
+    def before_write(sender, **kwargs):
+        # Both individual changes are valid against the original row.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            assert pool.submit(change_limit).result(timeout=10) == 1
+
+    pre_save.connect(before_write, sender=Draft)
+    try:
+        if new_limit < 7:
+            with pytest.raises(NovaValidationError):
+                item.save()
+        else:
+            item.save()
+    finally:
+        pre_save.disconnect(before_write, sender=Draft)
+
+    assert drafts.values_list("views", "title").get() == (
+        3 if new_limit < 7 else 7,
+        str(new_limit),
+    )
+    assert item.get_deferred_fields() == {"note", "title"}

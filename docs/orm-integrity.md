@@ -9,3 +9,9 @@
 **EN** Calling `save()` on a deferred row loaded with only its primary key raises `NovaValidationError`. Assign a field first and use `save(update_fields=["title"])` to limit the write. When reading from a replica, Nova fetches missing values for validation from the write database. Already loaded fields can still be stale.
 
 **RU** Если у объекта с отложенными полями загружен только первичный ключ, вызов `save()` вызывает `NovaValidationError`. Сначала присвойте значение полю и ограничьте запись через `save(update_fields=["title"])`. Если объект получен с реплики, Nova читает недостающие для проверки значения из БД записи. Уже загруженные поля могут устареть.
+
+## D04 Concurrent changes / Конкурентные изменения
+
+**EN** For implicit partial saves with a Pydantic schema or a custom model `clean()`, Nova checks whether omitted values changed during the write. If the resulting row fails validation, the transaction rolls back. Reload the row and reapply the intended edit. Schedule external effects with `transaction.on_commit()`.
+
+**RU** При неявном частичном сохранении модели со схемой Pydantic или собственным методом `clean()` Nova проверяет, изменились ли пропущенные значения за время записи. Если итоговая строка нарушает правила, транзакция откатывается. Перечитайте строку и заново примените нужную правку. Внешние действия планируйте через `transaction.on_commit()`.

@@ -310,22 +310,47 @@ class NovaModel(database.ValidationModel):
                     with suppress(Exception):
                         val_span.set_attribute("validation.passed", True)
 
-            super().save(
-                force_insert=force_insert,
-                force_update=force_update,
-                using=db,
-                update_fields=update_fields,
+            # A concurrent change to an omitted column can invalidate a
+            # cross-field rule between validation and the implicit UPDATE.
+            # Start the transaction at the write so the validation read does
+            # not hold a SQLite read lock while another connection commits.
+            recheck = before is not None and (
+                self._nova_config.pydantic_schema is not None
+                or type(self).clean is not database.ValidationModel.clean
             )
+            with transaction.atomic(using=db) if recheck else nullcontext():
+                super().save(
+                    force_insert=force_insert,
+                    force_update=force_update,
+                    using=db,
+                    update_fields=update_fields,
+                )
 
-            if defaults:
-                from nova.validation.unified import validate_database_defaults
+                if defaults:
+                    from nova.validation.unified import validate_database_defaults
 
-                validate_database_defaults(self, defaults, db)
+                    validate_database_defaults(self, defaults, db)
+
+                if recheck:
+                    self._check_deferred_write(db, temporary, before)
 
             # In autocommit the write may already be durable.
             if span is not None:
                 with suppress(Exception):
                     span.set_attribute("nova.validation.time_ms", val_time)
+
+    def _check_deferred_write(
+        self, db: str, deferred: set[str], before: dict[str, object] | None
+    ) -> None:
+        """The UPDATE holds a write lock. Recheck only if an omitted value changed."""
+        stored = type(self)._base_manager.using(db).get(pk=self.pk)
+        if stored._partial_update_values(deferred) == before:
+            return
+        original = stored._partial_update_values()
+        with database.validation_database(stored, db):
+            stored._run_validation()
+        if stored._partial_update_values() != original:
+            raise NovaValidationError("Partial update requires a full save after cleaning.")
 
     def _validate_partial_update(self, db: str, update_fields: Sequence[str]) -> None:
         """Validate the row Django will write while holding its write-side lock."""
