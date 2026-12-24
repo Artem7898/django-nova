@@ -57,3 +57,9 @@
 **EN** Nova rejects ambiguous input keys shared by schema fields, including direct string alternatives in `AliasChoices`. Give each field a distinct input key. Use `serialization_alias` if only the output name needs to change. Pydantic versions before 2.11 ignore `validate_by_alias=False`, so Nova still checks aliases on those versions.
 
 **RU** Nova отклоняет неоднозначные входные ключи, которые могут использовать несколько полей схемы, включая строковые варианты в `AliasChoices`. Назначьте каждому полю отдельный входной ключ. Для переименования только на выходе используйте `serialization_alias`. Версии Pydantic до 2.11 игнорируют `validate_by_alias=False`, поэтому Nova продолжает проверять псевдонимы на этих версиях.
+
+## D09 Values modified by clean() / Изменения в clean()
+
+**EN** Nova rechecks values replaced by `clean()` and mutable containers such as JSON dictionaries. Django field checks still run with `strict_validation=False`. Strict mode also reapplies the Pydantic schema. Make normalization repeatable and test the final values.
+
+**RU** Nova повторно проверяет значения, заменённые в `clean()`, и изменяемые контейнеры, например словари JSON. Проверки полей Django действуют и при `strict_validation=False`. В строгом режиме повторно применяется схема Pydantic. Убедитесь, что повторная нормализация даёт тот же результат, и проверьте итоговые значения.

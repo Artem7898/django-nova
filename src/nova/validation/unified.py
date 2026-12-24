@@ -135,7 +135,22 @@ def _validate_django_model(instance: NovaModel) -> None:
     """Preserve validation order and identify the failing stage without echoing inputs."""
     stage = "model"
     try:
+        custom_clean = type(instance).clean is not models.Model.clean or "clean" in vars(instance)
+        before = vars(instance).copy() if custom_clean else None
         instance.clean()
+        if before is not None:
+            # Assignment replaces the value, but containers can be edited in
+            # place. Recheck both without running the model hook a second time.
+            changed = {
+                field.attname
+                for field in instance._meta.concrete_fields
+                if before.get(field.attname) is not vars(instance).get(field.attname)
+                or isinstance(before.get(field.attname), (dict, list, set, bytearray))
+            }
+            if changed:
+                _check_field_inputs(instance)
+                _validate_django_fields(instance, only=changed)
+                _validate_pydantic(instance)
         stage = "uniqueness"
         instance.validate_unique()
         stage = "constraint"
