@@ -530,6 +530,16 @@ def to_drf_serializer(model_cls: type[NovaModel]) -> type[Any]:
 
     meta: dict[str, Any] = {"model": model_cls, "fields": serializer_fields}
     checks = _m2m_checks(model_cls, serializer_fields, serializers_module, meta, validate)
+    if "list_serializer_class" not in meta:
+        # The M2M adapter already wraps its list save and link validation.
+        # Scalar/FK batches need the same rollback guarantee for ORM failures.
+        def save_many(self: Any, **kwargs: Any) -> Any:
+            with transaction.atomic(using=router.db_for_write(model_cls)):
+                return serializers_module.ListSerializer.save(self, **kwargs)
+
+        meta["list_serializer_class"] = type(
+            "NovaListSerializer", (serializers_module.ListSerializer,), {"save": save_many}
+        )
     meta_class = type("Meta", (), meta)
 
     serializer_class = type(

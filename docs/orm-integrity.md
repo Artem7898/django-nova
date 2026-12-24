@@ -75,3 +75,9 @@
 **EN** Inserts and full or deferred saves reject duplicate JSON keys after encoding, including nested objects. For example, integer `1` and string `"1"` encode to the same key. Check for collisions before converting keys to strings, then resolve conflicting values explicitly.
 
 **RU** При вставке и сохранении полностью или частично загруженной модели Nova отклоняет дублирующиеся после кодирования ключи JSON, включая вложенные объекты. Например, число `1` и строка `"1"` дают одинаковый ключ. Проверьте совпадения до преобразования ключей в строки и явно разрешите конфликты значений.
+
+## D11 Atomic batch creation / Атомарное создание записей
+
+**EN** Generated `many=True` creates run in a transaction on the write database. A failure in a later item rolls back earlier inserts in that transaction. Retry the whole batch after correction. If partial success is required, submit independent operations. External services and file storage need separate handling.
+
+**RU** При создании через сгенерированный сериализатор с `many=True` пакет записывается в одной транзакции в БД записи. Ошибка следующего элемента откатывает предыдущие вставки этой транзакции. После исправления повторите весь пакет. Если нужен частичный успех, отправляйте независимые операции. Внешние сервисы и файловое хранилище требуют отдельной обработки.
