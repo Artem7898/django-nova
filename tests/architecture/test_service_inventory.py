@@ -58,34 +58,21 @@ def test_service_check_requires_current_snapshot_and_badge(tmp_path, monkeypatch
     assert calls == [("generate_status.py", ["--check"]), ("update_badge.py", ["--check"])]
 
 
-def test_only_strict_executed_xfails_with_a_reason_are_expected():
-    options = {"reason": "known", "strict": True, "raises": ValueError}
-    reason = check_service_tests.strict_xfail_reason
-
-    assert reason(pytest.mark.xfail(**options).mark) == "known"
-    assert reason(pytest.mark.xfail(False, **options).mark) is None
-    for override in ({"strict": False}, {"reason": ""}, {"raises": None}, {"run": False}):
-        assert reason(pytest.mark.xfail(**(options | override)).mark) is None
-
-
-def test_service_report_rejects_mislabelled_xfails(tmp_path, monkeypatch):
-    expected = Counter({("a", "broken", "known"): 1, ("a", "normal"): 1})
+@pytest.mark.parametrize(
+    ("outcome", "reason"),
+    [
+        ('<skipped type="pytest.skip" message="skipped"/>', "Unexpected skips"),
+        ('<skipped type="pytest.xfail" message="known"/>', "Unexpected skips"),
+        ('<failure message="XPASS(strict)"/>', "Failed service"),
+    ],
+)
+def test_service_report_requires_a_pass_for_every_case(tmp_path, monkeypatch, outcome, reason):
+    expected = Counter({("a", "normal"): 1})
     monkeypatch.setattr(check_service_tests, "collect_cases", lambda: expected)
     report = tmp_path / "cases.xml"
-    xfail = '<skipped type="pytest.xfail" message="known"/>'
+    report.write_text(
+        f'<testsuite><testcase classname="a" name="normal">{outcome}</testcase></testsuite>'
+    )
 
-    def verify(broken, normal=""):
-        report.write_text(
-            f'<testsuite><testcase classname="a" name="broken">{broken}</testcase>'
-            f'<testcase classname="a" name="normal">{normal}</testcase></testsuite>'
-        )
+    with pytest.raises(SystemExit, match=reason):
         check_service_tests.check_report(report)
-
-    verify(xfail)
-    for broken, normal in [("", ""), ("", xfail), (xfail.replace("known", "different"), "")]:
-        with pytest.raises(SystemExit, match="inventory mismatch"):
-            verify(broken, normal)
-    with pytest.raises(SystemExit, match="Unexpected skips"):
-        verify('<skipped type="pytest.skip" message="known"/>')
-    with pytest.raises(SystemExit, match="Failed service"):
-        verify('<failure message="XPASS(strict)"/>')

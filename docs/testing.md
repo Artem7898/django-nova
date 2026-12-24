@@ -31,20 +31,14 @@ environment for normal development and the latest security patches for deploymen
 The PostgreSQL job collects the full suite again using the same Django settings.
 It compares every test class and name in JUnit, including parameter IDs and
 repeated cases. A filtered run, duplicate in place of a missing test, failure or
-skip fails this check. A known failure must run and match an unconditional
-`xfail(strict=True, raises=..., reason=...)` by test ID and reason. An
-unexpected pass fails the job. The same command verifies `STATUS.md` and the README
+skip fails this check. The same command verifies `STATUS.md` and the README
 badge against the service run's `coverage.xml`. Refresh both from a complete
 service run when coverage changes.
 
 В задании PostgreSQL проверка повторно собирает весь набор тестов с теми же
 настройками Django. Состав отчёта JUnit должен совпасть по именам классов,
 тестов, параметрам и числу повторений. Выборочный запуск, замена пропущенного
-теста дубликатом, ошибки и пропуски не проходят проверку. Известный дефект
-должен воспроизводиться в тесте с безусловной меткой
-`xfail(strict=True, raises=..., reason=...)`. Идентификатор теста и причина
-в отчёте должны совпадать с объявленными. Неожиданный успех такого теста
-останавливает проверку. Эта же команда
+теста дубликатом, ошибки и пропуски не проходят проверку. Эта же команда
 сверяет `STATUS.md` и бейдж README с файлом `coverage.xml`. При изменении
 покрытия обновляйте оба файла по результатам полного прогона с сервисами.
 
