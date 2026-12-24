@@ -11,10 +11,10 @@
         <link rel="canonical" href="https://artem7898.github.io/django-nova/orm-integrity/">
       
       
-        <link rel="prev" href="../validation/">
+        <link rel="prev" href="../installation/">
       
       
-        <link rel="next" href="../architecture/">
+        <link rel="next" href="../upgrade-0.7.3/">
       
       
         
@@ -25,7 +25,7 @@
     
     
       
-        <title>ORM and DRF migration guide - Django Nova</title>
+        <title>Upgrading to 0.7.4 (ORM and DRF) - Django Nova</title>
       
     
     
@@ -104,7 +104,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              ORM and DRF migration guide
+              Upgrading to 0.7.4 (ORM and DRF)
             
           </span>
         </div>
@@ -275,283 +275,6 @@
       
   
   
-  
-  
-    <li class="md-nav__item">
-      <a href="../upgrade-0.7.3/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Upgrading to 0.7.3
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-    
-      
-      
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../upgrade-0.7.2/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Upgrading to 0.7.2
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-    
-      
-      
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../upgrade-0.7.1/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Upgrading to 0.7.1
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-    
-      
-      
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../upgrade-0.7/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Upgrading to 0.7.0
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-    
-      
-      
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../quickstart/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Dogfooding demo
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-    
-      
-      
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../adoption/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Application use
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-    
-      
-      
-  
-  
-    
-  
-  
-  
-    
-    
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-    
-    
-    
-    
-    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
-      
-        
-        
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9" checked>
-        
-          
-          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="0">
-            
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Guides
-  
-
-    
-  </span>
-  
-  
-
-            <span class="md-nav__icon md-icon"></span>
-          </label>
-        
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_9">
-            <span class="md-nav__icon md-icon"></span>
-            
-  
-    Guides
-  
-
-          </label>
-          <ul class="md-nav__list" data-md-scrollfix>
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../validation/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Validation and serialization
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
     
   
   
@@ -571,7 +294,7 @@
   <span class="md-ellipsis">
     
   
-    ORM and DRF migration guide
+    Upgrading to 0.7.4 (ORM and DRF)
   
 
     
@@ -589,7 +312,7 @@
   <span class="md-ellipsis">
     
   
-    ORM and DRF migration guide
+    Upgrading to 0.7.4 (ORM and DRF)
   
 
     
@@ -613,6 +336,17 @@
       Table of contents
     </label>
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#upgrading-to-074-074" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Upgrading to 0.7.4 / Переход на 0.7.4
+      
+    </span>
+  </a>
+  
+</li>
       
         <li class="md-nav__item">
   <a href="#d14-deferred-fields-and-replicas" class="md-nav__link">
@@ -800,6 +534,280 @@
   
 </nav>
       
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../upgrade-0.7.3/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Upgrading to 0.7.3
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../upgrade-0.7.2/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Upgrading to 0.7.2
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../upgrade-0.7.1/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Upgrading to 0.7.1
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../upgrade-0.7/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Upgrading to 0.7.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dogfooding demo
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adoption/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Application use
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_10" >
+        
+          
+          <label class="md-nav__link" for="__nav_10" id="__nav_10_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_10_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_10">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../validation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Validation and serialization
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -1320,10 +1328,10 @@
         
           
         
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_11" >
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_12" >
         
           
-          <label class="md-nav__link" for="__nav_11" id="__nav_11_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_12" id="__nav_12_label" tabindex="0">
             
   
   
@@ -1341,8 +1349,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_11_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_11">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_12_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_12">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1582,6 +1590,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#upgrading-to-074-074" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Upgrading to 0.7.4 / Переход на 0.7.4
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#d14-deferred-fields-and-replicas" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1784,6 +1803,17 @@
 
 
 <h1 id="migrating-orm-and-drf-writes-orm-drf">Migrating ORM and DRF writes / Переход на новые правила записи ORM и DRF</h1>
+<h2 id="upgrading-to-074-074">Upgrading to 0.7.4 / Переход на 0.7.4</h2>
+<p><strong>EN</strong> No database migration is required. Load the fields that <code>clean()</code> changes
+before saving a deferred instance. For <a href="../validation/#f-and-validated-writes">validated F() updates</a>,
+pass concrete values in <code>create_defaults</code> if <code>update_or_create()</code> might insert
+a row. Test how clients handle <a href="../drf/#validation-and-persistence">HTTP 400 responses</a>
+when the model rejects a write.</p>
+<p><strong>RU</strong> Миграция БД не требуется. Заранее загрузите поля, которые меняет
+<code>clean()</code>. При <a href="../validation/#f-and-validated-writes">обновлениях с F()</a>
+передайте конкретные значения в <code>create_defaults</code>, если <code>update_or_create()</code>
+может создать строку. Проверьте, как клиенты обрабатывают
+<a href="../drf/#validation-and-persistence">ответ HTTP 400</a> при отказе модели сохранить данные.</p>
 <p><strong>EN</strong> These changes affect <code>NovaModel.save()</code> and serializers generated by <code>to_drf_serializer()</code>. Test both validation and persistence against your write database. A successful <code>is_valid()</code> can still be followed by a rejected write.</p>
 <p><strong>RU</strong> Изменения касаются <code>NovaModel.save()</code> и сериализаторов, созданных через <code>to_drf_serializer()</code>. Проверяйте и валидацию, и сохранение на той БД, куда приложение пишет данные. Даже после успешного <code>is_valid()</code> запись может быть отклонена.</p>
 <h2 id="d14-deferred-fields-and-replicas">D14 Deferred fields and replicas / Отложенные поля и реплики</h2>
