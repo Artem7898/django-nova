@@ -767,6 +767,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#save-time-validation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Save-time validation / Валидация при сохранении
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#related-objects-that-change-before-a-patch" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1539,6 +1550,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#save-time-validation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Save-time validation / Валидация при сохранении
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#related-objects-that-change-before-a-patch" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1774,10 +1796,38 @@ contain stored data. Database exceptions still propagate.</p>
 с общей ошибкой <code>value_error</code>. Исходный текст ошибки может содержать
 данные из БД, поэтому в ответ он не попадает. Исключения БД передаются
 вызывающему коду без изменений.</p>
-<p>An ORM <code>NovaValidationError</code> raised later by <code>save()</code> is not automatically
-translated into a DRF exception. Applications must choose how to expose these
-save-time errors. Database exceptions and errors in custom hooks likewise retain
-their normal handling requirements.</p>
+<h3 id="save-time-validation">Save-time validation / Валидация при сохранении</h3>
+<p>A generated serializer can pass <code>is_valid()</code> and still fail in <code>Model.clean()</code>.
+During <code>serializer.save()</code>, a Nova validation failure now raises a DRF
+<code>ValidationError</code>. The standard DRF handler returns HTTP 400 with a safe
+field error such as <code>{"title": ["Invalid value (invalid)."]}</code>. Unprojected
+fields and failures without a field use <code>NON_FIELD_ERRORS_KEY</code>. Custom error
+messages and codes stay out of the response. A rejected write rolls back
+on the write database, including any earlier items in a <code>many=True</code> create.
+Use <code>transaction.on_commit()</code> for external effects.</p>
+<p>Existing callers can continue catching <code>NovaValidationError</code> and reading
+<code>.details</code>. DRF callers can catch <code>rest_framework.exceptions.ValidationError</code>
+and inspect <code>.detail</code> or <code>.get_codes()</code>. The same exception matches both
+handlers, so review their order if your application handles them differently.
+Read save errors from the exception. <code>serializer.errors</code> describes the earlier
+<code>is_valid()</code> check. Direct ORM saves, database errors and exceptions from
+post-commit callbacks retain their own handling.</p>
+<p>После успешного <code>is_valid()</code> модель всё ещё может отклонить данные в
+<code>Model.clean()</code>. Если во время <code>serializer.save()</code> сгенерированный
+сериализатор получает ошибку валидации Nova, стандартный обработчик DRF
+возвращает HTTP 400. Например, клиент получит
+<code>{"title": ["Invalid value (invalid)."]}</code>. Для скрытых полей и ошибок
+без привязки к полю используется <code>NON_FIELD_ERRORS_KEY</code>. Произвольные
+сообщения и коды валидаторов в ответ не попадают. При отказе транзакция
+откатывается в БД записи, включая предыдущие элементы пакета <code>many=True</code>.
+Внешние действия планируйте через <code>transaction.on_commit()</code>.</p>
+<p>Существующий код может продолжать перехватывать <code>NovaValidationError</code>
+и читать <code>.details</code>. В DRF доступен также перехват
+<code>rest_framework.exceptions.ValidationError</code> с <code>.detail</code> и <code>.get_codes()</code>.
+Оба обработчика подходят для одного исключения, поэтому проверьте их порядок.
+Читайте ошибку сохранения из исключения. В <code>serializer.errors</code> остаётся
+результат <code>is_valid()</code>. Прямой вызов ORM, ошибки БД и исключения из
+обработчиков после фиксации транзакции сохраняют прежнее поведение.</p>
 <p>The adapter validates Pydantic transformations but does not automatically write
 the transformed Pydantic model back to Django. Persisted values follow DRF
 conversion and the <a href="../validation/">Nova/Django validation lifecycle</a>. This is
@@ -1786,8 +1836,8 @@ distinct from adapting files and foreign keys for validation.</p>
 demonstrates an application-owned normalization boundary shared with document
 import and a domain service. Its view normalizes supplied fields before the
 generated serializer, preserves omission/null, and translates save-time errors
-for that test application. These policies are not added to Nova's generated
-serializer or global exception handling.</p>
+for that test application. Its custom response format remains local to the
+application. No global exception handler is required.</p>
 <p>The <a href="../persistence-safety/">Persistence Safety example</a> adds a separate
 application service with transactions and row locks. Generated serializers
 check the target row and request a lock during <code>save()</code> on supported databases.
@@ -1970,8 +2020,8 @@ Its canary stores USD while the callable default returns EUR, then patches a
 different field. It checks unchanged omitted values, default call counts, and
 the candidate passed to real Pydantic validation at both the adapter and ORM
 boundaries. Rejected updates compare the entire database row, including fields
-that were valid in the same request. Save-time <code>NovaValidationError</code> propagation
-remains unchanged; these tests do not introduce an HTTP exception handler.</p>
+that were valid in the same request. A rejected <code>Model.clean()</code> now returns HTTP
+400 through the built-in DRF exception handler, with the whole row unchanged.</p>
 <p>The 0.6.6 extension creates an invoice through POST using a counted USD
 default and commits it before installing a separate EUR default. It repeats the
 same PATCH twice and checks the whole stored row, complete validation candidates,

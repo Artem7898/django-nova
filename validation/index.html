@@ -790,6 +790,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Foreign keys on the write database">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#avoiding-duplicate-foreign-key-queries" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Avoiding duplicate foreign key queries / Устранение повторных запросов по внешнему ключу
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
     </ul>
@@ -1809,6 +1826,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Foreign keys on the write database">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#avoiding-duplicate-foreign-key-queries" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Avoiding duplicate foreign key queries / Устранение повторных запросов по внешнему ключу
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
     </ul>
@@ -1934,44 +1968,63 @@ Django считает его загруженным. Чтобы ограничи
 обновление вызовет <code>NovaValidationError</code>. Для копирования объекта в другую
 БД загрузите все нужные поля. См. <a href="../orm-integrity/">руководство по переходу</a>.</p>
 <h2 id="f-and-validated-writes">F() and validated writes</h2>
-<p>Assign concrete values to fields passed to <code>save()</code> or <code>asave()</code>. Nova checks
-the whole instance before SQL runs, including on partial saves. Django
-expressions such as <code>F("views") + 1</code> have no result to validate yet. Nova raises
-<code>NovaValidationError</code> with <code>details == {"views": "unsupported_expression"}</code>.
-This also prevents a text field from storing the expression's string
-representation when <code>strict_validation=False</code>. Declared <code>db_default</code> values
-keep their separate validation after the database resolves them.</p>
-<p><code>update_or_create()</code> validates the values selected for the actual write.
-An expression in <code>defaults</code> is rejected on update and on insert when those
-defaults are used. Separate, concrete <code>create_defaults</code> allow insertion even
-if the unused update defaults contain an expression.</p>
-<p>To increment an existing counter atomically in the database, use Django's
-queryset API and reload any instance you want to reuse.</p>
+<p>For an existing row, <code>save()</code>, <code>asave()</code> and the update path of
+<code>update_or_create()</code> accept <code>F()</code> references to compatible local scalar
+columns. Numeric fields support addition, subtraction and multiplication
+with compatible columns or numeric constants.</p>
 <pre><code class="language-python">from django.db.models import F
 
-changed = Article.objects.filter(pk=article.pk).update(views=F(&quot;views&quot;) + 1)
-if changed:
-    article.refresh_from_db(fields=[&quot;views&quot;])
+article.views = F(&quot;views&quot;) + 1
+article.save(update_fields=[&quot;views&quot;])
+print(article.views)  # The stored number, including the increment.
+
+article, created = Article.objects.update_or_create(
+    pk=article.pk,
+    defaults={&quot;views&quot;: F(&quot;views&quot;) + 1},
+    create_defaults={&quot;title&quot;: &quot;New&quot;, &quot;body&quot;: &quot;First draft&quot;, &quot;views&quot;: 1},
+)
 </code></pre>
-<p>This bypasses model validation and save signals. Use database constraints
-and <a href="../upgrade-0.7.3/#proxy-invalidation-dn72-06">invalidate affected cached queries</a>
+<p>Nova evaluates the expressions on the write database inside a transaction
+and requests a row lock on backends that support it. Validation sees the
+calculated values. Django applies the expressions in the actual SQL update.
+Nova checks the result before commit and replaces each expression with the
+stored value. A second save will not repeat the increment. If a hook changes
+the result, the transaction rolls back with <code>expression_changed</code>. Save signals
+can see expressions, so defer external effects until commit.</p>
+<p>Use concrete <code>create_defaults</code> for inserts. A new row cannot reference a prior
+value. Unselected expressions on the instance, assignments to keys or
+relations, joins and arbitrary functions are unsupported. These raise
+<code>NovaValidationError</code> with a field code of <code>unsupported_expression</code>, including
+when <code>strict_validation=False</code>. Declared <code>db_default</code> values keep their own
+validation path. On SQLite, concurrent writers may encounter database lock
+errors. Use a short transaction and retry the entire unit of work if needed.</p>
+<p>Django's <code>QuerySet.update()</code> remains an option for SQL-only updates. It bypasses
+model validation and save signals. Use database constraints and
+<a href="../upgrade-0.7.3/#proxy-invalidation-dn72-06">invalidate affected cached queries</a>
 after commit when caching is enabled.</p>
 <h3 id="f">Выражения F() при сохранении</h3>
-<p>Передавайте в <code>save()</code> и <code>asave()</code> конкретные значения. Nova проверяет весь
-объект до выполнения SQL, в том числе при частичном сохранении. Результат
-<code>F("views") + 1</code> в этот момент ещё неизвестен. Nova вызывает
-<code>NovaValidationError</code> с <code>details == {"views": "unsupported_expression"}</code>.
-При <code>strict_validation=False</code> это также предотвращает запись выражения
-в строковое поле в виде текста. Объявленные значения <code>db_default</code> по-прежнему
-проверяются после вычисления в БД.</p>
-<p>В <code>update_or_create()</code> проверяются значения, выбранные для текущей операции.
-Выражение в <code>defaults</code> вызовет ошибку при обновлении и при вставке, если для
-неё используются те же значения. При отдельных <code>create_defaults</code> с конкретными
-значениями вставка пройдёт, даже если в неиспользованных <code>defaults</code> есть выражение.</p>
-<p>В примере выше <code>QuerySet.update()</code> атомарно увеличивает счётчик, а
-<code>refresh_from_db()</code> обновляет его значение в памяти. Такой запрос обходит
-проверки модели и сигналы сохранения. Используйте ограничения БД и после
-фиксации записи <a href="../upgrade-0.7.3/#proxy-invalidation-dn72-06">сбросьте кэш затронутых запросов</a>,
+<p>Для существующей строки методы <code>save()</code>, <code>asave()</code> и ветка обновления
+<code>update_or_create()</code> принимают ссылки <code>F()</code> на совместимые скалярные столбцы
+той же таблицы. Числовые поля поддерживают сложение, вычитание и умножение
+с совместимыми столбцами или числовыми константами.</p>
+<p>В примере выше Nova вычисляет выражение в БД записи внутри транзакции.
+Если СУБД поддерживает блокировки строк, Nova блокирует строку. Проверки
+получают вычисленное значение, а Django выполняет выражение в SQL-запросе
+<code>UPDATE</code>. Перед фиксацией Nova сверяет результат с проверенным значением
+и записывает в объект итоговое число. Повторный вызов <code>save()</code> не повторяет
+инкремент. Если обработчик изменил результат, транзакция откатывается с кодом
+<code>expression_changed</code>. Сигналы сохранения могут увидеть выражение. Отложите
+внешние действия до фиксации транзакции.</p>
+<p>При вставке у строки нет предыдущего значения. Передайте конкретные значения
+через <code>create_defaults</code>. Выражения в полях вне списка обновления, присвоение
+выражений ключам и связям, переходы по связям и произвольные функции
+вызывают <code>NovaValidationError</code> с кодом поля <code>unsupported_expression</code>, в том
+числе при <code>strict_validation=False</code>. Для <code>db_default</code> сохраняется отдельная
+проверка. На SQLite параллельная запись может вызвать ошибку блокировки БД.
+Если нужен повтор, повторите всю операцию в короткой транзакции.</p>
+<p>Для обновления на уровне SQL доступен <code>QuerySet.update()</code>. Этот метод
+обходит проверки модели и сигналы сохранения. Используйте ограничения БД
+и после фиксации записи <a href="../upgrade-0.7.3/#proxy-invalidation-dn72-06">сбросьте кэш затронутых запросов</a>,
 если кэширование включено.</p>
 <h2 id="writes-across-databases">Writes across databases</h2>
 <p>For <code>save()</code> and <code>asave()</code>, Nova runs Django's <code>unique</code>, <code>unique_together</code>,
@@ -2264,17 +2317,34 @@ PostgreSQL. Для <code>TypedField(ArrayField(JSONField()))</code> и
 and <code>limit_choices_to</code>. Both validation passes of a partial save use the same
 destination. An explicit <code>using=</code> overrides the write router.</p>
 <p>Custom field overrides of <code>clean()</code> or <code>validate()</code> keep their own validation
-path. Queries in custom validators and nested schema reads also keep their
-normal routing. Select the database explicitly in application queries when
-they need to follow the write.</p>
+path. Nova reads persisted nested foreign keys on the write database during
+save validation. Queries issued by your own validators follow their normal
+routing. Select the database explicitly when they need to follow the write.</p>
 <p>При вызове <code>save()</code> или <code>asave()</code> Nova проверяет стандартные связи Django
 <code>ForeignKey</code> и <code>OneToOneField</code> в базе записи с учётом <code>to_field</code> и
 <code>limit_choices_to</code>. При частичном сохранении обе проверки используют одну
 базу. Явный параметр <code>using=</code> имеет приоритет перед роутером записи.</p>
 <p>Если у поля переопределён метод <code>clean()</code> или <code>validate()</code>, проверкой
-управляет само поле. Запросы в пользовательских валидаторах и чтение
-данных для вложенных схем сохраняют обычную маршрутизацию. Если запрос
-приложения должен обращаться к базе записи, укажите её явно.</p>
+управляет само поле. При проверке перед сохранением Nova читает связанные
+объекты для вложенных схем из БД записи. Запросы пользовательских валидаторов
+сохраняют обычную маршрутизацию. Для обращения к БД записи укажите её явно.</p>
+<h3 id="avoiding-duplicate-foreign-key-queries">Avoiding duplicate foreign key queries / Устранение повторных запросов по внешнему ключу</h3>
+<p>For a standard foreign key or one-to-one field backed by a database constraint,
+a nested schema already reads the related row from the write database. Nova
+reuses that lookup for the existence check in the same validation pass. For
+example, a simple update with one nested owner now issues one <code>SELECT</code> and one
+<code>UPDATE</code>. A previously loaded <code>select_related()</code> object can be stale and is
+still checked against the writer. A changed key, custom manager or field,
+<code>limit_choices_to</code> restrictions or <code>db_constraint=False</code> can require a separate
+query. Field validators still run.</p>
+<p>Для стандартного внешнего ключа или связи один-к-одному с ограничением в БД
+Nova использует результат чтения вложенного объекта из БД записи для проверки
+его существования в рамках той же валидации. Например, при простом обновлении
+с одним вложенным владельцем выполняются один <code>SELECT</code> и один <code>UPDATE</code>.
+Объект из <code>select_related()</code> может устареть, поэтому чтение из БД записи
+сохраняется. При смене ключа, нестандартном менеджере или поле, ограничениях
+<code>limit_choices_to</code> или <code>db_constraint=False</code> возможен отдельный запрос.
+Валидаторы поля продолжают работать.</p>
 
 
 

@@ -2037,7 +2037,27 @@ stay intact for DRF persistence; only their validation payload is adapted.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/nova/ecosystem/drf.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">471</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">451</span>
+<span class="normal">452</span>
+<span class="normal">453</span>
+<span class="normal">454</span>
+<span class="normal">455</span>
+<span class="normal">456</span>
+<span class="normal">457</span>
+<span class="normal">458</span>
+<span class="normal">459</span>
+<span class="normal">460</span>
+<span class="normal">461</span>
+<span class="normal">462</span>
+<span class="normal">463</span>
+<span class="normal">464</span>
+<span class="normal">465</span>
+<span class="normal">466</span>
+<span class="normal">467</span>
+<span class="normal">468</span>
+<span class="normal">469</span>
+<span class="normal">470</span>
+<span class="normal">471</span>
 <span class="normal">472</span>
 <span class="normal">473</span>
 <span class="normal">474</span>
@@ -2124,7 +2144,14 @@ stay intact for DRF persistence; only their validation payload is adapted.</p>
 <span class="normal">555</span>
 <span class="normal">556</span>
 <span class="normal">557</span>
-<span class="normal">558</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">to_drf_serializer</span><span class="p">(</span><span class="n">model_cls</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">NovaModel</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">type</span><span class="p">[</span><span class="n">Any</span><span class="p">]:</span>
+<span class="normal">558</span>
+<span class="normal">559</span>
+<span class="normal">560</span>
+<span class="normal">561</span>
+<span class="normal">562</span>
+<span class="normal">563</span>
+<span class="normal">564</span>
+<span class="normal">565</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">to_drf_serializer</span><span class="p">(</span><span class="n">model_cls</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">NovaModel</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">type</span><span class="p">[</span><span class="n">Any</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    Compile a NovaModel into a DRF ModelSerializer.</span>
 
@@ -2186,18 +2213,44 @@ stay intact for DRF persistence; only their validation payload is adapted.</p>
 
     <span class="n">serializer_name</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">model_cls</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">Serializer&quot;</span>
 
-    <span class="n">meta</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;model&quot;</span><span class="p">:</span> <span class="n">model_cls</span><span class="p">,</span> <span class="s2">&quot;fields&quot;</span><span class="p">:</span> <span class="n">serializer_fields</span><span class="p">}</span>
-    <span class="n">checks</span> <span class="o">=</span> <span class="n">_m2m_checks</span><span class="p">(</span><span class="n">model_cls</span><span class="p">,</span> <span class="n">serializer_fields</span><span class="p">,</span> <span class="n">serializers_module</span><span class="p">,</span> <span class="n">meta</span><span class="p">,</span> <span class="n">validate</span><span class="p">)</span>
-    <span class="k">if</span> <span class="s2">&quot;list_serializer_class&quot;</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">meta</span><span class="p">:</span>
-        <span class="c1"># The M2M adapter already wraps its list save and link validation.</span>
-        <span class="c1"># Scalar/FK batches need the same rollback guarantee for ORM failures.</span>
-        <span class="k">def</span><span class="w"> </span><span class="nf">save_many</span><span class="p">(</span><span class="bp">self</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
-            <span class="k">with</span> <span class="n">transaction</span><span class="o">.</span><span class="n">atomic</span><span class="p">(</span><span class="n">using</span><span class="o">=</span><span class="n">router</span><span class="o">.</span><span class="n">db_for_write</span><span class="p">(</span><span class="n">model_cls</span><span class="p">)):</span>
-                <span class="k">return</span> <span class="n">serializers_module</span><span class="o">.</span><span class="n">ListSerializer</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">nova.ecosystem._drf_errors</span><span class="w"> </span><span class="kn">import</span> <span class="n">SaveValidationError</span>
 
-        <span class="n">meta</span><span class="p">[</span><span class="s2">&quot;list_serializer_class&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="nb">type</span><span class="p">(</span>
-            <span class="s2">&quot;NovaListSerializer&quot;</span><span class="p">,</span> <span class="p">(</span><span class="n">serializers_module</span><span class="o">.</span><span class="n">ListSerializer</span><span class="p">,),</span> <span class="p">{</span><span class="s2">&quot;save&quot;</span><span class="p">:</span> <span class="n">save_many</span><span class="p">}</span>
-        <span class="p">)</span>
+    <span class="n">checks</span> <span class="o">=</span> <span class="n">_m2m_checks</span><span class="p">(</span><span class="n">model_cls</span><span class="p">,</span> <span class="n">serializer_fields</span><span class="p">,</span> <span class="n">serializers_module</span><span class="p">,</span> <span class="n">validate</span><span class="p">)</span>
+    <span class="n">prepare</span> <span class="o">=</span> <span class="n">checks</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">&quot;prepare&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">save</span><span class="p">(</span><span class="bp">self</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+        <span class="c1"># ListSerializer.create calls child.create directly, bypassing child.save.</span>
+        <span class="n">many</span> <span class="o">=</span> <span class="nb">isinstance</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">serializers_module</span><span class="o">.</span><span class="n">ListSerializer</span><span class="p">)</span>
+        <span class="n">serializer</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">child</span> <span class="k">if</span> <span class="n">many</span> <span class="k">else</span> <span class="bp">self</span>
+        <span class="n">alias</span> <span class="o">=</span> <span class="n">_write_alias</span><span class="p">(</span><span class="n">serializer</span><span class="p">)</span>
+        <span class="c1"># Translate before leaving the transaction. This rolls back a rejected</span>
+        <span class="c1"># signal without presenting failures after commit as validation errors.</span>
+        <span class="k">with</span> <span class="n">transaction</span><span class="o">.</span><span class="n">atomic</span><span class="p">(</span><span class="n">using</span><span class="o">=</span><span class="n">alias</span><span class="p">):</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="k">if</span> <span class="ow">not</span> <span class="n">many</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">instance</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                    <span class="n">lock_parent</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">instance</span><span class="p">,</span> <span class="n">alias</span><span class="p">)</span>
+                <span class="k">if</span> <span class="n">prepare</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                    <span class="n">rows</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">validated_data</span> <span class="k">if</span> <span class="n">many</span> <span class="k">else</span> <span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">validated_data</span><span class="p">]</span>
+                    <span class="n">prepare</span><span class="p">(</span><span class="n">serializer</span><span class="p">,</span> <span class="n">rows</span><span class="p">,</span> <span class="n">kwargs</span><span class="p">,</span> <span class="n">alias</span><span class="p">)</span>
+                <span class="k">if</span> <span class="n">many</span><span class="p">:</span>
+                    <span class="k">return</span> <span class="n">serializers_module</span><span class="o">.</span><span class="n">ListSerializer</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_nova_locked_alias</span> <span class="o">=</span> <span class="n">alias</span>
+                <span class="k">try</span><span class="p">:</span>
+                    <span class="k">return</span> <span class="n">serializers_module</span><span class="o">.</span><span class="n">ModelSerializer</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+                <span class="k">finally</span><span class="p">:</span>
+                    <span class="k">del</span> <span class="bp">self</span><span class="o">.</span><span class="n">_nova_locked_alias</span>
+            <span class="k">except</span> <span class="n">NovaValidationError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+                <span class="n">error</span> <span class="o">=</span> <span class="n">SaveValidationError</span><span class="p">(</span><span class="n">exc</span><span class="p">,</span> <span class="n">serializer</span><span class="o">.</span><span class="n">fields</span><span class="p">)</span>
+            <span class="c1"># Leave the handler to avoid retaining private inputs on __context__.</span>
+            <span class="k">raise</span> <span class="n">error</span> <span class="kn">from</span><span class="w"> </span><span class="kc">None</span>
+
+    <span class="n">meta</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
+        <span class="s2">&quot;model&quot;</span><span class="p">:</span> <span class="n">model_cls</span><span class="p">,</span>
+        <span class="s2">&quot;fields&quot;</span><span class="p">:</span> <span class="n">serializer_fields</span><span class="p">,</span>
+        <span class="s2">&quot;list_serializer_class&quot;</span><span class="p">:</span> <span class="nb">type</span><span class="p">(</span>
+            <span class="s2">&quot;NovaListSerializer&quot;</span><span class="p">,</span> <span class="p">(</span><span class="n">serializers_module</span><span class="o">.</span><span class="n">ListSerializer</span><span class="p">,),</span> <span class="p">{</span><span class="s2">&quot;save&quot;</span><span class="p">:</span> <span class="n">save</span><span class="p">}</span>
+        <span class="p">),</span>
+    <span class="p">}</span>
     <span class="n">meta_class</span> <span class="o">=</span> <span class="nb">type</span><span class="p">(</span><span class="s2">&quot;Meta&quot;</span><span class="p">,</span> <span class="p">(),</span> <span class="n">meta</span><span class="p">)</span>
 
     <span class="n">serializer_class</span> <span class="o">=</span> <span class="nb">type</span><span class="p">(</span>
@@ -2207,6 +2260,7 @@ stay intact for DRF persistence; only their validation payload is adapted.</p>
             <span class="s2">&quot;Meta&quot;</span><span class="p">:</span> <span class="n">meta_class</span><span class="p">,</span>
             <span class="s2">&quot;validate&quot;</span><span class="p">:</span> <span class="n">validate</span><span class="p">,</span>
             <span class="s2">&quot;update&quot;</span><span class="p">:</span> <span class="n">update_instance</span><span class="p">,</span>
+            <span class="s2">&quot;save&quot;</span><span class="p">:</span> <span class="n">save</span><span class="p">,</span>
             <span class="o">**</span><span class="n">checks</span><span class="p">,</span>
         <span class="p">},</span>
     <span class="p">)</span>
