@@ -590,3 +590,15 @@ typed components explicitly to preserve their settings on the next export.
 для своих данных. Обычные словари по-прежнему читаются по общей схеме
 `UIComponent`. При чтении сохранённого макета явно создавайте компоненты
 нужного типа, чтобы сохранить настройки при повторном экспорте.
+
+## GraphQL schema selection
+
+Call `to_strawberry_type(model_cls=Book)` to use the configured model schema
+or `to_strawberry_type(schema=BookSchema)` to supply a schema directly.
+Passing both arguments raises `ValueError`, even if they refer to the same
+schema. To preserve the previous explicit schema selection, omit `model_cls`.
+
+Вызов `to_strawberry_type(model_cls=Book)` использует схему из настроек
+модели, а `to_strawberry_type(schema=BookSchema)` принимает схему напрямую.
+Передача обоих аргументов вызывает `ValueError`, даже если схемы совпадают.
+Чтобы сохранить прежний выбор явно заданной схемы, уберите `model_cls`.

@@ -81,11 +81,7 @@ def test_graphql_requires_model_configuration():
         to_strawberry_type(model_cls=object)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=pytest.fail.Exception,
-    reason="The GraphQL compiler accepts two conflicting schema sources and discards the model.",
-)
-def test_graphql_rejects_conflicting_schema_sources():
-    with pytest.raises(ValueError):
-        to_strawberry_type(model_cls=Lab, schema=AuthorSchema)
+@pytest.mark.parametrize("schema", [AuthorSchema, Lab._nova_config.pydantic_schema])
+def test_graphql_rejects_conflicting_schema_sources(schema):
+    with pytest.raises(ValueError, match="exactly one of model_cls or schema"):
+        to_strawberry_type(model_cls=Lab, schema=schema)
