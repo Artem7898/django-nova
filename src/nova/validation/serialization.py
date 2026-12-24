@@ -9,7 +9,7 @@ from typing import Any, Union, cast, get_args, get_origin
 
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import models
-from pydantic import BaseModel
+from pydantic import AliasChoices, BaseModel, ConfigDict
 
 from nova.query.relations import prefetch_field
 from nova.typing.django import get_model_field
@@ -245,9 +245,7 @@ def _model_to_dict(
                 result[name] = instance.pk
                 continue
             input_alias = schema_field.validation_alias
-            if isinstance(input_alias, str) and schema_cls.model_config.get(
-                "validate_by_alias", True
-            ):
+            if isinstance(input_alias, str) and _uses_validation_aliases(schema_cls):
                 with suppress(AttributeError):
                     result[name] = getattr(instance, input_alias)
                     continue
@@ -255,6 +253,13 @@ def _model_to_dict(
                 result[name] = getattr(instance, name)
 
     return result
+
+
+def _uses_validation_aliases(schema: type[BaseModel]) -> bool:
+    # Pydantic < 2.11 accepts the config entry but still consumes aliases.
+    return "validate_by_alias" not in ConfigDict.__annotations__ or schema.model_config.get(
+        "validate_by_alias", True
+    )
 
 
 def schema_input(
@@ -268,6 +273,7 @@ def schema_input(
     if depth >= 32:
         raise ValueError("Nested schema input exceeded 32 levels.")
     payload: dict[str, Any] = {}
+    use_alias = _uses_validation_aliases(schema)
     for name, value in values.items():
         field = schema.model_fields.get(name)
         if model_cls is not None and field is not None and isinstance(value, (dict, models.Model)):
@@ -296,10 +302,25 @@ def schema_input(
                 target_field: models.Field[Any, Any] = cast(Any, relation).target_field
                 value = getattr(value, target_field.attname)
         alias = field.validation_alias if field is not None else None
-        if isinstance(alias, str) and schema.model_config.get("validate_by_alias", True):
-            payload[alias] = value
-        else:
-            payload[name] = value
+        key = alias if use_alias and isinstance(alias, str) else name
+        if key in payload:
+            raise ValueError("Ambiguous validation input.")
+        payload[key] = value
+
+    # A defaulted or omitted field can still consume another column's input.
+    # Include every direct AliasChoices alternative, independently of order.
+    if use_alias:
+        owners: dict[str, str] = {}
+        for name, info in schema.model_fields.items():
+            alias = info.validation_alias
+            keys = alias.choices if isinstance(alias, AliasChoices) else [alias or name]
+            for candidate in keys:
+                if (
+                    isinstance(candidate, str)
+                    and candidate in payload
+                    and owners.setdefault(candidate, name) != name
+                ):
+                    raise ValueError("Ambiguous validation input.")
     return payload
 
 

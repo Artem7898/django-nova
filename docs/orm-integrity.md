@@ -51,3 +51,9 @@
 **EN** At save time, generated M2M fields that accept primary keys look up the selected rows again through the filtered queryset on the write database and request locks where supported. Keep access filters on that queryset. Handle deleted, excluded or changed targets by refreshing the choices and validating again.
 
 **RU** При сохранении сгенерированные поля M2M, принимающие первичные ключи, повторно получают выбранные строки через отфильтрованный queryset в БД записи и запрашивают блокировки, если они доступны. Сохраните фильтры доступа в этом queryset. Если объект удалён, исключён фильтром или изменён, обновите варианты выбора и повторите проверку.
+
+## D08 Validation aliases / Псевдонимы для валидации
+
+**EN** Nova rejects ambiguous input keys shared by schema fields, including direct string alternatives in `AliasChoices`. Give each field a distinct input key. Use `serialization_alias` if only the output name needs to change. Pydantic versions before 2.11 ignore `validate_by_alias=False`, so Nova still checks aliases on those versions.
+
+**RU** Nova отклоняет неоднозначные входные ключи, которые могут использовать несколько полей схемы, включая строковые варианты в `AliasChoices`. Назначьте каждому полю отдельный входной ключ. Для переименования только на выходе используйте `serialization_alias`. Версии Pydantic до 2.11 игнорируют `validate_by_alias=False`, поэтому Nova продолжает проверять псевдонимы на этих версиях.
