@@ -1,5 +1,7 @@
 """Repository-local checks must use the locked development tools."""
 
+import os
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -16,8 +18,26 @@ def test_local_hooks_use_the_lock():
     assert entries["pyright-project"] == "uv run --locked pyright"
 
 
-def test_generated_reports_are_ignored_only_at_repository_root():
-    patterns = (ROOT / ".gitignore").read_text().splitlines()
-    for filename in ("profile.prof", "pytest-run.log", "schemas.txt", "bench-models-v3.json"):
-        assert f"/{filename}" in patterns
-        assert filename not in patterns
+def test_generated_reports_are_ignored_only_at_repository_root(tmp_path):
+    # An isolated checkout also works when tests run from a source archive.
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / ".gitignore").write_bytes((ROOT / ".gitignore").read_bytes())
+    names = [
+        "profile.prof",
+        "worker.prof",
+        "pytest-run.log",
+        "worker.log",
+        "schemas.txt",
+        "bench-models-v3.json",
+    ]
+    nested = [f"benchmarks/results/{name}" for name in names]
+
+    ignored = subprocess.run(
+        ["git", "-c", f"core.excludesFile={os.devnull}", "check-ignore", *names, *nested],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    assert ignored.stdout.splitlines() == names

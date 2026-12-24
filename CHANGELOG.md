@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Fixed
+
+- Admin pages retain built-in form and table settings when serialized.
+- При сериализации страниц админки сохраняются настройки полей и таблиц.
+- `to_strawberry_type()` raises `ValueError` when given both `model_cls` and `schema`.
+  Pass the schema alone to keep the previous selection.
+- При одновременной передаче `model_cls` и `schema` функция `to_strawberry_type()`
+  вызывает `ValueError`. Для прежнего результата передайте только `schema`.
+
 ## [0.7.4] - 2026-12-24
 
 ### Fixed

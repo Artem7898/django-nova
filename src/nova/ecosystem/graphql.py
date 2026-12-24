@@ -101,6 +101,8 @@ def _resolve_schema(
     Exactly one schema source is allowed.
     """
     if schema is not None:
+        if model_cls is not None:
+            raise ValueError("Provide exactly one of model_cls or schema.")
         return schema
 
     if model_cls is None:
@@ -311,6 +313,8 @@ def to_strawberry_type(
 ) -> type[Any]:
     """
     Compile a canonical Pydantic schema into a Strawberry GraphQL type.
+
+    Provide exactly one of model_cls or schema. Supplying both raises ValueError.
 
     Examples
     --------

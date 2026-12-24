@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+from threading import get_ident
+
 import pytest
+from django.db.backends.base.base import BaseDatabaseWrapper
+from django.db.backends.signals import connection_created
+from httpx import ASGITransport, AsyncClient
 
 fastapi = pytest.importorskip("fastapi")
 
@@ -20,6 +25,30 @@ from tests.query.fixtures import (  # noqa: E402
 # ---------------------------------------------------------------------------
 # Lab Fixtures
 # ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def asgi_connections(transactional_db):
+    # FastAPI runs synchronous endpoints outside Django's request lifecycle.
+    main_thread = get_ident()
+    workers = []
+
+    def remember(connection, **kwargs):
+        if get_ident() != main_thread:
+            workers.append(connection)
+
+    connection_created.connect(remember)
+    try:
+        yield
+    finally:
+        connection_created.disconnect(remember)
+        for worker in workers:
+            worker.inc_thread_sharing()
+            try:
+                # Close worker handles even on SQLite. The main connection keeps the DB alive.
+                BaseDatabaseWrapper.close(worker)
+            finally:
+                worker.dec_thread_sharing()
 
 
 @pytest.fixture()
@@ -61,12 +90,63 @@ def secret_contract() -> SchemaCompilerContract:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.django_db
-def test_fastapi_lab_list_endpoint(lab_client: TestClient) -> None: ...
+@pytest.mark.usefixtures("asgi_connections")
+def test_fastapi_lab_list_endpoint(lab_client: TestClient) -> None:
+    empty = lab_client.get("/")
+    assert empty.status_code == 200
+    assert empty.json() == []
+
+    Lab.objects.create(name="Quantum Lab", budget=5.25)
+    response = lab_client.get("/")
+    assert response.status_code == 200
+    assert response.json() == [{"name": "Quantum Lab", "budget": 5.25}]
 
 
-@pytest.mark.django_db
-def test_fastapi_lab_create_valid(lab_client: TestClient) -> None: ...
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("asgi_connections")
+async def test_fastapi_lab_create_valid() -> None:
+    app = FastAPI()
+    app.include_router(to_fastapi_router(Lab, prefix="/labs"))
+    payload = {"name": "Quantum Lab", "budget": 0.0}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post("/labs/", json=payload)
+
+    assert response.status_code == 201
+    assert response.json() == payload
+    saved = await Lab.objects.aget()
+    assert (saved.name, saved.budget) == ("Quantum Lab", 0.0)
+
+
+@pytest.mark.parametrize(
+    ("payload", "field", "code"),
+    [
+        ({}, "name", "missing"),
+        ({"name": "Quantum Lab", "budget": "invalid"}, "budget", "float_parsing"),
+    ],
+)
+@pytest.mark.django_db(transaction=True)
+def test_fastapi_invalid_body_does_not_write(lab_client, payload, field, code):
+    response = lab_client.post("/", json=payload)
+    assert response.status_code == 422
+    assert any(
+        error["loc"] == ["body", field] and error["type"] == code
+        for error in response.json()["detail"]
+    )
+    assert not Lab.objects.exists()
+
+
+def test_fastapi_save_failure_is_not_a_request_error(lab_client, monkeypatch):
+    def fail_save(self):
+        raise RuntimeError("write unavailable")
+
+    monkeypatch.setattr(Lab, "save", fail_save)
+    with pytest.raises(RuntimeError, match="write unavailable"):
+        lab_client.post("/", json={"name": "Quantum Lab", "budget": 1.0})
+
+
+def test_fastapi_requires_model_configuration():
+    with pytest.raises(ValueError, match="object requires _nova_config"):
+        to_fastapi_router(object)
 
 
 @pytest.mark.django_db

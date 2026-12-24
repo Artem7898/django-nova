@@ -150,7 +150,7 @@ def test_deferred_values_are_loaded_once_and_an_explicit_target_is_kept(drafts):
 
 
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.parametrize("rule", ["schema", "clean"])
+@pytest.mark.parametrize("rule", ["schema", "clean", "normalize"])
 @pytest.mark.parametrize("new_limit", [4, 9])
 def test_deferred_edits_check_the_committed_limit(drafts, monkeypatch, rule, new_limit):
     from django.core.exceptions import ValidationError
@@ -167,6 +167,9 @@ def test_deferred_edits_check_the_committed_limit(drafts, monkeypatch, rule, new
             return self
 
     def check_limit(self):
+        if rule == "normalize":
+            self.views = min(self.views, int(self.title))
+            return
         if self.views > int(self.title):
             raise ValidationError("over limit")
 

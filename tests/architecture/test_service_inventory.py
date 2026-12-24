@@ -56,3 +56,23 @@ def test_service_check_requires_current_snapshot_and_badge(tmp_path, monkeypatch
     monkeypatch.setattr(subprocess, "run", run)
     check_service_tests.verify(report)
     assert calls == [("generate_status.py", ["--check"]), ("update_badge.py", ["--check"])]
+
+
+@pytest.mark.parametrize(
+    ("outcome", "reason"),
+    [
+        ('<skipped type="pytest.skip" message="skipped"/>', "Unexpected skips"),
+        ('<skipped type="pytest.xfail" message="known"/>', "Unexpected skips"),
+        ('<failure message="XPASS(strict)"/>', "Failed service"),
+    ],
+)
+def test_service_report_requires_a_pass_for_every_case(tmp_path, monkeypatch, outcome, reason):
+    expected = Counter({("a", "normal"): 1})
+    monkeypatch.setattr(check_service_tests, "collect_cases", lambda: expected)
+    report = tmp_path / "cases.xml"
+    report.write_text(
+        f'<testsuite><testcase classname="a" name="normal">{outcome}</testcase></testsuite>'
+    )
+
+    with pytest.raises(SystemExit, match=reason):
+        check_service_tests.check_report(report)

@@ -23,7 +23,7 @@ build/
 /test-results.xml
 
 # Local diagnostics and tree listings
-/profile.prof
-/pytest-run.log
+/*.prof
+/*.log
 /schemas.txt
 /bench-models-v3.json

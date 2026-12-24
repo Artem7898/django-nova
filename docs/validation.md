@@ -573,3 +573,32 @@ Nova использует результат чтения вложенного �
 сохраняется. При смене ключа, нестандартном менеджере или поле, ограничениях
 `limit_choices_to` или `db_constraint=False` возможен отдельный запрос.
 Валидаторы поля продолжают работать.
+
+## Admin page layouts
+
+Pass `FormField` and `DataTable` instances to `AdminPage.layout` to include
+their settings in `model_dump()` and `model_dump_json()`. Nested exclusions
+still apply. By default, custom subclass fields stay out of the output.
+Use `props` or `events` for custom data. Plain input dictionaries still follow
+the generic `UIComponent` schema. When reading a saved layout, construct the
+typed components explicitly to preserve their settings on the next export.
+
+Передавайте в `AdminPage.layout` экземпляры `FormField` и `DataTable`,
+чтобы сохранить их настройки в `model_dump()` и `model_dump_json()`.
+Вложенные исключения полей действуют и при экспорте. Дополнительные поля
+своих подклассов по умолчанию не выводятся. Используйте `props` или `events`
+для своих данных. Обычные словари по-прежнему читаются по общей схеме
+`UIComponent`. При чтении сохранённого макета явно создавайте компоненты
+нужного типа, чтобы сохранить настройки при повторном экспорте.
+
+## GraphQL schema selection
+
+Call `to_strawberry_type(model_cls=Book)` to use the configured model schema
+or `to_strawberry_type(schema=BookSchema)` to supply a schema directly.
+Passing both arguments raises `ValueError`, even if they refer to the same
+schema. To preserve the previous explicit schema selection, omit `model_cls`.
+
+Вызов `to_strawberry_type(model_cls=Book)` использует схему из настроек
+модели, а `to_strawberry_type(schema=BookSchema)` принимает схему напрямую.
+Передача обоих аргументов вызывает `ValueError`, даже если схемы совпадают.
+Чтобы сохранить прежний выбор явно заданной схемы, уберите `model_cls`.

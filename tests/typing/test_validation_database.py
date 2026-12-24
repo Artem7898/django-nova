@@ -703,3 +703,25 @@ def test_deferred_replica_edit_uses_only_selected_fields_on_the_writer(records, 
     assert row._state.db == OTHER
     assert writer.values_list("code", "section").get() == ("current", "edited")
     assert replica.get().code == "stale"
+
+
+def test_explicit_writer_preserves_deferred_columns_on_transfer(records):
+    record, _ = records
+    writer = record.objects.using("default")
+    replica = record.objects.using(OTHER)
+    writer.create(pk=1, **values("current"))
+    replica.create(pk=1, **values("stale"))
+    row = replica.only("section").get()
+    row.section = "edited"
+
+    with (
+        CaptureQueriesContext(connections[OTHER]) as reads,
+        CaptureQueriesContext(connection) as writes,
+    ):
+        row.save(using="default")
+
+    assert not reads.captured_queries
+    [sql] = [q["sql"] for q in writes if q["sql"].startswith("UPDATE ")]
+    assert '"section"' in sql and '"code"' not in sql
+    assert writer.values_list("code", "section").get() == ("current", "edited")
+    assert replica.values_list("code", "section").get() == ("stale", None)
