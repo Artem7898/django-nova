@@ -19,11 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - При `save()` и `asave()` чтение отложенных полей для валидации больше
   не затирает параллельные изменения. Загрузите поля, изменяемые в `clean()`,
   перед сохранением.
-- Validated saves reject Django expressions with `unsupported_expression`
-  before text conversion. Use `QuerySet.update()` for database-side increments.
-- При сохранении выражения Django отклоняются с кодом `unsupported_expression`
-  до преобразования в текст. Для инкремента в БД используйте `QuerySet.update()`.
-
+- Existing rows accept local `F()` references and numeric addition, subtraction
+  and multiplication in validated saves and updates via `update_or_create()`.
+  See [expression rules](docs/validation.md#f-and-validated-writes).
+- При обновлении через `save()`, `asave()` и `update_or_create()` можно
+  использовать локальные ссылки `F()`, сложение, вычитание и умножение.
+  См. [правила валидации](docs/validation.md#выражения-f-при-сохранении).
 - Generated DRF updates preserve omitted columns, reject primary key changes
   and missing rows, and check related objects on the write database. List
   creation now rolls back the entire batch on that database.

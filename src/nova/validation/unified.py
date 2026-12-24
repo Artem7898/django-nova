@@ -20,6 +20,7 @@ from django.db.models.expressions import BaseExpression
 from nova.core.exceptions import NovaValidationError, django_validation_details
 from nova.typing.django import get_model_pk, is_concrete_field
 from nova.validation import database
+from nova.validation._expressions import unsupported_expression
 from nova.validation._m2m import integer_key, is_integer_key_field, project_links
 from nova.validation.field_compiler import is_pending_default
 
@@ -46,11 +47,7 @@ def _check_field_inputs(instance: NovaModel) -> None:
         # The result is unknown until SQL runs. CharField.clean() can even
         # stringify an F() assignment when Pydantic validation is disabled.
         if isinstance(value, (models.F, models.Q, BaseExpression)):
-            raise NovaValidationError(
-                "Model validation requires concrete values. Use QuerySet.update() "
-                "for database expressions on existing rows.",
-                details={field.name: "unsupported_expression"},
-            )
+            unsupported_expression(field.name)
         # A nested schema must not resolve a fractional key to a different row.
         if not isinstance(field, models.ForeignKey) or not is_integer_key_field(field):
             continue

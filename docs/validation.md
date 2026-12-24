@@ -125,53 +125,73 @@ Django считает его загруженным. Чтобы ограничи
 
 ## F() and validated writes
 
-Assign concrete values to fields passed to `save()` or `asave()`. Nova checks
-the whole instance before SQL runs, including on partial saves. Django
-expressions such as `F("views") + 1` have no result to validate yet. Nova raises
-`NovaValidationError` with `details == {"views": "unsupported_expression"}`.
-This also prevents a text field from storing the expression's string
-representation when `strict_validation=False`. Declared `db_default` values
-keep their separate validation after the database resolves them.
-
-`update_or_create()` validates the values selected for the actual write.
-An expression in `defaults` is rejected on update and on insert when those
-defaults are used. Separate, concrete `create_defaults` allow insertion even
-if the unused update defaults contain an expression.
-
-To increment an existing counter atomically in the database, use Django's
-queryset API and reload any instance you want to reuse.
+For an existing row, `save()`, `asave()` and the update path of
+`update_or_create()` accept `F()` references to compatible local scalar
+columns. Numeric fields support addition, subtraction and multiplication
+with compatible columns or numeric constants.
 
 ```python
 from django.db.models import F
 
-changed = Article.objects.filter(pk=article.pk).update(views=F("views") + 1)
-if changed:
-    article.refresh_from_db(fields=["views"])
+article.views = F("views") + 1
+article.save(update_fields=["views"])
+print(article.views)  # The stored number, including the increment.
+
+article, created = Article.objects.update_or_create(
+    pk=article.pk,
+    defaults={"views": F("views") + 1},
+    create_defaults={"title": "New", "body": "First draft", "views": 1},
+)
 ```
 
-This bypasses model validation and save signals. Use database constraints
-and [invalidate affected cached queries](upgrade-0.7.3.md#proxy-invalidation-dn72-06)
+Nova evaluates the expressions on the write database inside a transaction
+and requests a row lock on backends that support it. Validation sees the
+calculated values. Django applies the expressions in the actual SQL update.
+Nova checks the result before commit and replaces each expression with the
+stored value. A second save will not repeat the increment. If a hook changes
+the result, the transaction rolls back with `expression_changed`. Save signals
+can see expressions, so defer external effects until commit.
+
+Use concrete `create_defaults` for inserts. A new row cannot reference a prior
+value. Unselected expressions on the instance, assignments to keys or
+relations, joins and arbitrary functions are unsupported. These raise
+`NovaValidationError` with a field code of `unsupported_expression`, including
+when `strict_validation=False`. Declared `db_default` values keep their own
+validation path. On SQLite, concurrent writers may encounter database lock
+errors. Use a short transaction and retry the entire unit of work if needed.
+
+Django's `QuerySet.update()` remains an option for SQL-only updates. It bypasses
+model validation and save signals. Use database constraints and
+[invalidate affected cached queries](upgrade-0.7.3.md#proxy-invalidation-dn72-06)
 after commit when caching is enabled.
 
 ### Выражения F() при сохранении
 
-Передавайте в `save()` и `asave()` конкретные значения. Nova проверяет весь
-объект до выполнения SQL, в том числе при частичном сохранении. Результат
-`F("views") + 1` в этот момент ещё неизвестен. Nova вызывает
-`NovaValidationError` с `details == {"views": "unsupported_expression"}`.
-При `strict_validation=False` это также предотвращает запись выражения
-в строковое поле в виде текста. Объявленные значения `db_default` по-прежнему
-проверяются после вычисления в БД.
+Для существующей строки методы `save()`, `asave()` и ветка обновления
+`update_or_create()` принимают ссылки `F()` на совместимые скалярные столбцы
+той же таблицы. Числовые поля поддерживают сложение, вычитание и умножение
+с совместимыми столбцами или числовыми константами.
 
-В `update_or_create()` проверяются значения, выбранные для текущей операции.
-Выражение в `defaults` вызовет ошибку при обновлении и при вставке, если для
-неё используются те же значения. При отдельных `create_defaults` с конкретными
-значениями вставка пройдёт, даже если в неиспользованных `defaults` есть выражение.
+В примере выше Nova вычисляет выражение в БД записи внутри транзакции.
+Если СУБД поддерживает блокировки строк, Nova блокирует строку. Проверки
+получают вычисленное значение, а Django выполняет выражение в SQL-запросе
+`UPDATE`. Перед фиксацией Nova сверяет результат с проверенным значением
+и записывает в объект итоговое число. Повторный вызов `save()` не повторяет
+инкремент. Если обработчик изменил результат, транзакция откатывается с кодом
+`expression_changed`. Сигналы сохранения могут увидеть выражение. Отложите
+внешние действия до фиксации транзакции.
 
-В примере выше `QuerySet.update()` атомарно увеличивает счётчик, а
-`refresh_from_db()` обновляет его значение в памяти. Такой запрос обходит
-проверки модели и сигналы сохранения. Используйте ограничения БД и после
-фиксации записи [сбросьте кэш затронутых запросов](upgrade-0.7.3.md#proxy-invalidation-dn72-06),
+При вставке у строки нет предыдущего значения. Передайте конкретные значения
+через `create_defaults`. Выражения в полях вне списка обновления, присвоение
+выражений ключам и связям, переходы по связям и произвольные функции
+вызывают `NovaValidationError` с кодом поля `unsupported_expression`, в том
+числе при `strict_validation=False`. Для `db_default` сохраняется отдельная
+проверка. На SQLite параллельная запись может вызвать ошибку блокировки БД.
+Если нужен повтор, повторите всю операцию в короткой транзакции.
+
+Для обновления на уровне SQL доступен `QuerySet.update()`. Этот метод
+обходит проверки модели и сигналы сохранения. Используйте ограничения БД
+и после фиксации записи [сбросьте кэш затронутых запросов](upgrade-0.7.3.md#proxy-invalidation-dn72-06),
 если кэширование включено.
 
 ## Writes across databases
