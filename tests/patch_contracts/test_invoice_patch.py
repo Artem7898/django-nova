@@ -14,8 +14,6 @@ from rest_framework.routers import SimpleRouter
 from rest_framework.test import APIClient
 from rest_framework.viewsets import ModelViewSet
 
-from nova.core.exceptions import NovaValidationError
-
 
 @pytest.fixture(params=["nova.ecosystem", "nova.ecosystem.drf"])
 def serializer_cls(request, invoice_domain):
@@ -149,13 +147,14 @@ def test_rejected_patch_leaves_entire_row_unchanged(
 def test_save_time_rejection_leaves_database_unchanged(invoice_api, invoice_domain, saved_invoice):
     before = stored_rows(invoice_domain)
 
-    # The existing API deliberately propagates ORM validation errors to the app.
-    with pytest.raises(NovaValidationError, match="Django model validation failed"):
-        invoice_api.patch(
-            f"/invoices/{saved_invoice.pk}/",
-            {"title": "Rejected by model clean", "note": None},
-            format="json",
-        )
+    response = invoice_api.patch(
+        f"/invoices/{saved_invoice.pk}/",
+        {"title": "Rejected by model clean", "note": None},
+        format="json",
+    )
+    assert response.status_code == 400
+    assert response.json() == {"title": ["Invalid value (invalid)."]}
+    assert response.data["title"][0].code == "invalid"
 
     assert stored_rows(invoice_domain) == before
     assert invoice_domain.default.calls == 0
@@ -266,7 +265,7 @@ def test_repeated_patch_preserves_usd_after_creation_default_changes(
         ({"currency": None}, "currency"),
         ({"amount": "0"}, "amount"),
         ({"settlement_currency": "EUR"}, "non_field_errors"),
-        ({"title": "Rejected by model clean"}, None),
+        ({"title": "Rejected by model clean"}, "title"),
     ],
     ids=["explicit-null", "field-validation", "omitted-currency-domain-rule", "model-clean"],
 )
@@ -276,13 +275,12 @@ def test_rejected_patch_after_default_change_preserves_committed_row(
     changed = changed_default_invoice
     data = {"title": "Must not be persisted", "note": None, **invalid}
     for _ in range(2):
-        if error_key is None:
-            with pytest.raises(NovaValidationError, match="Django model validation failed"):
-                invoice_api.patch(f"/invoices/{changed.pk}/", data, format="json")
-        else:
-            response = invoice_api.patch(f"/invoices/{changed.pk}/", data, format="json")
-            assert response.status_code == 400, response.data
-            assert error_key in response.json()
+        response = invoice_api.patch(f"/invoices/{changed.pk}/", data, format="json")
+        assert response.status_code == 400, response.data
+        assert error_key in response.json()
+        if error_key == "title":
+            assert response.json() == {"title": ["Invalid value (invalid)."]}
+            assert response.data["title"][0].code == "invalid"
         assert stored_rows(invoice_domain) == [changed.before]
         assert changed.usd.calls == 1
         assert changed.eur.calls == 0

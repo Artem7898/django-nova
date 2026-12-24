@@ -14,7 +14,7 @@ from pydantic import AliasChoices, BaseModel, ConfigDict
 
 from nova.query.relations import prefetch_field
 from nova.typing.django import get_model_field
-from nova.validation.database import validation_alias
+from nova.validation.database import record_loaded_key, validation_alias
 from nova.validation.field_compiler import is_pending_default
 
 
@@ -85,11 +85,14 @@ def _stored_reference(instance: models.Model, relation: Any, alias: str) -> mode
         return None
     manager = relation.related_model._base_manager.db_manager(alias)
     try:
-        return manager.using(alias).get(**{remote: key})
+        related = manager.using(alias).get(**{remote: key})
     except relation.related_model.DoesNotExist:
         if reverse:
             return None
         raise ValueError("A related object is absent from the destination database.") from None
+    if not reverse:
+        record_loaded_key(instance, link, alias, key)
+    return related
 
 
 def _serialize_value(

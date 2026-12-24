@@ -6,9 +6,9 @@
 
 | Metric | Value |
 |---|---|
-| Python source files in src/nova | 88 |
+| Python source files in src/nova | 90 |
 | XML overall line coverage | 94.7% |
-| XML covered / executable lines | 5590 / 5901 |
+| XML covered / executable lines | 5712 / 6031 |
 | Source files absent from XML | 0 |
 | Source files with measured 0% coverage | 2 |
 | XML class entries not matched to src/nova | 0 |
@@ -55,7 +55,7 @@ XML report, which may differ from the src/nova file table below.
 | `core/checks.py` | 31 | 31 | 100.0% | Measured |
 | `core/config.py` | 25 | 26 | 96.2% | Measured |
 | `core/context.py` | 44 | 44 | 100.0% | Measured |
-| `core/exceptions.py` | 46 | 52 | 88.5% | Measured |
+| `core/exceptions.py` | 48 | 54 | 88.9% | Measured |
 | `core/observability.py` | 14 | 20 | 70.0% | Measured |
 | `core/tracing.py` | 115 | 120 | 95.8% | Measured |
 | `db/__init__.py` | 4 | 23 | 17.4% | Measured |
@@ -63,9 +63,10 @@ XML report, which may differ from the src/nova file table below.
 | `db/splitter.py` | 23 | 23 | 100.0% | Measured |
 | `db/zero_downtime.py` | 68 | 69 | 98.6% | Measured |
 | `ecosystem/__init__.py` | 17 | 20 | 85.0% | Measured |
-| `ecosystem/_drf_update.py` | 58 | 59 | 98.3% | Measured |
+| `ecosystem/_drf_errors.py` | 26 | 26 | 100.0% | Measured |
+| `ecosystem/_drf_update.py` | 54 | 59 | 91.5% | Measured |
 | `ecosystem/_import_export.py` | 20 | 20 | 100.0% | Measured |
-| `ecosystem/drf.py` | 239 | 240 | 99.6% | Measured |
+| `ecosystem/drf.py` | 242 | 243 | 99.6% | Measured |
 | `ecosystem/fastapi.py` | 38 | 49 | 77.6% | Measured |
 | `ecosystem/graphql.py` | 52 | 77 | 67.5% | Measured |
 | `metrics/__init__.py` | 11 | 14 | 78.6% | Measured |
@@ -96,18 +97,19 @@ XML report, which may differ from the src/nova file table below.
 | `typing/django.py` | 58 | 59 | 98.3% | Measured |
 | `typing/fields.py` | 67 | 67 | 100.0% | Measured |
 | `typing/managers.py` | 10 | 10 | 100.0% | Measured |
-| `typing/models.py` | 243 | 249 | 97.6% | Measured |
+| `typing/models.py` | 251 | 257 | 97.7% | Measured |
 | `typing/querysets.py` | 29 | 29 | 100.0% | Measured |
 | `validation/__init__.py` | 6 | 8 | 75.0% | Measured |
+| `validation/_expressions.py` | 68 | 71 | 95.8% | Measured |
 | `validation/_m2m.py` | 73 | 75 | 97.3% | Measured |
-| `validation/database.py` | 108 | 109 | 99.1% | Measured |
+| `validation/database.py` | 123 | 125 | 98.4% | Measured |
 | `validation/field_compiler.py` | 56 | 56 | 100.0% | Measured |
 | `validation/field_contract.py` | 0 | 20 | 0.0% | Measured |
 | `validation/lifecycle.py` | 14 | 14 | 100.0% | Measured |
 | `validation/pydantic_bridge.py` | 123 | 126 | 97.6% | Measured |
 | `validation/schema_registry.py` | 21 | 21 | 100.0% | Measured |
-| `validation/serialization.py` | 205 | 207 | 99.0% | Measured |
-| `validation/unified.py` | 85 | 85 | 100.0% | Measured |
+| `validation/serialization.py` | 208 | 210 | 99.0% | Measured |
+| `validation/unified.py` | 86 | 86 | 100.0% | Measured |
 
 ## Interpretation
 

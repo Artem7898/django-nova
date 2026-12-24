@@ -46,6 +46,7 @@ from pydantic import BaseModel
 from pydantic import ValidationError as PydanticValidationError
 from pydantic_core.core_schema import ErrorType
 
+from nova.core.exceptions import NovaValidationError
 from nova.ecosystem._drf_update import check_identity, lock_parent, update_instance
 from nova.typing.django import get_model_pk
 from nova.validation._m2m import integer_key, is_integer_key_field, propose_links, stored_links
@@ -260,11 +261,16 @@ def _translate_pydantic_errors(
     return errors
 
 
+def _write_alias(serializer: Any) -> str:
+    if serializer.instance is None:
+        return router.db_for_write(serializer.Meta.model)
+    return router.db_for_write(serializer.Meta.model, instance=serializer.instance)
+
+
 def _m2m_checks(
     model_cls: type[NovaModel],
     serializer_fields: list[str],
     drf: Any,
-    meta: dict[str, Any],
     validate: Callable[[Any, dict[str, Any]], dict[str, Any]],
 ) -> dict[str, Any]:
     """Resolve generated relations on the writer and guard integer coercion."""
@@ -290,11 +296,6 @@ def _m2m_checks(
         except DjangoValidationError as exc:
             raise drf.ValidationError({name: ["Expected an integer key."]}, code=exc.code) from None
 
-    def write_alias(serializer: Any) -> str:
-        if serializer.instance is None:
-            return router.db_for_write(model_cls)
-        return router.db_for_write(model_cls, instance=serializer.instance)
-
     def generated_field(serializer: Any, name: str, alias: str) -> Any:
         field = serializer.fields.get(name)
         if (
@@ -315,7 +316,7 @@ def _m2m_checks(
     def to_internal_value(self: Any, data: Any) -> Any:
         # ManyRelatedField resolves each key before validate() sees it.
         if isinstance(data, Mapping):
-            alias = write_alias(self)
+            alias = _write_alias(self)
             for name, foreign_key in foreign_keys.items():
                 field = self.fields.get(name)
                 if (
@@ -428,38 +429,17 @@ def _m2m_checks(
         with propose_links(values, instance):
             return update_instance(self, instance, validated_data)
 
-    def save(self: Any, **kwargs: Any) -> Any:
-        alias = write_alias(self)
-        # DRF saves the parent before setting the through table. Treat both
-        # steps as one write so signals or constraints cannot leave half a PATCH.
-        with transaction.atomic(using=alias):
-            if self.instance is not None:
-                lock_parent(self.instance, alias)
-            resolve_overrides(self, kwargs, alias)
-            validate_write(self, [self.validated_data], kwargs, alias)
-            self._nova_locked_alias = alias
-            try:
-                return drf.ModelSerializer.save(self, **kwargs)
-            finally:
-                del self._nova_locked_alias
+    def prepare(
+        serializer: Any, rows: list[dict[str, Any]], kwargs: dict[str, Any], alias: str
+    ) -> None:
+        resolve_overrides(serializer, kwargs, alias)
+        validate_write(serializer, rows, kwargs, alias)
 
-    def save_many(self: Any, **kwargs: Any) -> Any:
-        # ListSerializer.create calls child.create directly, bypassing child.save.
-        # Consume iterators once and reject bad overrides before the first insert.
-        alias = write_alias(self.child)
-        with transaction.atomic(using=alias):
-            resolve_overrides(self.child, kwargs, alias)
-            validate_write(self.child, self.validated_data, kwargs, alias)
-            return drf.ListSerializer.save(self, **kwargs)
-
-    meta["list_serializer_class"] = type(
-        "NovaListSerializer", (drf.ListSerializer,), {"save": save_many}
-    )
     return {
+        "prepare": prepare,
         "to_internal_value": to_internal_value,
         "create": create,
         "update": update,
-        "save": save,
     }
 
 
@@ -530,18 +510,44 @@ def to_drf_serializer(model_cls: type[NovaModel]) -> type[Any]:
 
     serializer_name = f"{model_cls.__name__}Serializer"
 
-    meta: dict[str, Any] = {"model": model_cls, "fields": serializer_fields}
-    checks = _m2m_checks(model_cls, serializer_fields, serializers_module, meta, validate)
-    if "list_serializer_class" not in meta:
-        # The M2M adapter already wraps its list save and link validation.
-        # Scalar/FK batches need the same rollback guarantee for ORM failures.
-        def save_many(self: Any, **kwargs: Any) -> Any:
-            with transaction.atomic(using=router.db_for_write(model_cls)):
-                return serializers_module.ListSerializer.save(self, **kwargs)
+    from nova.ecosystem._drf_errors import SaveValidationError
 
-        meta["list_serializer_class"] = type(
-            "NovaListSerializer", (serializers_module.ListSerializer,), {"save": save_many}
-        )
+    checks = _m2m_checks(model_cls, serializer_fields, serializers_module, validate)
+    prepare = checks.pop("prepare", None)
+
+    def save(self: Any, **kwargs: Any) -> Any:
+        # ListSerializer.create calls child.create directly, bypassing child.save.
+        many = isinstance(self, serializers_module.ListSerializer)
+        serializer = self.child if many else self
+        alias = _write_alias(serializer)
+        # Translate before leaving the transaction. This rolls back a rejected
+        # signal without presenting failures after commit as validation errors.
+        with transaction.atomic(using=alias):
+            try:
+                if not many and self.instance is not None:
+                    lock_parent(self.instance, alias)
+                if prepare is not None:
+                    rows = self.validated_data if many else [self.validated_data]
+                    prepare(serializer, rows, kwargs, alias)
+                if many:
+                    return serializers_module.ListSerializer.save(self, **kwargs)
+                self._nova_locked_alias = alias
+                try:
+                    return serializers_module.ModelSerializer.save(self, **kwargs)
+                finally:
+                    del self._nova_locked_alias
+            except NovaValidationError as exc:
+                error = SaveValidationError(exc, serializer.fields)
+            # Leave the handler to avoid retaining private inputs on __context__.
+            raise error from None
+
+    meta: dict[str, Any] = {
+        "model": model_cls,
+        "fields": serializer_fields,
+        "list_serializer_class": type(
+            "NovaListSerializer", (serializers_module.ListSerializer,), {"save": save}
+        ),
+    }
     meta_class = type("Meta", (), meta)
 
     serializer_class = type(
@@ -551,6 +557,7 @@ def to_drf_serializer(model_cls: type[NovaModel]) -> type[Any]:
             "Meta": meta_class,
             "validate": validate,
             "update": update_instance,
+            "save": save,
             **checks,
         },
     )

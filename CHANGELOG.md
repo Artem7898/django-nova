@@ -9,16 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Generated DRF serializers return HTTP 400 for rejected model saves, including
+  list and many-to-many writes. See [save errors](docs/drf.md).
+- При отказе валидации модели сгенерированные сериализаторы DRF возвращают
+  HTTP 400, в том числе для списков и связей M2M. См. [ошибки сохранения](docs/drf.md).
+
 - Validation reads during `save()` and `asave()` no longer overwrite concurrent
   changes to deferred columns. Load fields changed by `clean()` before saving.
 - При `save()` и `asave()` чтение отложенных полей для валидации больше
   не затирает параллельные изменения. Загрузите поля, изменяемые в `clean()`,
   перед сохранением.
-- Validated saves reject Django expressions with `unsupported_expression`
-  before text conversion. Use `QuerySet.update()` for database-side increments.
-- При сохранении выражения Django отклоняются с кодом `unsupported_expression`
-  до преобразования в текст. Для инкремента в БД используйте `QuerySet.update()`.
-
+- Existing rows accept local `F()` references and numeric addition, subtraction
+  and multiplication in validated saves and updates via `update_or_create()`.
+  See [expression rules](docs/validation.md#f-and-validated-writes).
+- При обновлении через `save()`, `asave()` и `update_or_create()` можно
+  использовать локальные ссылки `F()`, сложение, вычитание и умножение.
+  См. [правила валидации](docs/validation.md#выражения-f-при-сохранении).
 - Generated DRF updates preserve omitted columns, reject primary key changes
   and missing rows, and check related objects on the write database. List
   creation now rolls back the entire batch on that database.
@@ -31,6 +37,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - В ORM исправлены проверки отложенных полей, значений из БД, сохранённых
   связей M2M, результатов `clean()`, дат, псевдонимов и совпадений ключей
   JSON. Перед обновлением прочитайте [руководство по переходу](docs/orm-integrity.md).
+
+### Performance
+
+- A nested schema reuses a fresh foreign key lookup on the write database
+  for a matching unrestricted existence check within one validation pass.
+- При проверке вложенной схемы Nova повторно использует результат чтения
+  связанной строки из БД записи для проверки существования без дополнительных
+  условий в рамках одного прохода валидации.
 
 ## [0.7.3] - 2026-12-23
 

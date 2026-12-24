@@ -31,6 +31,8 @@ from typing import (
 )
 
 from django.db import DatabaseError, router, transaction
+from django.db.models import F
+from django.db.models.expressions import CombinedExpression
 from django.db.models.fields.files import FieldFile
 from pydantic import BaseModel
 
@@ -39,7 +41,7 @@ from nova.core.tracing import nova_span
 from nova.typing.django import get_model_pk
 from nova.typing.fields import TypedField
 from nova.typing.managers import NovaManager
-from nova.validation import database
+from nova.validation import _expressions, database
 from nova.validation._m2m import PendingLinks, bind_links, project_links, proposed_links
 from nova.validation.field_compiler import is_pending_default
 from nova.validation.serialization import pending_reference
@@ -298,6 +300,7 @@ class NovaModel(database.ValidationModel):
             if self._state.db != db:
                 update_fields = loaded
         defaults: set[str] = set()
+        expressions: dict[str, Any] = {}
         for field in self._meta.concrete_fields:
             if (
                 update_fields is None
@@ -307,7 +310,14 @@ class NovaModel(database.ValidationModel):
                 related = pending_reference(self, field)
                 if related is not None:
                     setattr(self, field.name, related)
-                if is_pending_default(field, vars(self).get(field.attname)):
+                value = vars(self).get(field.attname)
+                if (
+                    not force_insert
+                    and not self._state.adding
+                    and isinstance(value, (F, CombinedExpression))
+                ):
+                    expressions[field.attname] = value
+                if is_pending_default(field, value):
                     defaults.add(field.attname)
 
         pk_field = get_model_pk(type(self))
@@ -326,11 +336,14 @@ class NovaModel(database.ValidationModel):
         else:
             atomic = (
                 transaction.atomic(using=db)
-                if update_fields or defaults or link_update
+                if update_fields or defaults or link_update or expressions
                 else nullcontext()
             )
         with (
             atomic,
+            _expressions.preview(self, db, expressions)
+            if expressions
+            else nullcontext(expressions) as resolved,
             nova_span(
                 "nova.model.save",
                 model=self._meta.label,
@@ -385,9 +398,11 @@ class NovaModel(database.ValidationModel):
                 or type(self).clean is not database.ValidationModel.clean
             )
             with transaction.atomic(using=db) if recheck else nullcontext():
+                if expressions:
+                    _expressions.prepare_write(self, pk_value, expressions, resolved)
                 super().save(
                     force_insert=force_insert,
-                    force_update=force_update,
+                    force_update=force_update or bool(expressions),
                     using=db,
                     update_fields=update_fields,
                 )
