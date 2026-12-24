@@ -97,7 +97,7 @@ def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     """Reject collisions after the encoder has converted object keys to strings."""
     values = dict(pairs)
     if len(values) != len(pairs):
-        raise NovaValidationError("Partial update contains duplicate JSON object keys.")
+        raise NovaValidationError("Cannot save duplicate JSON object keys.")
     return values
 
 
@@ -156,8 +156,24 @@ def _is_array_field(field: Any) -> bool:
     return isinstance(field, ArrayField)
 
 
+def _check_json_keys(instance: NovaModel) -> None:
+    """Apply the partial-write collision check to inserts and implicit updates."""
+    table = instance._meta.db_table
+    for field in instance._meta.concrete_fields:
+        value = vars(instance).get(field.attname)
+        if value is None or is_pending_default(field, value):
+            continue
+        output = _snapshot_field(field, table)
+        while _is_array_field(output):
+            output = _snapshot_field(output.base_field, table)
+        if output.get_internal_type() == "JSONField":
+            _partial_snapshot(field, table, value)
+
+
 def _partial_snapshot(field: Any, table: str, value: Any) -> object:
     """Compare each PostgreSQL array element using its own field's storage semantics."""
+    if is_pending_default(field, value):
+        return _copy_partial_value(field, table, value)
     output = _snapshot_field(field, table)
     if isinstance(value, (list, tuple)) and _is_array_field(output):
         items = cast(Sequence[object], value)
@@ -339,6 +355,8 @@ class NovaModel(database.ValidationModel):
                         else None
                     )
                     self._run_validation()
+                    if update_fields is None:
+                        _check_json_keys(self)
                     if before is not None and self._partial_update_values(temporary) != before:
                         raise NovaValidationError(
                             "Partial update requires a full save after cleaning."

@@ -69,3 +69,9 @@
 **EN** Validation of a `datetime` assigned to a `DateField` uses Django's date conversion. With time zones enabled, an aware timestamp may fall on a different day in the default time zone. Send a `date` for calendar dates and use `DateTimeField` for instants.
 
 **RU** При присвоении `datetime` полю `DateField` валидация использует преобразование даты Django. При включённой поддержке часовых поясов время с указанием пояса может соответствовать другому дню в часовом поясе по умолчанию. Для календарной даты передавайте `date`, а для момента времени используйте `DateTimeField`.
+
+## D10 JSON key collisions / Совпадение ключей JSON
+
+**EN** Inserts and full or deferred saves reject duplicate JSON keys after encoding, including nested objects. For example, integer `1` and string `"1"` encode to the same key. Check for collisions before converting keys to strings, then resolve conflicting values explicitly.
+
+**RU** При вставке и сохранении полностью или частично загруженной модели Nova отклоняет дублирующиеся после кодирования ключи JSON, включая вложенные объекты. Например, число `1` и строка `"1"` дают одинаковый ключ. Проверьте совпадения до преобразования ключей в строки и явно разрешите конфликты значений.
