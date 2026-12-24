@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Fixed
+
+- Admin pages retain built-in form and table settings when serialized.
+- При сериализации страниц админки сохраняются настройки полей и таблиц.
+
 ## [0.7.4] - 2026-12-24
 
 ### Fixed
