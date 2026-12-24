@@ -150,7 +150,8 @@ inside its own transaction; validating a stale instance is insufficient.
 Django can fill in a missing foreign key when saving an object whose
 parent received a key after assignment. The adapter checks the key
 Django will write, including when a PATCH changes only the title.
-DRF's default update calls a full model save. An explicit
+Generated updates narrow the write to supplied columns, managed timestamps
+and pending parent keys. An explicit ORM call to
 `save(update_fields=["title"])` leaves the stored foreign key unchanged.
 
 If a reverse one-to-one profile moved to another owner, reload the
@@ -162,7 +163,8 @@ foreign key points to a different owner fails nested validation.
 Если при назначении связи у родителя ещё не было ключа, Django может
 подставить его при сохранении дочерней записи. Адаптер проверяет ключ,
 который попадёт в базу, даже если PATCH меняет только заголовок.
-Стандартный метод обновления DRF вызывает полное сохранение модели.
+Сгенерированный сериализатор записывает переданные поля, автоматические
+отметки времени и ожидающие присвоения ключи родителей.
 При явном вызове `save(update_fields=["title"])` внешний ключ в базе
 остаётся прежним.
 
@@ -171,6 +173,9 @@ foreign key points to a different owner fails nested validation.
 с ключом другого владельца не проходит вложенную проверку.
 
 ## Fields, defaults, and updates
+
+See the [ORM and DRF migration guide](orm-integrity.md) for changes to writes.
+Изменения при записи описаны в [руководстве по переходу](orm-integrity.md).
 
 | Case | Behavior |
 | --- | --- |

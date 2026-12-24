@@ -40,7 +40,7 @@ from nova.typing.django import get_model_pk
 from nova.typing.fields import TypedField
 from nova.typing.managers import NovaManager
 from nova.validation import database
-from nova.validation._m2m import PendingLinks, bind_links, proposed_links
+from nova.validation._m2m import PendingLinks, bind_links, project_links, proposed_links
 from nova.validation.field_compiler import is_pending_default
 from nova.validation.serialization import pending_reference
 
@@ -368,7 +368,7 @@ class NovaModel(database.ValidationModel):
                 setattr(projected, field.attname, detached)
 
         before = projected._partial_update_values()
-        with database.validation_database(projected, db):
+        with database.validation_database(projected, db), project_links(self, projected):
             projected._run_validation()
         if projected._partial_update_values() != before:
             raise NovaValidationError("Partial update requires a full save after cleaning.")

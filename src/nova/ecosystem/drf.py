@@ -46,6 +46,7 @@ from pydantic import BaseModel
 from pydantic import ValidationError as PydanticValidationError
 from pydantic_core.core_schema import ErrorType
 
+from nova.ecosystem._drf_update import update_instance
 from nova.typing.django import get_model_pk
 from nova.validation._m2m import integer_key, is_integer_key_field, propose_links
 from nova.validation.serialization import model_to_dict, pending_reference, schema_input
@@ -215,7 +216,6 @@ def _build_validation_payload(
             upload = attrs[field.name]
             values[field.name] = getattr(upload, "name", upload)
         elif instance is not None and field.name not in attrs and field.name in schema.model_fields:
-            # ModelSerializer.update() performs a full save, even on PATCH.
             # Preview late keys without mutating the instance or validated_data.
             related = pending_reference(instance, field)
             if related is not None:
@@ -401,7 +401,7 @@ def _m2m_checks(
     def update(self: Any, instance: models.Model, validated_data: dict[str, Any]) -> Any:
         values = {name: _selection(self, instance, name, validated_data) for name in relations}
         with propose_links(values, instance):
-            return drf.ModelSerializer.update(self, instance, validated_data)
+            return update_instance(self, instance, validated_data)
 
     def save(self: Any, **kwargs: Any) -> Any:
         alias = write_alias(self)
@@ -507,6 +507,7 @@ def to_drf_serializer(model_cls: type[NovaModel]) -> type[Any]:
         {
             "Meta": meta_class,
             "validate": validate,
+            "update": update_instance,
             **checks,
         },
     )

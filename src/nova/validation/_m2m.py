@@ -90,3 +90,15 @@ def integer_key(value: object) -> int:
     if not -(2**63) <= value < 2**63:
         raise ValidationError("Integer key out of range.", code="invalid_choice")
     return int(value)
+
+
+@contextmanager
+def project_links(instance: models.Model, projected: models.Model) -> Generator[None]:
+    """Validate the proposed links on the corresponding partial-update row."""
+    links = proposed_links(instance)
+    if links is None:
+        yield
+    else:
+        # propose_links clears its own selection map when the context closes.
+        with propose_links(links.values.copy(), projected):
+            yield

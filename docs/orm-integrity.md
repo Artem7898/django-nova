@@ -15,3 +15,9 @@
 **EN** For implicit partial saves with a Pydantic schema or a custom model `clean()`, Nova checks whether omitted values changed during the write. If the resulting row fails validation, the transaction rolls back. Reload the row and reapply the intended edit. Schedule external effects with `transaction.on_commit()`.
 
 **RU** При неявном частичном сохранении модели со схемой Pydantic или собственным методом `clean()` Nova проверяет, изменились ли пропущенные значения за время записи. Если итоговая строка нарушает правила, транзакция откатывается. Перечитайте строку и заново примените нужную правку. Внешние действия планируйте через `transaction.on_commit()`.
+
+## D01 DRF update fields / Поля обновления DRF
+
+**EN** Generated updates write supplied columns, including values passed to `serializer.save(...)`. Django-managed timestamps and pending foreign keys may also be included. Pass server-side edits explicitly. Review signal handlers that assume a full save, since an empty set of columns skips the parent SQL update and its save signals.
+
+**RU** При обновлении через сгенерированный сериализатор записываются переданные поля, включая аргументы `serializer.save(...)`. В запись также могут попасть автоматические отметки времени и внешние ключи, полученные после присвоения связанного объекта. Явно передавайте изменения с сервера. Проверьте обработчики сигналов. При пустом наборе столбцов Django пропускает обновление родительской строки и сигналы её сохранения.
