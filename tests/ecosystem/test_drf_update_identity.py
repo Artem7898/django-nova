@@ -38,15 +38,16 @@ def test_reject_changing_a_natural_key_during_validation():
 
 
 @pytest.mark.parametrize("source", ["pk", "key", "instance"])
-def test_late_reassignment_cannot_overwrite_an_unrelated_record(source):
+@pytest.mark.parametrize("new_key", ["next", "updated"])
+def test_late_reassignment_cannot_overwrite_an_unrelated_record(source, new_key):
     row = DocumentLine.objects.create(key="original", title="first")
     request = to_drf_serializer(DocumentLine)(row, data={"title": "edited"}, partial=True)
     request.is_valid(raise_exception=True)
-    DocumentLine.objects.create(key="next", title="second")
+    DocumentLine.objects.create(key=new_key, title="second")
 
-    overrides = {source: "next"}
+    overrides = {source: new_key}
     if source == "instance":
-        row.pk = "next"
+        row.pk = new_key
         overrides = {}
     with pytest.raises(ValidationError) as failure:
         request.save(**overrides)
@@ -55,8 +56,25 @@ def test_late_reassignment_cannot_overwrite_an_unrelated_record(source):
     assert row.title == "first"
     assert dict(DocumentLine.objects.values_list("key", "title")) == {
         "original": "first",
-        "next": "second",
+        new_key: "second",
     }
+
+
+@pytest.mark.parametrize("source", ["pk", "key", "instance"])
+def test_equal_but_distinct_natural_keys_identify_the_same_row(source):
+    row = DocumentLine.objects.create(key="original", title="first")
+    request = to_drf_serializer(DocumentLine)(row, data={"title": "edited"}, partial=True)
+    request.is_valid(raise_exception=True)
+    key = row.pk.encode().decode()
+    assert key == row.pk and key is not row.pk
+
+    if source == "instance":
+        row.pk = key
+        request.save()
+    else:
+        request.save(**{source: key})
+
+    assert list(DocumentLine.objects.values_list("key", "title")) == [("original", "edited")]
 
 
 def test_create_and_update_with_the_same_key_remain_supported():
@@ -71,14 +89,18 @@ def test_create_and_update_with_the_same_key_remain_supported():
 
 
 @pytest.mark.parametrize("data", [{"title": "edited"}, {}])
-def test_deleted_target_is_reported_before_assigning_or_writing(data):
+@pytest.mark.parametrize("direct", [False, True], ids=["save", "update"])
+def test_deleted_target_is_reported_before_assigning_or_writing(data, direct):
     row = DocumentLine.objects.create(key="original", title="first")
     request = to_drf_serializer(DocumentLine)(row, data=data, partial=True)
     request.is_valid(raise_exception=True)
     DocumentLine.objects.filter(pk=row.pk).delete()
 
     with CaptureQueriesContext(connection) as queries, pytest.raises(ValidationError) as error:
-        request.save()
+        if direct:
+            request.update(row, request.validated_data)
+        else:
+            request.save()
 
     assert error.value.get_codes() == ["missing_instance"]
     assert row.title == "first"
