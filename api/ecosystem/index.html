@@ -2788,6 +2788,7 @@ exceptions into HTTP validation errors.</p>
     <div class="doc doc-contents ">
 
         <p>Compile a canonical Pydantic schema into a Strawberry GraphQL type.</p>
+<p>Provide exactly one of model_cls or schema. Supplying both raises ValueError.</p>
 <h5 id="nova.ecosystem.graphql.to_strawberry_type--examples">Examples</h5>
 <pre><code>to_strawberry_type(model_cls=Grant)
 </code></pre>
@@ -2799,9 +2800,7 @@ exceptions into HTTP validation errors.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/nova/ecosystem/graphql.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">308</span>
-<span class="normal">309</span>
-<span class="normal">310</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">310</span>
 <span class="normal">311</span>
 <span class="normal">312</span>
 <span class="normal">313</span>
@@ -2828,12 +2827,18 @@ exceptions into HTTP validation errors.</p>
 <span class="normal">334</span>
 <span class="normal">335</span>
 <span class="normal">336</span>
-<span class="normal">337</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">to_strawberry_type</span><span class="p">(</span>
+<span class="normal">337</span>
+<span class="normal">338</span>
+<span class="normal">339</span>
+<span class="normal">340</span>
+<span class="normal">341</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">to_strawberry_type</span><span class="p">(</span>
     <span class="n">model_cls</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">NovaModel</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">schema</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">BaseModel</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">type</span><span class="p">[</span><span class="n">Any</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    Compile a canonical Pydantic schema into a Strawberry GraphQL type.</span>
+
+<span class="sd">    Provide exactly one of model_cls or schema. Supplying both raises ValueError.</span>
 
 <span class="sd">    Examples</span>
 <span class="sd">    --------</span>

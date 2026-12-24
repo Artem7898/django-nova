@@ -1080,6 +1080,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#local-diagnostics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Local diagnostics
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#test-order-and-field-defaults" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1784,6 +1795,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#local-diagnostics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Local diagnostics
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#test-order-and-field-defaults" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2226,11 +2248,25 @@ setup-uv. После обновления репозитория выполни�
 проверяет зависимости приложения со всеми дополнениями, а <code>uv audit --locked</code>
 включает инструменты разработки. Приложения, установившие wheel, обновляют
 собственные зависимости отдельно.</p>
-<p>The local status, badge and type-check hooks use <code>uv run --locked</code>. Keep a
-fresh coverage report for the status checks. Root-level profiler output,
-the local pytest log, the directory listing and <code>bench-models-v3.json</code> are
-local diagnostics. Store reproducible benchmark evidence with its methodology
-under <code>benchmarks/results/</code>.</p>
+<h2 id="local-diagnostics">Local diagnostics</h2>
+<p>The status, badge and type-check hooks use <code>uv run --locked</code>. Keep a fresh
+coverage report for the status checks. Git ignores root-level <code>*.prof</code>,
+<code>*.log</code>, <code>schemas.txt</code> and <code>bench-models-v3.json</code>. The text file is a local
+directory listing. To list the files under version control and generate a
+fresh model-construction benchmark, run these commands at the project root.
+Choose a new output name if the pyperf file already exists.</p>
+<p>Локальные файлы профилирования и журналы в корне, список каталогов
+<code>schemas.txt</code> и результат pyperf <code>bench-models-v3.json</code> исключены из Git.
+Команды ниже создают список отслеживаемых файлов и запускают измерение
+времени создания моделей. Выполняйте их в корне проекта. Если файл
+результатов pyperf уже существует, выберите новое имя.</p>
+<pre><code class="language-bash">git ls-files &gt; schemas.txt
+uv run --locked python scripts/pyperf_bench.py -o bench-models-v3.json
+</code></pre>
+<p>Store reproducible benchmark evidence with its methodology under
+<code>benchmarks/results/</code>. The root-only rules leave this directory visible.
+Воспроизводимые результаты вместе с методикой храните в <code>benchmarks/results/</code>.
+Правила для корня проекта не скрывают файлы в этом каталоге.</p>
 <h2 id="test-order-and-field-defaults">Test order and field defaults</h2>
 <p>When replacing Django model defaults in tests, restore the cached default
 factory as well as the field value. Run the factory and standard-default

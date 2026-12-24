@@ -834,6 +834,28 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#admin-page-layouts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Admin page layouts
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#graphql-schema-selection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        GraphQL schema selection
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1842,6 +1864,28 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#admin-page-layouts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Admin page layouts
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#graphql-schema-selection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        GraphQL schema selection
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2342,6 +2386,29 @@ Nova использует результат чтения вложенного �
 сохраняется. При смене ключа, нестандартном менеджере или поле, ограничениях
 <code>limit_choices_to</code> или <code>db_constraint=False</code> возможен отдельный запрос.
 Валидаторы поля продолжают работать.</p>
+<h2 id="admin-page-layouts">Admin page layouts</h2>
+<p>Pass <code>FormField</code> and <code>DataTable</code> instances to <code>AdminPage.layout</code> to include
+their settings in <code>model_dump()</code> and <code>model_dump_json()</code>. Nested exclusions
+still apply. By default, custom subclass fields stay out of the output.
+Use <code>props</code> or <code>events</code> for custom data. Plain input dictionaries still follow
+the generic <code>UIComponent</code> schema. When reading a saved layout, construct the
+typed components explicitly to preserve their settings on the next export.</p>
+<p>Передавайте в <code>AdminPage.layout</code> экземпляры <code>FormField</code> и <code>DataTable</code>,
+чтобы сохранить их настройки в <code>model_dump()</code> и <code>model_dump_json()</code>.
+Вложенные исключения полей действуют и при экспорте. Дополнительные поля
+своих подклассов по умолчанию не выводятся. Используйте <code>props</code> или <code>events</code>
+для своих данных. Обычные словари по-прежнему читаются по общей схеме
+<code>UIComponent</code>. При чтении сохранённого макета явно создавайте компоненты
+нужного типа, чтобы сохранить настройки при повторном экспорте.</p>
+<h2 id="graphql-schema-selection">GraphQL schema selection</h2>
+<p>Call <code>to_strawberry_type(model_cls=Book)</code> to use the configured model schema
+or <code>to_strawberry_type(schema=BookSchema)</code> to supply a schema directly.
+Passing both arguments raises <code>ValueError</code>, even if they refer to the same
+schema. To preserve the previous explicit schema selection, omit <code>model_cls</code>.</p>
+<p>Вызов <code>to_strawberry_type(model_cls=Book)</code> использует схему из настроек
+модели, а <code>to_strawberry_type(schema=BookSchema)</code> принимает схему напрямую.
+Передача обоих аргументов вызывает <code>ValueError</code>, даже если схемы совпадают.
+Чтобы сохранить прежний выбор явно заданной схемы, уберите <code>model_cls</code>.</p>
 
 
 
