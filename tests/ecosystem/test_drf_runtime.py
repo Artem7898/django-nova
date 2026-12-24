@@ -14,7 +14,8 @@ pytest.importorskip("rest_framework", reason="DRF integration requires the drf e
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.files.storage import InMemoryStorage
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import models
+from django.db import connections, models
+from django.db.utils import ConnectionHandler
 from django.test import override_settings
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from rest_framework.exceptions import ValidationError as DRFValidationError
@@ -938,3 +939,37 @@ def test_plain_dictionary_does_not_load_unselected_matching_key(
     with django_assert_num_queries(0):
         assert row.to_dict() == {"owner": {"id": owner.pk}}
     assert "name" in row.owner.get_deferred_fields()
+
+
+@pytest.mark.parametrize(
+    ("model", "key"),
+    [(DrfLinkedRecord, 912), (DrfLinkedByNameRecord, "new")],
+)
+def test_fk_fields_resolve_on_destination_and_keep_filters(model, key, django_assert_num_queries):
+    alias = "nova_drf_fk"
+    other = ConnectionHandler(
+        {"default": {}, alias: {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}}
+    )[alias]
+    connections[alias] = other
+    try:
+        with other.schema_editor() as editor:
+            editor.create_model(DrfOwner)
+            editor.create_model(model)
+        first = DrfOwner.objects.using(alias).create(name="first")
+        DrfOwner.objects.using(alias).create(pk=912, name="new")
+        row = model.objects.using(alias).create(title="Story", owner=first)
+        serializer = to_drf_serializer(model)
+        patch = serializer(row, data={"owner": key}, partial=True)
+        denied = serializer(row, data={"owner": key}, partial=True)
+        denied.fields["owner"].queryset = DrfOwner.objects.exclude(name="new")
+        with django_assert_num_queries(0):
+            assert not denied.is_valid()
+            assert denied.errors["owner"][0].code == "does_not_exist"
+            patch.is_valid(raise_exception=True)
+            assert patch.validated_data["owner"]._state.db == alias
+            patch.save()
+        row.refresh_from_db(using=alias)
+        assert row.owner_id == key
+    finally:
+        del connections[alias]
+        other.close()

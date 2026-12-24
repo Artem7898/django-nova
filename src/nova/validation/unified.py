@@ -20,7 +20,7 @@ from django.db.models.expressions import BaseExpression
 from nova.core.exceptions import NovaValidationError, django_validation_details
 from nova.typing.django import get_model_pk, is_concrete_field
 from nova.validation import database
-from nova.validation._m2m import integer_key, is_integer_key_field
+from nova.validation._m2m import integer_key, is_integer_key_field, project_links
 from nova.validation.field_compiler import is_pending_default
 
 if TYPE_CHECKING:
@@ -118,22 +118,39 @@ def _validate_django_fields(
 
 def validate_database_defaults(instance: NovaModel, fields: set[str], alias: str) -> None:
     """Verify resolved values before commit without running Model.clean() twice."""
-    # Some backends cannot return generated columns during INSERT.
-    if any(
-        field.attname in fields and is_pending_default(field, getattr(instance, field.attname))
-        for field in instance._meta.concrete_fields
+    # Only the persisted row contains both resolved defaults and the values
+    # actually retained by a partial update. Keep unrelated draft edits intact.
+    stored = type(instance)._base_manager.using(alias).get(pk=instance.pk)
+    with (
+        database.validation_database(stored, alias),
+        project_links(instance, stored),
     ):
-        instance.refresh_from_db(using=alias, fields=fields)
-    with database.validation_database(instance, alias, keep_deferred=True):
-        _validate_pydantic(instance)
-        _validate_django_fields(instance, only=fields)
+        _validate_pydantic(stored)
+        _validate_django_fields(stored, only=fields)
+    for name in fields:
+        setattr(instance, name, getattr(stored, name))
 
 
 def _validate_django_model(instance: NovaModel) -> None:
     """Preserve validation order and identify the failing stage without echoing inputs."""
     stage = "model"
     try:
+        custom_clean = type(instance).clean is not models.Model.clean or "clean" in vars(instance)
+        before = vars(instance).copy() if custom_clean else None
         instance.clean()
+        if before is not None:
+            # Assignment replaces the value, but containers can be edited in
+            # place. Recheck both without running the model hook a second time.
+            changed = {
+                field.attname
+                for field in instance._meta.concrete_fields
+                if before.get(field.attname) is not vars(instance).get(field.attname)
+                or isinstance(before.get(field.attname), (dict, list, set, bytearray))
+            }
+            if changed:
+                _check_field_inputs(instance)
+                _validate_django_fields(instance, only=changed)
+                _validate_pydantic(instance)
         stage = "uniqueness"
         instance.validate_unique()
         stage = "constraint"

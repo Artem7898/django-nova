@@ -19,6 +19,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - При сохранении выражения Django отклоняются с кодом `unsupported_expression`
   до преобразования в текст. Для инкремента в БД используйте `QuerySet.update()`.
 
+- Generated DRF updates preserve omitted columns, reject primary key changes
+  and missing rows, and check related objects on the write database. List
+  creation now rolls back the entire batch on that database.
+- При обновлении через DRF Nova сохраняет пропущенные поля, отклоняет смену
+  первичного ключа и запись в удалённую строку, проверяет связи в БД записи.
+  При ошибке создания откатывается весь пакет в этой БД.
+- ORM validation now checks deferred writes, database defaults, stored M2M
+  links, cleaned values, dates, ambiguous aliases and JSON key collisions.
+  See the [migration guide](docs/orm-integrity.md) before upgrading.
+- В ORM исправлены проверки отложенных полей, значений из БД, сохранённых
+  связей M2M, результатов `clean()`, дат, псевдонимов и совпадений ключей
+  JSON. Перед обновлением прочитайте [руководство по переходу](docs/orm-integrity.md).
+
 ## [0.7.3] - 2026-12-23
 
 ### Security

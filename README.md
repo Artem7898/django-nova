@@ -17,7 +17,7 @@ tasks, and optional OpenTelemetry tracing.
 [Coverage report](STATUS.md) ·
 [Roadmap](ROADMAP.md)
 
-[![Coverage](https://img.shields.io/badge/coverage-94.6%25-brightgreen.svg)](STATUS.md)
+[![Coverage](https://img.shields.io/badge/coverage-94.7%25-brightgreen.svg)](STATUS.md)
 
 > **Development status: Beta.** This README describes the current development
 > workflow and the reviewed source implementation. Recent source changes may not

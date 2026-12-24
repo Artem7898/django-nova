@@ -147,6 +147,62 @@ class JsonMirror(NovaModel):
         app_label = "tests"
 
 
+class WrappedJsonMirror(NovaModel):
+    quantity = models.IntegerField()
+    data = TypedField(models.JSONField(encoder=DjangoJSONEncoder))
+
+    class Meta:
+        app_label = "tests"
+
+
+class JsonDefault(NovaModel):
+    data = models.JSONField(
+        db_default=models.Value({"saved": True}, output_field=models.JSONField())
+    )
+
+    class Meta:
+        app_label = "tests"
+
+
+def test_partial_save_checks_json_default_after_database_resolution():
+    item = JsonDefault.objects.create(data={"saved": False})
+    item.data = JsonDefault().data
+    item.save(update_fields=["data"])
+    assert item.data == {"saved": True}
+    assert JsonDefault.objects.get(pk=item.pk).data == item.data
+
+
+@pytest.mark.parametrize("model", [JsonMirror, WrappedJsonMirror])
+@pytest.mark.parametrize("write", ["insert", "full", "deferred", "clean"])
+def test_save_rejects_ambiguous_nested_json_before_sql(monkeypatch, model, write):
+    item = model(quantity=1, data={"saved": True})
+    if write != "insert":
+        item.save()
+    if write == "deferred":
+        item = model.objects.only("data").get(pk=item.pk)
+
+    payload = {"items": [{1: "PRIVATE", "1": "new"}]}
+    if model is WrappedJsonMirror:
+        payload["amount"] = Decimal("1.25")  # Requires the configured DjangoJSONEncoder.
+    if write == "clean":
+        monkeypatch.setattr(model, "clean", lambda self: setattr(self, "data", payload))
+    else:
+        item.data = payload
+
+    with (
+        CaptureQueriesContext(connection) as queries,
+        pytest.raises(NovaValidationError, match="duplicate JSON") as exc,
+    ):
+        item.save()
+
+    assert "PRIVATE" not in str(exc.value)
+    assert not any(q["sql"].startswith(("INSERT ", "UPDATE ")) for q in queries)
+    if write == "insert":
+        assert not model.objects.exists()
+    else:
+        assert model.objects.get(pk=item.pk).data == {"saved": True}
+
+
 def test_partial_save_accepts_reordered_json_objects(monkeypatch):
     initial = {"x": 2, "longkey": [{"a": False, "123": 4}]}
     item = JsonMirror.objects.create(quantity=1, data=initial)

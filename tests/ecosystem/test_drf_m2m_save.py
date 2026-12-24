@@ -295,3 +295,88 @@ def test_custom_many_field_parses_its_input_before_schema_validation(article, mo
         ordinary = generated(article, data={"tags": value}, partial=True)
         assert not ordinary.is_valid()
         assert "tags" in ordinary.errors
+
+
+@pytest.mark.parametrize("operation", ["patch", "create", "many"])
+def test_save_rechecks_selected_targets_after_validation(article, monkeypatch, operation):
+    monkeypatch.setattr(Article._nova_config, "pydantic_schema", Domain)
+    cls = to_drf_serializer(Article)
+    values = {"title": "Draft", "tags": [7]}
+    if operation == "many":
+        request = cls(data=[{"title": "Allowed", "tags": [1]}, values], many=True)
+    elif operation == "create":
+        request = cls(data=values)
+    else:
+        request = cls(article, data=values, partial=True)
+    request.is_valid(raise_exception=True)
+
+    # A separate write invalidates the tag after DRF resolved its primary key.
+    Tag.objects.filter(pk=7).update(name="Nine")
+    with pytest.raises(ValidationError) as error:
+        request.save(**({} if operation == "patch" else {"author": article.author}))
+
+    assert "non_field_errors" in error.value.detail
+    assert list(Article.objects.values_list("title", flat=True)) == ["Story"]
+    assert article.tags.get().pk == 9
+
+
+@pytest.mark.parametrize("removed", [False, True])
+def test_save_rechecks_filtered_selection_on_writer(article, monkeypatch, removed):
+    monkeypatch.setattr(Article._nova_config, "pydantic_schema", Input)
+    request = to_drf_serializer(Article)(article, data={"tags": [7]}, partial=True)
+    request.fields["tags"].child_relation.queryset = Tag.objects.filter(name="Seven")
+    request.is_valid(raise_exception=True)
+    if removed:
+        Tag.objects.filter(pk=7).delete()
+    else:
+        Tag.objects.filter(pk=7).update(name="No longer eligible")
+
+    with pytest.raises(ValidationError) as error:
+        request.save()
+
+    assert "tags" in error.value.detail
+    assert article.tags.get().pk == 9
+
+
+@pytest.mark.parametrize("update_fields", [None, ["title"]])
+def test_orm_save_checks_stored_links_despite_filtered_prefetch(
+    article, monkeypatch, django_assert_num_queries, update_fields
+):
+    from django.db.models import Prefetch
+
+    from nova.core.exceptions import NovaValidationError
+
+    monkeypatch.setattr(Article._nova_config, "pydantic_schema", Domain)
+    row = Article.objects.prefetch_related(
+        Prefetch("tags", queryset=Tag.objects.exclude(name="Nine"))
+    ).get(pk=article.pk)
+    row.title = "Draft"
+    with django_assert_num_queries(0):
+        # Standalone conversion retains its no-M2M-loading contract.
+        assert row.to_pydantic().tags == []
+    with pytest.raises(NovaValidationError):
+        row.save(update_fields=update_fields)
+    patch = to_drf_serializer(Article)(row, data={"title": "Draft"}, partial=True)
+    assert not patch.is_valid()
+    assert "non_field_errors" in patch.errors
+    assert Article.objects.get(pk=row.pk).title == "Story"
+    assert article.tags.get().pk == 9
+
+
+def test_projected_orm_row_checks_stored_links_for_omitted_columns(article, monkeypatch):
+    from nova.core.exceptions import NovaValidationError
+
+    monkeypatch.setattr(Article._nova_config, "pydantic_schema", Domain)
+    new_author = Author.objects.create(name="Editor")
+    Article.objects.filter(pk=article.pk).update(title="Draft")
+    article.author = new_author
+    with pytest.raises(NovaValidationError):
+        article.save(update_fields=["author"])
+    article.refresh_from_db()
+    assert article.title == "Draft"
+    assert article.author.name == "Writer"
+    article.tags.clear()
+    article.author = new_author
+    article.save(update_fields=["author"])
+    article.refresh_from_db()
+    assert article.author == new_author

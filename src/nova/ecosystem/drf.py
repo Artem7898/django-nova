@@ -46,8 +46,9 @@ from pydantic import BaseModel
 from pydantic import ValidationError as PydanticValidationError
 from pydantic_core.core_schema import ErrorType
 
+from nova.ecosystem._drf_update import check_identity, lock_parent, update_instance
 from nova.typing.django import get_model_pk
-from nova.validation._m2m import integer_key, is_integer_key_field, propose_links
+from nova.validation._m2m import integer_key, is_integer_key_field, propose_links, stored_links
 from nova.validation.serialization import model_to_dict, pending_reference, schema_input
 
 if TYPE_CHECKING:
@@ -189,7 +190,7 @@ def _selection(
     if instance is None or instance.pk is None:
         return []
     alias = router.db_for_write(type(instance), instance=instance)
-    return list(getattr(instance, name).using(alias))
+    return stored_links(instance, name, alias)
 
 
 def _build_validation_payload(
@@ -215,7 +216,6 @@ def _build_validation_payload(
             upload = attrs[field.name]
             values[field.name] = getattr(upload, "name", upload)
         elif instance is not None and field.name not in attrs and field.name in schema.model_fields:
-            # ModelSerializer.update() performs a full save, even on PATCH.
             # Preview late keys without mutating the instance or validated_data.
             related = pending_reference(instance, field)
             if related is not None:
@@ -267,21 +267,19 @@ def _m2m_checks(
     meta: dict[str, Any],
     validate: Callable[[Any, dict[str, Any]], dict[str, Any]],
 ) -> dict[str, Any]:
-    """Guard generated integer M2M fields before either DRF or Django resolves PKs."""
+    """Resolve generated relations on the writer and guard integer coercion."""
     relations: dict[str, type[models.Model]] = {}
     for field in model_cls._meta.many_to_many:
         if field.name in serializer_fields:
             target = model_cls if field.related_model == "self" else field.related_model
             relations[field.name] = target
 
-    integer_fks = [
-        field.name
+    foreign_keys = {
+        field.name: field
         for field in model_cls._meta.concrete_fields
-        if field.name in serializer_fields
-        and isinstance(field, models.ForeignKey)
-        and is_integer_key_field(field)
-    ]
-    if not relations and not integer_fks:
+        if field.name in serializer_fields and isinstance(field, models.ForeignKey)
+    }
+    if not relations and not foreign_keys:
         return {}
 
     def check_keys(name: str, raw: Any) -> list[int]:
@@ -317,7 +315,8 @@ def _m2m_checks(
     def to_internal_value(self: Any, data: Any) -> Any:
         # ManyRelatedField resolves each key before validate() sees it.
         if isinstance(data, Mapping):
-            for name in integer_fks:
+            alias = write_alias(self)
+            for name, foreign_key in foreign_keys.items():
                 field = self.fields.get(name)
                 if (
                     name not in data
@@ -325,6 +324,10 @@ def _m2m_checks(
                     or field.read_only
                     or getattr(field, "pk_field", None) is not None
                 ):
+                    continue
+                # Keep any limit_choices_to and application filters in force.
+                field.queryset = field.get_queryset().using(alias)
+                if not is_integer_key_field(foreign_key):
                     continue
                 value = field.get_value(data)
                 if value not in (None, "") and value is not drf.empty:
@@ -334,7 +337,6 @@ def _m2m_checks(
                         raise drf.ValidationError(
                             {name: ["Expected an integer key."]}, code=exc.code
                         ) from None
-            alias = write_alias(self)
             for name, target in relations.items():
                 if (
                     name in data
@@ -380,13 +382,36 @@ def _m2m_checks(
             except drf.ValidationError as exc:
                 raise drf.ValidationError({name: exc.detail}) from None
 
-    def validate_overrides(
-        serializer: Any, rows: Iterable[dict[str, Any]], kwargs: dict[str, Any]
+    def validate_write(
+        serializer: Any, rows: list[dict[str, Any]], kwargs: dict[str, Any], alias: str
     ) -> None:
+        # A selected object may have changed, disappeared or fallen outside
+        # the allowed queryset since is_valid(). Re-read all requested keys
+        # once per relation inside the transaction, before the first write.
+        refreshed = False
+        for name in relations:
+            selections = [kwargs] if name in kwargs else [row for row in rows if name in row]
+            if not selections or (field := generated_field(serializer, name, alias)) is None:
+                continue
+            keys = {item.pk for selection in selections for item in selection[name]}
+            targets = (
+                field.child_relation.get_queryset()
+                .filter(pk__in=keys)
+                .order_by("pk")
+                .select_for_update()
+            )
+            stored = {item.pk: item for item in targets}
+            if stored.keys() != keys:
+                raise drf.ValidationError({name: ["Invalid selection."]}, code="invalid_choice")
+            for selection in selections:
+                # Keep input order and duplicate handling in _selection().
+                selection[name] = [stored[item.pk] for item in selection[name]]
+            refreshed = True
+
         # Only projected attributes participate. The view can also supply
         # persistence-only values such as an unprojected authenticated owner.
         overrides = {key: value for key, value in kwargs.items() if key in serializer_fields}
-        if overrides:
+        if refreshed or overrides:
             for row in rows:
                 validate(serializer, {**row, **overrides})
 
@@ -401,16 +426,22 @@ def _m2m_checks(
     def update(self: Any, instance: models.Model, validated_data: dict[str, Any]) -> Any:
         values = {name: _selection(self, instance, name, validated_data) for name in relations}
         with propose_links(values, instance):
-            return drf.ModelSerializer.update(self, instance, validated_data)
+            return update_instance(self, instance, validated_data)
 
     def save(self: Any, **kwargs: Any) -> Any:
         alias = write_alias(self)
         # DRF saves the parent before setting the through table. Treat both
         # steps as one write so signals or constraints cannot leave half a PATCH.
         with transaction.atomic(using=alias):
+            if self.instance is not None:
+                lock_parent(self.instance, alias)
             resolve_overrides(self, kwargs, alias)
-            validate_overrides(self, [self.validated_data], kwargs)
-            return drf.ModelSerializer.save(self, **kwargs)
+            validate_write(self, [self.validated_data], kwargs, alias)
+            self._nova_locked_alias = alias
+            try:
+                return drf.ModelSerializer.save(self, **kwargs)
+            finally:
+                del self._nova_locked_alias
 
     def save_many(self: Any, **kwargs: Any) -> Any:
         # ListSerializer.create calls child.create directly, bypassing child.save.
@@ -418,7 +449,7 @@ def _m2m_checks(
         alias = write_alias(self.child)
         with transaction.atomic(using=alias):
             resolve_overrides(self.child, kwargs, alias)
-            validate_overrides(self.child, self.validated_data, kwargs)
+            validate_write(self.child, self.validated_data, kwargs, alias)
             return drf.ListSerializer.save(self, **kwargs)
 
     meta["list_serializer_class"] = type(
@@ -469,6 +500,8 @@ def to_drf_serializer(model_cls: type[NovaModel]) -> type[Any]:
         from rest_framework.exceptions import ErrorDetail
         from rest_framework.settings import api_settings
 
+        if isinstance(self.instance, models.Model):
+            check_identity(self, self.instance, attrs)
         save_attrs = _apply_create_defaults(self, attrs)
         # Only exclude persistence-only defaults. Explicit input must still
         # pass the schema's extra-field policy.
@@ -499,6 +532,16 @@ def to_drf_serializer(model_cls: type[NovaModel]) -> type[Any]:
 
     meta: dict[str, Any] = {"model": model_cls, "fields": serializer_fields}
     checks = _m2m_checks(model_cls, serializer_fields, serializers_module, meta, validate)
+    if "list_serializer_class" not in meta:
+        # The M2M adapter already wraps its list save and link validation.
+        # Scalar/FK batches need the same rollback guarantee for ORM failures.
+        def save_many(self: Any, **kwargs: Any) -> Any:
+            with transaction.atomic(using=router.db_for_write(model_cls)):
+                return serializers_module.ListSerializer.save(self, **kwargs)
+
+        meta["list_serializer_class"] = type(
+            "NovaListSerializer", (serializers_module.ListSerializer,), {"save": save_many}
+        )
     meta_class = type("Meta", (), meta)
 
     serializer_class = type(
@@ -507,6 +550,7 @@ def to_drf_serializer(model_cls: type[NovaModel]) -> type[Any]:
         {
             "Meta": meta_class,
             "validate": validate,
+            "update": update_instance,
             **checks,
         },
     )

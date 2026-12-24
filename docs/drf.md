@@ -140,17 +140,23 @@ for that test application. These policies are not added to Nova's generated
 serializer or global exception handling.
 
 The [Persistence Safety example](persistence-safety.md) adds a separate
-application service with transactions and row locks. The generated DRF serializer
-does not acquire those locks automatically. An application that needs the same
-concurrency policy must arrange locking, fresh-state validation and persistence
-inside its own transaction; validating a stale instance is insufficient.
+application service with transactions and row locks. Generated serializers
+check the target row and request a lock during `save()` on supported databases.
+They do not hold a lock across `is_valid()` and `save()`. Use a revision
+check to detect changes to the same field or replacement under the same key.
+
+Сгенерированный сериализатор проверяет наличие строки и запрашивает её
+блокировку в `save()`, если это поддерживает СУБД. Между `is_valid()` и
+`save()` блокировки нет. Для обнаружения правок того же поля или замены
+строки с прежним ключом проверяйте ревизию.
 
 ### Related objects that change before a PATCH
 
 Django can fill in a missing foreign key when saving an object whose
 parent received a key after assignment. The adapter checks the key
 Django will write, including when a PATCH changes only the title.
-DRF's default update calls a full model save. An explicit
+Generated updates narrow the write to supplied columns, managed timestamps
+and pending parent keys. An explicit ORM call to
 `save(update_fields=["title"])` leaves the stored foreign key unchanged.
 
 If a reverse one-to-one profile moved to another owner, reload the
@@ -162,7 +168,8 @@ foreign key points to a different owner fails nested validation.
 Если при назначении связи у родителя ещё не было ключа, Django может
 подставить его при сохранении дочерней записи. Адаптер проверяет ключ,
 который попадёт в базу, даже если PATCH меняет только заголовок.
-Стандартный метод обновления DRF вызывает полное сохранение модели.
+Сгенерированный сериализатор записывает переданные поля, автоматические
+отметки времени и ожидающие присвоения ключи родителей.
 При явном вызове `save(update_fields=["title"])` внешний ключ в базе
 остаётся прежним.
 
@@ -171,6 +178,9 @@ foreign key points to a different owner fails nested validation.
 с ключом другого владельца не проходит вложенную проверку.
 
 ## Fields, defaults, and updates
+
+See the [ORM and DRF migration guide](orm-integrity.md) for changes to writes.
+Изменения при записи описаны в [руководстве по переходу](orm-integrity.md).
 
 | Case | Behavior |
 | --- | --- |
@@ -250,16 +260,17 @@ during a partial request that omits the relation.
 
 - Use an application serializer for writable nested objects, custom through
   data, relationship defaults and arbitrary serializer `source` remapping.
-- Generated M2M serializers check shared `many=True` overrides before the
-  first insert and wrap the parent and link writes in one transaction on the
-  write database. Keep a batch on one database. For other list serializers,
-  use an explicit transaction if the batch must be atomic.
+- Generated `many=True` creates run in a single transaction on the write
+  database, with or without M2M. M2M serializers also validate shared
+  overrides before the first insert. Keep each batch on one database.
+  Catch exceptions outside the transaction and retry the entire batch.
 
-При `many=True` сгенерированный сериализатор M2M проверяет общие аргументы
-`save()` до первой вставки. Родитель и связи записываются в одной транзакции
-в пределах одной базы. Для остальных списковых сериализаторов при необходимости
-открывайте транзакцию явно. Для данных промежуточной таблицы и создания
-вложенных объектов используйте собственный сериализатор.
+При создании записей через сгенерированный сериализатор с `many=True` пакет
+сохраняется в одной транзакции на одной БД независимо от наличия связей M2M.
+Для M2M общие аргументы `save()` проверяются до первой вставки. Обрабатывайте
+исключения после выхода из транзакции. Повторяйте пакет целиком.
+Для данных промежуточной таблицы и создания вложенных объектов используйте
+собственный сериализатор.
 
 - This adapter does not add database locking between `is_valid()` and `save()`.
   Concurrent writes still require appropriate application/DB constraints.

@@ -15,8 +15,8 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Collection, Iterable, Sequence
-from contextlib import nullcontext, suppress
+from collections.abc import Collection, Generator, Iterable, Sequence
+from contextlib import contextmanager, nullcontext, suppress
 from copy import Error as CopyError
 from copy import deepcopy
 from decimal import Decimal
@@ -40,7 +40,7 @@ from nova.typing.django import get_model_pk
 from nova.typing.fields import TypedField
 from nova.typing.managers import NovaManager
 from nova.validation import database
-from nova.validation._m2m import PendingLinks, bind_links, proposed_links
+from nova.validation._m2m import PendingLinks, bind_links, project_links, proposed_links
 from nova.validation.field_compiler import is_pending_default
 from nova.validation.serialization import pending_reference
 
@@ -48,6 +48,40 @@ ModelT = TypeVar(
     "ModelT",
     bound="NovaModel",
 )
+
+
+@contextmanager
+def _insert_transaction(instance: NovaModel, defaults: set[str], db: str) -> Generator[None]:
+    """Undo database-generated attributes if Nova rolls back a new row."""
+    original_db = instance._state.db
+    pending = {
+        field.attname: getattr(instance, field.attname)
+        for field in instance._meta.concrete_fields
+        if field.primary_key or field.attname in defaults
+    }
+    completed = False
+
+    def committed() -> None:
+        nonlocal completed
+        completed = True
+
+    # An on_commit callback can raise after the row has become durable. Mark
+    # successful top-level commits before any callbacks scheduled by save().
+    outermost = transaction.get_autocommit(using=db)
+    try:
+        with transaction.atomic(using=db):
+            if outermost:
+                transaction.on_commit(committed, using=db)
+            yield
+        completed = True
+    finally:
+        if not completed:
+            # Django has already assigned a PK by the time Nova checks defaults.
+            # Keeping it could turn the next insert attempt into an UPDATE.
+            instance._state.adding = True
+            instance._state.db = original_db
+            for name, value in pending.items():
+                setattr(instance, name, value)
 
 
 def _snapshot_field(field: Any, table: str) -> Any:
@@ -63,7 +97,7 @@ def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     """Reject collisions after the encoder has converted object keys to strings."""
     values = dict(pairs)
     if len(values) != len(pairs):
-        raise NovaValidationError("Partial update contains duplicate JSON object keys.")
+        raise NovaValidationError("Cannot save duplicate JSON object keys.")
     return values
 
 
@@ -122,8 +156,24 @@ def _is_array_field(field: Any) -> bool:
     return isinstance(field, ArrayField)
 
 
+def _check_json_keys(instance: NovaModel) -> None:
+    """Apply the partial-write collision check to inserts and implicit updates."""
+    table = instance._meta.db_table
+    for field in instance._meta.concrete_fields:
+        value = vars(instance).get(field.attname)
+        if value is None or is_pending_default(field, value):
+            continue
+        output = _snapshot_field(field, table)
+        while _is_array_field(output):
+            output = _snapshot_field(output.base_field, table)
+        if output.get_internal_type() == "JSONField":
+            _partial_snapshot(field, table, value)
+
+
 def _partial_snapshot(field: Any, table: str, value: Any) -> object:
     """Compare each PostgreSQL array element using its own field's storage semantics."""
+    if is_pending_default(field, value):
+        return _copy_partial_value(field, table, value)
     output = _snapshot_field(field, table)
     if isinstance(value, (list, tuple)) and _is_array_field(output):
         items = cast(Sequence[object], value)
@@ -234,6 +284,19 @@ class NovaModel(database.ValidationModel):
         # Mirror Django's reassignment before validating either write candidate.
         if update_fields is not None:
             update_fields = tuple(update_fields)
+        elif not force_insert and not self._state.adding and self.get_deferred_fields():
+            # Django falls back to a full write for PK-only rows and for
+            # transfers between databases. Neither may replay a replica.
+            primary = getattr(self._meta, "pk_fields", (get_model_pk(type(self)),))
+            loaded = tuple(
+                field.attname
+                for field in self._meta.concrete_fields
+                if field not in primary and not field.generated and field.attname in vars(self)
+            )
+            if not loaded:
+                raise NovaValidationError("A deferred update requires a loaded non-key field.")
+            if self._state.db != db:
+                update_fields = loaded
         defaults: set[str] = set()
         for field in self._meta.concrete_fields:
             if (
@@ -255,7 +318,17 @@ class NovaModel(database.ValidationModel):
             None,
         )
 
-        atomic = transaction.atomic(using=db) if update_fields or defaults else nullcontext()
+        # A link-only update still needs validation against the locked parent.
+        # Its scalar write set is intentionally empty.
+        link_update = update_fields is not None and proposed_links(self) is not None
+        if defaults and self._state.adding:
+            atomic = _insert_transaction(self, defaults, db)
+        else:
+            atomic = (
+                transaction.atomic(using=db)
+                if update_fields or defaults or link_update
+                else nullcontext()
+            )
         with (
             atomic,
             nova_span(
@@ -282,11 +355,17 @@ class NovaModel(database.ValidationModel):
                         else None
                     )
                     self._run_validation()
+                    if update_fields is None:
+                        _check_json_keys(self)
                     if before is not None and self._partial_update_values(temporary) != before:
                         raise NovaValidationError(
                             "Partial update requires a full save after cleaning."
                         )
-                if update_fields and pk_value is not None:
+                if (
+                    update_fields is not None
+                    and (update_fields or link_update)
+                    and pk_value is not None
+                ):
                     self._validate_partial_update(db, update_fields)
 
                 val_time = (time.perf_counter() - start_time) * 1000
@@ -297,22 +376,47 @@ class NovaModel(database.ValidationModel):
                     with suppress(Exception):
                         val_span.set_attribute("validation.passed", True)
 
-            super().save(
-                force_insert=force_insert,
-                force_update=force_update,
-                using=db,
-                update_fields=update_fields,
+            # A concurrent change to an omitted column can invalidate a
+            # cross-field rule between validation and the implicit UPDATE.
+            # Start the transaction at the write so the validation read does
+            # not hold a SQLite read lock while another connection commits.
+            recheck = before is not None and (
+                self._nova_config.pydantic_schema is not None
+                or type(self).clean is not database.ValidationModel.clean
             )
+            with transaction.atomic(using=db) if recheck else nullcontext():
+                super().save(
+                    force_insert=force_insert,
+                    force_update=force_update,
+                    using=db,
+                    update_fields=update_fields,
+                )
 
-            if defaults:
-                from nova.validation.unified import validate_database_defaults
+                if defaults:
+                    from nova.validation.unified import validate_database_defaults
 
-                validate_database_defaults(self, defaults, db)
+                    validate_database_defaults(self, defaults, db)
+
+                if recheck:
+                    self._check_deferred_write(db, temporary, before)
 
             # In autocommit the write may already be durable.
             if span is not None:
                 with suppress(Exception):
                     span.set_attribute("nova.validation.time_ms", val_time)
+
+    def _check_deferred_write(
+        self, db: str, deferred: set[str], before: dict[str, object] | None
+    ) -> None:
+        """The UPDATE holds a write lock. Recheck only if an omitted value changed."""
+        stored = type(self)._base_manager.using(db).get(pk=self.pk)
+        if stored._partial_update_values(deferred) == before:
+            return
+        original = stored._partial_update_values()
+        with database.validation_database(stored, db):
+            stored._run_validation()
+        if stored._partial_update_values() != original:
+            raise NovaValidationError("Partial update requires a full save after cleaning.")
 
     def _validate_partial_update(self, db: str, update_fields: Sequence[str]) -> None:
         """Validate the row Django will write while holding its write-side lock."""
@@ -330,7 +434,7 @@ class NovaModel(database.ValidationModel):
                 setattr(projected, field.attname, detached)
 
         before = projected._partial_update_values()
-        with database.validation_database(projected, db):
+        with database.validation_database(projected, db), project_links(self, projected):
             projected._run_validation()
         if projected._partial_update_values() != before:
             raise NovaValidationError("Partial update requires a full save after cleaning.")

@@ -31,7 +31,8 @@ from pydantic.fields import FieldInfo
 from pydantic_core.core_schema import ErrorType
 
 from nova.core.exceptions import NovaValidationError
-from nova.validation._m2m import proposed_links
+from nova.validation._m2m import proposed_links, stored_links
+from nova.validation.database import validation_alias
 from nova.validation.field_compiler import compile_field
 from nova.validation.schema_registry import SchemaRegistry
 from nova.validation.serialization import (
@@ -247,6 +248,23 @@ def _conversion_errors() -> tuple[type[Exception], ...]:
     return errors
 
 
+def _write_links(instance: NovaModel, schema_cls: type[BaseModel]) -> dict[str, list[models.Model]]:
+    """Use proposed selections, or persisted links in place of schema defaults."""
+    links = proposed_links(instance)
+    if links is not None:
+        return links.values
+    alias = validation_alias(instance)
+    if alias is None or instance._state.adding or instance.pk is None:
+        return {}
+    # A required selection still demands explicit input. Do not turn a
+    # direct ORM save into an implicit proposal for such schemas.
+    return {
+        field.name: stored_links(instance, field.name, alias)
+        for field in instance._meta.many_to_many
+        if (info := schema_cls.model_fields.get(field.name)) is not None and not info.is_required()
+    }
+
+
 def model_to_pydantic(
     instance: NovaModel,
 ) -> BaseModel:
@@ -295,9 +313,9 @@ def model_to_pydantic(
             for_validation=True,
         )
 
-        links = proposed_links(instance)
-        if links is not None:
-            data.update(links.values)
+        links = _write_links(instance, schema_cls)
+        if links:
+            data.update(links)
             return schema_cls.model_validate(
                 schema_input(schema_cls, data, model_cls=type(instance)), from_attributes=True
             )
