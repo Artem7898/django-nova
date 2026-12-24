@@ -148,7 +148,7 @@ and the locked development environment. Substitute your release tag below.
 
 ```bash
 uv run --locked python -m build --no-isolation
-uv run --locked python scripts/check_release.py v0.7.3
+uv run --locked python scripts/check_release.py v0.7.4
 uv run --locked twine check --strict dist/*
 ```
 
