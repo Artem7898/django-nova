@@ -1,0 +1,1921 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+      
+      
+        <link rel="canonical" href="https://artem7898.github.io/django-nova/orm-integrity/">
+      
+      
+        <link rel="prev" href="../validation/">
+      
+      
+        <link rel="next" href="../architecture/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+    
+    
+      
+        <title>ORM and DRF migration guide - Django Nova</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.ec1eaa64.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/_mkdocstrings.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    <body dir="ltr">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#migrating-orm-and-drf-writes-orm-drf" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="Django Nova" class="md-header__button md-logo" aria-label="Django Nova" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Django Nova
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              ORM and DRF migration guide
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/Artem7898/django-nova" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="Django Nova" class="md-nav__button md-logo" aria-label="Django Nova" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    Django Nova
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/Artem7898/django-nova" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../installation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../upgrade-0.7.3/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Upgrading to 0.7.3
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../upgrade-0.7.2/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Upgrading to 0.7.2
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../upgrade-0.7.1/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Upgrading to 0.7.1
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../upgrade-0.7/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Upgrading to 0.7.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dogfooding demo
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adoption/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Application use
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_9">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../validation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Validation and serialization
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ORM and DRF migration guide
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ORM and DRF migration guide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#d14-deferred-fields-and-replicas" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D14 Deferred fields and replicas / Отложенные поля и реплики
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#d04-concurrent-changes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D04 Concurrent changes / Конкурентные изменения
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#d01-drf-update-fields-drf" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D01 DRF update fields / Поля обновления DRF
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#d05-database-defaults" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D05 Database defaults / Значения по умолчанию из БД
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#d06-retrying-inserts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D06 Retrying inserts / Повторная вставка
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#d02-primary-key-changes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D02 Primary key changes / Изменение первичного ключа
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#d03-deleted-records" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D03 Deleted records / Удалённые записи
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#d07-selected-m2m-objects-m2m" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D07 Selected M2M objects / Выбранные объекты M2M
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#d08-validation-aliases" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D08 Validation aliases / Псевдонимы для валидации
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#d09-values-modified-by-clean-clean" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D09 Values modified by clean() / Изменения в clean()
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#d13-calendar-dates" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D13 Calendar dates / Календарные даты
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#d10-json-key-collisions-json" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D10 JSON key collisions / Совпадение ключей JSON
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#d11-atomic-batch-creation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D11 Atomic batch creation / Атомарное создание записей
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#d12-foreign-key-lookups" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D12 Foreign key lookups / Поиск по внешним ключам
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#d15-existing-m2m-links-m2m" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D15 Existing M2M links / Сохранённые связи M2M
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="D15 Existing M2M links / Сохранённые связи M2M">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#direct-manager-writes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Direct manager writes / Прямая запись через менеджер
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../caching/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Caching
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tasks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tasks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../context/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Context semantics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../drf/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Django REST Framework
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../batch-validation-approval/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Batch Validation & Approval Contract
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-adapter-validation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross-adapter invoice validation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../persistence-safety/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Invoice persistence safety
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tracing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tracing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../migrations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../testing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Testing and benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../serializer-environment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Serializer process environment
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gc-inventory/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    GC object inventories
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../pytest-plugin-profile/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pytest plugin profiles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../full-gc-probe/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Explicit full-GC probes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gc-preparation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Preparatory collection
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../status/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Status
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_11" >
+        
+          
+          <label class="md-nav__link" for="__nav_11" id="__nav_11_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_11_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_11">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    API Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/validation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Validation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/cache/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cache
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/query/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Query
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/ecosystem/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Ecosystem
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/db/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    DB
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/redis/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Redis
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#d14-deferred-fields-and-replicas" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D14 Deferred fields and replicas / Отложенные поля и реплики
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#d04-concurrent-changes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D04 Concurrent changes / Конкурентные изменения
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#d01-drf-update-fields-drf" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D01 DRF update fields / Поля обновления DRF
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#d05-database-defaults" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D05 Database defaults / Значения по умолчанию из БД
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#d06-retrying-inserts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D06 Retrying inserts / Повторная вставка
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#d02-primary-key-changes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D02 Primary key changes / Изменение первичного ключа
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#d03-deleted-records" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D03 Deleted records / Удалённые записи
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#d07-selected-m2m-objects-m2m" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D07 Selected M2M objects / Выбранные объекты M2M
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#d08-validation-aliases" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D08 Validation aliases / Псевдонимы для валидации
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#d09-values-modified-by-clean-clean" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D09 Values modified by clean() / Изменения в clean()
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#d13-calendar-dates" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D13 Calendar dates / Календарные даты
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#d10-json-key-collisions-json" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D10 JSON key collisions / Совпадение ключей JSON
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#d11-atomic-batch-creation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D11 Atomic batch creation / Атомарное создание записей
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#d12-foreign-key-lookups" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D12 Foreign key lookups / Поиск по внешним ключам
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#d15-existing-m2m-links-m2m" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D15 Existing M2M links / Сохранённые связи M2M
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="D15 Existing M2M links / Сохранённые связи M2M">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#direct-manager-writes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Direct manager writes / Прямая запись через менеджер
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="migrating-orm-and-drf-writes-orm-drf">Migrating ORM and DRF writes / Переход на новые правила записи ORM и DRF</h1>
+<p><strong>EN</strong> These changes affect <code>NovaModel.save()</code> and serializers generated by <code>to_drf_serializer()</code>. Test both validation and persistence against your write database. A successful <code>is_valid()</code> can still be followed by a rejected write.</p>
+<p><strong>RU</strong> Изменения касаются <code>NovaModel.save()</code> и сериализаторов, созданных через <code>to_drf_serializer()</code>. Проверяйте и валидацию, и сохранение на той БД, куда приложение пишет данные. Даже после успешного <code>is_valid()</code> запись может быть отклонена.</p>
+<h2 id="d14-deferred-fields-and-replicas">D14 Deferred fields and replicas / Отложенные поля и реплики</h2>
+<p><strong>EN</strong> Calling <code>save()</code> on a deferred row loaded with only its primary key raises <code>NovaValidationError</code>. Assign a field first and use <code>save(update_fields=["title"])</code> to limit the write. When reading from a replica, Nova fetches missing values for validation from the write database. Already loaded fields can still be stale.</p>
+<p><strong>RU</strong> Если у объекта с отложенными полями загружен только первичный ключ, вызов <code>save()</code> вызывает <code>NovaValidationError</code>. Сначала присвойте значение полю и ограничьте запись через <code>save(update_fields=["title"])</code>. Если объект получен с реплики, Nova читает недостающие для проверки значения из БД записи. Уже загруженные поля могут устареть.</p>
+<h2 id="d04-concurrent-changes">D04 Concurrent changes / Конкурентные изменения</h2>
+<p><strong>EN</strong> For implicit partial saves with a Pydantic schema or a custom model <code>clean()</code>, Nova checks whether omitted values changed during the write. If the resulting row fails validation, the transaction rolls back. Reload the row and reapply the intended edit. Schedule external effects with <code>transaction.on_commit()</code>.</p>
+<p><strong>RU</strong> При неявном частичном сохранении модели со схемой Pydantic или собственным методом <code>clean()</code> Nova проверяет, изменились ли пропущенные значения за время записи. Если итоговая строка нарушает правила, транзакция откатывается. Перечитайте строку и заново примените нужную правку. Внешние действия планируйте через <code>transaction.on_commit()</code>.</p>
+<h2 id="d01-drf-update-fields-drf">D01 DRF update fields / Поля обновления DRF</h2>
+<p><strong>EN</strong> Generated updates write supplied columns, including values passed to <code>serializer.save(...)</code>. Django-managed timestamps and pending foreign keys may also be included. Pass server-side edits explicitly. Review signal handlers that assume a full save, since an empty set of columns skips the parent SQL update and its save signals.</p>
+<p><strong>RU</strong> При обновлении через сгенерированный сериализатор записываются переданные поля, включая аргументы <code>serializer.save(...)</code>. В запись также могут попасть автоматические отметки времени и внешние ключи, полученные после присвоения связанного объекта. Явно передавайте изменения с сервера. Проверьте обработчики сигналов. При пустом наборе столбцов Django пропускает обновление родительской строки и сигналы её сохранения.</p>
+<h2 id="d05-database-defaults">D05 Database defaults / Значения по умолчанию из БД</h2>
+<p><strong>EN</strong> Nova validates resolved <code>db_default</code> values against the persisted row. Unsaved changes to omitted fields stay on the Python object. Include all interdependent changes in <code>update_fields</code> and use <code>refresh_from_db()</code> when you need the stored state.</p>
+<p><strong>RU</strong> Nova проверяет вычисленные значения <code>db_default</code> с учётом фактически записанной строки. Несохранённые изменения пропущенных полей остаются в объекте Python. Включайте все взаимозависимые изменения в <code>update_fields</code>. Для чтения сохранённого состояния используйте <code>refresh_from_db()</code>.</p>
+<h2 id="d06-retrying-inserts">D06 Retrying inserts / Повторная вставка</h2>
+<p><strong>EN</strong> When Nova rolls back a new row with database defaults, it restores the original key, pending defaults and insert state. Correct the input before retrying. If an <code>on_commit()</code> callback fails, check whether the row already exists before retrying. After rolling back your own outer transaction, rebuild the instance.</p>
+<p><strong>RU</strong> Если Nova откатывает вставку с вычисляемыми в БД значениями по умолчанию, она восстанавливает исходный ключ, ожидающие вычисления значения и состояние нового объекта. Перед повтором исправьте данные. При ошибке обработчика <code>on_commit()</code> сначала проверьте, успела ли сохраниться строка. После отката внешней транзакции приложения создайте экземпляр заново.</p>
+<h2 id="d02-primary-key-changes">D02 Primary key changes / Изменение первичного ключа</h2>
+<p><strong>EN</strong> Generated DRF updates reject primary key changes with code <code>immutable</code>, including overrides passed to <code>save()</code>. Omit the key or send its current value. Handle key changes separately with an explicit plan for dependent rows.</p>
+<p><strong>RU</strong> При обновлении сгенерированный сериализатор DRF отклоняет смену первичного ключа с кодом <code>immutable</code>, в том числе через аргументы <code>save()</code>. Пропустите ключ или передайте текущее значение. Смену ключа выполняйте отдельно с учётом зависимых строк.</p>
+<h2 id="d03-deleted-records">D03 Deleted records / Удалённые записи</h2>
+<p><strong>EN</strong> DRF checks that the parent still exists on the write database, including for updates that only change links. It requests a row lock where supported. Handle <code>missing_instance</code> as a stale update and ask the client to refresh before retrying.</p>
+<p><strong>RU</strong> DRF проверяет наличие родительской строки в БД записи, даже если меняются только связи. Если СУБД поддерживает блокировку строк, DRF запрашивает её. При коде <code>missing_instance</code> сообщите клиенту об устаревших данных и предложите перечитать их перед повторной попыткой.</p>
+<h2 id="d07-selected-m2m-objects-m2m">D07 Selected M2M objects / Выбранные объекты M2M</h2>
+<p><strong>EN</strong> At save time, generated M2M fields that accept primary keys look up the selected rows again through the filtered queryset on the write database and request locks where supported. Keep access filters on that queryset. Handle deleted, excluded or changed targets by refreshing the choices and validating again.</p>
+<p><strong>RU</strong> При сохранении сгенерированные поля M2M, принимающие первичные ключи, повторно получают выбранные строки через отфильтрованный queryset в БД записи и запрашивают блокировки, если они доступны. Сохраните фильтры доступа в этом queryset. Если объект удалён, исключён фильтром или изменён, обновите варианты выбора и повторите проверку.</p>
+<h2 id="d08-validation-aliases">D08 Validation aliases / Псевдонимы для валидации</h2>
+<p><strong>EN</strong> Nova rejects ambiguous input keys shared by schema fields, including direct string alternatives in <code>AliasChoices</code>. Give each field a distinct input key. Use <code>serialization_alias</code> if only the output name needs to change. Pydantic versions before 2.11 ignore <code>validate_by_alias=False</code>, so Nova still checks aliases on those versions.</p>
+<p><strong>RU</strong> Nova отклоняет неоднозначные входные ключи, которые могут использовать несколько полей схемы, включая строковые варианты в <code>AliasChoices</code>. Назначьте каждому полю отдельный входной ключ. Для переименования только на выходе используйте <code>serialization_alias</code>. Версии Pydantic до 2.11 игнорируют <code>validate_by_alias=False</code>, поэтому Nova продолжает проверять псевдонимы на этих версиях.</p>
+<h2 id="d09-values-modified-by-clean-clean">D09 Values modified by clean() / Изменения в clean()</h2>
+<p><strong>EN</strong> Nova rechecks values replaced by <code>clean()</code> and mutable containers such as JSON dictionaries. Django field checks still run with <code>strict_validation=False</code>. Strict mode also reapplies the Pydantic schema. Make normalization repeatable and test the final values.</p>
+<p><strong>RU</strong> Nova повторно проверяет значения, заменённые в <code>clean()</code>, и изменяемые контейнеры, например словари JSON. Проверки полей Django действуют и при <code>strict_validation=False</code>. В строгом режиме повторно применяется схема Pydantic. Убедитесь, что повторная нормализация даёт тот же результат, и проверьте итоговые значения.</p>
+<h2 id="d13-calendar-dates">D13 Calendar dates / Календарные даты</h2>
+<p><strong>EN</strong> Validation of a <code>datetime</code> assigned to a <code>DateField</code> uses Django's date conversion. With time zones enabled, an aware timestamp may fall on a different day in the default time zone. Send a <code>date</code> for calendar dates and use <code>DateTimeField</code> for instants.</p>
+<p><strong>RU</strong> При присвоении <code>datetime</code> полю <code>DateField</code> валидация использует преобразование даты Django. При включённой поддержке часовых поясов время с указанием пояса может соответствовать другому дню в часовом поясе по умолчанию. Для календарной даты передавайте <code>date</code>, а для момента времени используйте <code>DateTimeField</code>.</p>
+<h2 id="d10-json-key-collisions-json">D10 JSON key collisions / Совпадение ключей JSON</h2>
+<p><strong>EN</strong> Inserts and full or deferred saves reject duplicate JSON keys after encoding, including nested objects. For example, integer <code>1</code> and string <code>"1"</code> encode to the same key. Check for collisions before converting keys to strings, then resolve conflicting values explicitly.</p>
+<p><strong>RU</strong> При вставке и сохранении полностью или частично загруженной модели Nova отклоняет дублирующиеся после кодирования ключи JSON, включая вложенные объекты. Например, число <code>1</code> и строка <code>"1"</code> дают одинаковый ключ. Проверьте совпадения до преобразования ключей в строки и явно разрешите конфликты значений.</p>
+<h2 id="d11-atomic-batch-creation">D11 Atomic batch creation / Атомарное создание записей</h2>
+<p><strong>EN</strong> Generated <code>many=True</code> creates run in a transaction on the write database. A failure in a later item rolls back earlier inserts in that transaction. Retry the whole batch after correction. If partial success is required, submit independent operations. External services and file storage need separate handling.</p>
+<p><strong>RU</strong> При создании через сгенерированный сериализатор с <code>many=True</code> пакет записывается в одной транзакции в БД записи. Ошибка следующего элемента откатывает предыдущие вставки этой транзакции. После исправления повторите весь пакет. Если нужен частичный успех, отправляйте независимые операции. Внешние сервисы и файловое хранилище требуют отдельной обработки.</p>
+<h2 id="d12-foreign-key-lookups">D12 Foreign key lookups / Поиск по внешним ключам</h2>
+<p><strong>EN</strong> Generated DRF foreign key fields resolve primary keys and <code>to_field</code> values on the destination database while retaining queryset filters. Verify that your write router selects the intended database and that each allowed target exists there. Check custom relation fields separately.</p>
+<p><strong>RU</strong> Сгенерированные поля внешних ключей DRF ищут первичные ключи и значения <code>to_field</code> в целевой БД с сохранением фильтров queryset. Убедитесь, что маршрутизатор записи выбирает нужную БД и допустимые связанные объекты есть в ней. Отдельно проверьте собственные поля связей.</p>
+<h2 id="d15-existing-m2m-links-m2m">D15 Existing M2M links / Сохранённые связи M2M</h2>
+<p><strong>EN</strong> When validating an existing model against a schema with defaulted M2M fields, Nova loads the stored links from the write database unless a selection was proposed. A filtered prefetch cannot hide these links. Required fields still need explicit selections. Standalone <code>to_pydantic()</code> is unchanged. Route direct <code>.add()</code>, <code>.set()</code> and through-table writes through application validation because they bypass the parent’s <code>save()</code>.</p>
+<p><strong>RU</strong> При проверке существующей модели по схеме с полями M2M, имеющими значения по умолчанию, Nova читает сохранённые связи из БД записи, если новый набор не передан. Фильтр предварительной загрузки не скрывает эти связи. Обязательные поля по-прежнему требуют явного выбора. Поведение отдельного вызова <code>to_pydantic()</code> сохранено. Проверяйте в приложении прямые вызовы <code>.add()</code>, <code>.set()</code> и запись в промежуточную таблицу, поскольку они обходят <code>save()</code> родительской модели.</p>
+<h3 id="direct-manager-writes">Direct manager writes / Прямая запись через менеджер</h3>
+<p><strong>EN</strong> For an existing article with a defaulted <code>tags</code> schema field, this application service validates the actual links inside the same transaction. Pass a permission-filtered parent queryset and a list of already authorized tag objects from the same database. Use the same lock order for all writers. Empty <code>update_fields</code> runs Nova validation without issuing a parent update. Catch validation errors outside the transaction. Schedule any side effects of <code>m2m_changed</code> with <code>transaction.on_commit()</code>.</p>
+<p><strong>RU</strong> Если в схеме статьи есть поле <code>tags</code> со значением по умолчанию, этот пример проверяет записанные связи в той же транзакции. Передавайте выборку статей с учётом прав доступа и список уже разрешённых объектов тегов из той же БД. Во всех местах записи соблюдайте один порядок блокировок. Пустой <code>update_fields</code> запускает валидацию Nova без обновления родительской строки. Обрабатывайте ошибку за пределами транзакции. Внешние действия в обработчиках <code>m2m_changed</code> планируйте через <code>transaction.on_commit()</code>.</p>
+<pre><code class="language-python">from django.db import transaction
+
+
+def change_tags(articles, pk, tags, *, using, append):
+    with transaction.atomic(using=using):
+        article = articles.using(using).select_for_update().get(pk=pk)
+        if append:
+            article.tags.add(*tags)
+        else:
+            article.tags.set(tags)
+        article.save(using=using, update_fields=[])
+</code></pre>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+        
+<div class="md-social">
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://github.com/Artem7898/django-nova" target="_blank" rel="noopener" title="github.com" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.expand", "navigation.indexes", "content.code.copy"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+    
+  </body>
+</html>

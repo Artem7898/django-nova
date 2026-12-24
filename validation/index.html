@@ -14,7 +14,7 @@
         <link rel="prev" href="../adoption/">
       
       
-        <link rel="next" href="../architecture/">
+        <link rel="next" href="../orm-integrity/">
       
       
         
@@ -478,6 +478,8 @@
       
         
       
+        
+      
     
     
     
@@ -794,6 +796,34 @@
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../orm-integrity/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ORM and DRF migration guide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -1873,8 +1903,8 @@ or use a full save. A rejected partial update leaves the stored row unchanged.</
 <code>bulk_create()</code>, and <code>bulk_update()</code> bypass model <code>save()</code> and its validation.
 Directly calling <code>clean()</code> also omits the preceding field-conversion stage.</p>
 <h2 id="saving-objects-loaded-with-only-or-defer">Saving objects loaded with only() or defer()</h2>
-<p>When updating a row on the database it came from, Nova reads missing columns
-together from that database for validation. These reads do not add columns to
+<p>Nova reads missing columns together from the write database for validation,
+including when the row came from a replica. These reads do not add columns to
 Django's implicit update. The columns stay deferred even after failed validation.
 Assigning or reading a deferred field <strong>before</strong> calling <code>save()</code> makes it a
 loaded field. Pass <code>update_fields</code> to limit the write further.</p>
@@ -1885,11 +1915,13 @@ article.save()  # A concurrent change to note is preserved.
 <p>A <code>clean()</code> hook may read a deferred field. If it changes an omitted value
 during an implicit partial save, Nova raises <code>NovaValidationError</code>. Load and
 save the dependent fields together. This protection does not resolve conflicting
-writes to the same loaded column. Django still determines the write for inserts,
-copies to another database and rows with no loaded updatable fields.</p>
+writes to the same loaded column. For an existing row loaded with
+only its primary key, assign a field before saving. Otherwise an implicit
+update raises <code>NovaValidationError</code>. To copy an object to another database,
+load all the fields you intend to copy. See the <a href="../orm-integrity/">migration guide</a>.</p>
 <h3 id="only-defer">Сохранение после only() и defer()</h3>
-<p>При обновлении объекта в исходной БД Nova одним запросом читает из неё
-недостающие поля для валидации. Эти чтения не расширяют список полей
+<p>При обновлении Nova одним запросом читает недостающие для проверки поля
+из БД записи, в том числе при загрузке объекта с реплики. Эти чтения не расширяют список полей
 для записи. Поля остаются отложенными даже после ошибки валидации.
 Если до вызова <code>save()</code> прочитать отложенное поле или присвоить ему значение,
 Django считает его загруженным. Чтобы ограничить запись, укажите <code>update_fields</code>.</p>
@@ -1897,8 +1929,10 @@ Django считает его загруженным. Чтобы ограничи
 сохранится, даже если <code>clean()</code> прочитает это поле. Если при неявном частичном
 сохранении <code>clean()</code> изменит пропущенное поле, Nova вызовет <code>NovaValidationError</code>.
 Загрузите и сохраните связанные поля вместе. Это не устраняет конфликты записи
-в один и тот же столбец. Для вставки, копирования в другую БД и объектов без
-загруженных полей для обновления действуют правила Django.</p>
+в один и тот же столбец. Если загружен только первичный ключ,
+перед сохранением присвойте значение хотя бы одному полю. Иначе неявное
+обновление вызовет <code>NovaValidationError</code>. Для копирования объекта в другую
+БД загрузите все нужные поля. См. <a href="../orm-integrity/">руководство по переходу</a>.</p>
 <h2 id="f-and-validated-writes">F() and validated writes</h2>
 <p>Assign concrete values to fields passed to <code>save()</code> or <code>asave()</code>. Nova checks
 the whole instance before SQL runs, including on partial saves. Django

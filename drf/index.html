@@ -478,6 +478,8 @@
       
         
       
+        
+      
     
     
     
@@ -533,6 +535,34 @@
     
   
     Validation and serialization
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../orm-integrity/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ORM and DRF migration guide
   
 
     
@@ -1759,15 +1789,20 @@ generated serializer, preserves omission/null, and translates save-time errors
 for that test application. These policies are not added to Nova's generated
 serializer or global exception handling.</p>
 <p>The <a href="../persistence-safety/">Persistence Safety example</a> adds a separate
-application service with transactions and row locks. The generated DRF serializer
-does not acquire those locks automatically. An application that needs the same
-concurrency policy must arrange locking, fresh-state validation and persistence
-inside its own transaction; validating a stale instance is insufficient.</p>
+application service with transactions and row locks. Generated serializers
+check the target row and request a lock during <code>save()</code> on supported databases.
+They do not hold a lock across <code>is_valid()</code> and <code>save()</code>. Use a revision
+check to detect changes to the same field or replacement under the same key.</p>
+<p>Сгенерированный сериализатор проверяет наличие строки и запрашивает её
+блокировку в <code>save()</code>, если это поддерживает СУБД. Между <code>is_valid()</code> и
+<code>save()</code> блокировки нет. Для обнаружения правок того же поля или замены
+строки с прежним ключом проверяйте ревизию.</p>
 <h3 id="related-objects-that-change-before-a-patch">Related objects that change before a PATCH</h3>
 <p>Django can fill in a missing foreign key when saving an object whose
 parent received a key after assignment. The adapter checks the key
 Django will write, including when a PATCH changes only the title.
-DRF's default update calls a full model save. An explicit
+Generated updates narrow the write to supplied columns, managed timestamps
+and pending parent keys. An explicit ORM call to
 <code>save(update_fields=["title"])</code> leaves the stored foreign key unchanged.</p>
 <p>If a reverse one-to-one profile moved to another owner, reload the
 original owner before using its nested data. A cached profile whose
@@ -1776,13 +1811,16 @@ foreign key points to a different owner fails nested validation.</p>
 <p>Если при назначении связи у родителя ещё не было ключа, Django может
 подставить его при сохранении дочерней записи. Адаптер проверяет ключ,
 который попадёт в базу, даже если PATCH меняет только заголовок.
-Стандартный метод обновления DRF вызывает полное сохранение модели.
+Сгенерированный сериализатор записывает переданные поля, автоматические
+отметки времени и ожидающие присвоения ключи родителей.
 При явном вызове <code>save(update_fields=["title"])</code> внешний ключ в базе
 остаётся прежним.</p>
 <p>После переноса профиля к другому владельцу перечитайте прежнего
 владельца перед использованием вложенных данных. Кэшированный профиль
 с ключом другого владельца не проходит вложенную проверку.</p>
 <h2 id="fields-defaults-and-updates">Fields, defaults, and updates</h2>
+<p>See the <a href="../orm-integrity/">ORM and DRF migration guide</a> for changes to writes.
+Изменения при записи описаны в <a href="../orm-integrity/">руководстве по переходу</a>.</p>
 <table>
 <thead>
 <tr>
@@ -1881,16 +1919,17 @@ during a partial request that omits the relation.</p>
 <ul>
 <li>Use an application serializer for writable nested objects, custom through
   data, relationship defaults and arbitrary serializer <code>source</code> remapping.</li>
-<li>Generated M2M serializers check shared <code>many=True</code> overrides before the
-  first insert and wrap the parent and link writes in one transaction on the
-  write database. Keep a batch on one database. For other list serializers,
-  use an explicit transaction if the batch must be atomic.</li>
+<li>Generated <code>many=True</code> creates run in a single transaction on the write
+  database, with or without M2M. M2M serializers also validate shared
+  overrides before the first insert. Keep each batch on one database.
+  Catch exceptions outside the transaction and retry the entire batch.</li>
 </ul>
-<p>При <code>many=True</code> сгенерированный сериализатор M2M проверяет общие аргументы
-<code>save()</code> до первой вставки. Родитель и связи записываются в одной транзакции
-в пределах одной базы. Для остальных списковых сериализаторов при необходимости
-открывайте транзакцию явно. Для данных промежуточной таблицы и создания
-вложенных объектов используйте собственный сериализатор.</p>
+<p>При создании записей через сгенерированный сериализатор с <code>many=True</code> пакет
+сохраняется в одной транзакции на одной БД независимо от наличия связей M2M.
+Для M2M общие аргументы <code>save()</code> проверяются до первой вставки. Обрабатывайте
+исключения после выхода из транзакции. Повторяйте пакет целиком.
+Для данных промежуточной таблицы и создания вложенных объектов используйте
+собственный сериализатор.</p>
 <ul>
 <li>This adapter does not add database locking between <code>is_valid()</code> and <code>save()</code>.
   Concurrent writes still require appropriate application/DB constraints.</li>
