@@ -45,3 +45,9 @@
 **EN** DRF checks that the parent still exists on the write database, including for updates that only change links. It requests a row lock where supported. Handle `missing_instance` as a stale update and ask the client to refresh before retrying.
 
 **RU** DRF проверяет наличие родительской строки в БД записи, даже если меняются только связи. Если СУБД поддерживает блокировку строк, DRF запрашивает её. При коде `missing_instance` сообщите клиенту об устаревших данных и предложите перечитать их перед повторной попыткой.
+
+## D07 Selected M2M objects / Выбранные объекты M2M
+
+**EN** At save time, generated M2M fields that accept primary keys look up the selected rows again through the filtered queryset on the write database and request locks where supported. Keep access filters on that queryset. Handle deleted, excluded or changed targets by refreshing the choices and validating again.
+
+**RU** При сохранении сгенерированные поля M2M, принимающие первичные ключи, повторно получают выбранные строки через отфильтрованный queryset в БД записи и запрашивают блокировки, если они доступны. Сохраните фильтры доступа в этом queryset. Если объект удалён, исключён фильтром или изменён, обновите варианты выбора и повторите проверку.

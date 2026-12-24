@@ -380,13 +380,36 @@ def _m2m_checks(
             except drf.ValidationError as exc:
                 raise drf.ValidationError({name: exc.detail}) from None
 
-    def validate_overrides(
-        serializer: Any, rows: Iterable[dict[str, Any]], kwargs: dict[str, Any]
+    def validate_write(
+        serializer: Any, rows: list[dict[str, Any]], kwargs: dict[str, Any], alias: str
     ) -> None:
+        # A selected object may have changed, disappeared or fallen outside
+        # the allowed queryset since is_valid(). Re-read all requested keys
+        # once per relation inside the transaction, before the first write.
+        refreshed = False
+        for name in relations:
+            selections = [kwargs] if name in kwargs else [row for row in rows if name in row]
+            if not selections or (field := generated_field(serializer, name, alias)) is None:
+                continue
+            keys = {item.pk for selection in selections for item in selection[name]}
+            targets = (
+                field.child_relation.get_queryset()
+                .filter(pk__in=keys)
+                .order_by("pk")
+                .select_for_update()
+            )
+            stored = {item.pk: item for item in targets}
+            if stored.keys() != keys:
+                raise drf.ValidationError({name: ["Invalid selection."]}, code="invalid_choice")
+            for selection in selections:
+                # Keep input order and duplicate handling in _selection().
+                selection[name] = [stored[item.pk] for item in selection[name]]
+            refreshed = True
+
         # Only projected attributes participate. The view can also supply
         # persistence-only values such as an unprojected authenticated owner.
         overrides = {key: value for key, value in kwargs.items() if key in serializer_fields}
-        if overrides:
+        if refreshed or overrides:
             for row in rows:
                 validate(serializer, {**row, **overrides})
 
@@ -411,7 +434,7 @@ def _m2m_checks(
             if self.instance is not None:
                 lock_parent(self.instance, alias)
             resolve_overrides(self, kwargs, alias)
-            validate_overrides(self, [self.validated_data], kwargs)
+            validate_write(self, [self.validated_data], kwargs, alias)
             self._nova_locked_alias = alias
             try:
                 return drf.ModelSerializer.save(self, **kwargs)
@@ -424,7 +447,7 @@ def _m2m_checks(
         alias = write_alias(self.child)
         with transaction.atomic(using=alias):
             resolve_overrides(self.child, kwargs, alias)
-            validate_overrides(self.child, self.validated_data, kwargs)
+            validate_write(self.child, self.validated_data, kwargs, alias)
             return drf.ListSerializer.save(self, **kwargs)
 
     meta["list_serializer_class"] = type(
