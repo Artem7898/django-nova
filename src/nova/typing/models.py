@@ -272,9 +272,20 @@ class NovaModel(database.ValidationModel):
                 start_time = time.perf_counter()
 
                 with database.validation_database(
-                    self, db, keep_deferred=update_fields is None and not force_insert
-                ):
+                    self, db, keep_deferred=not force_insert, update_fields=update_fields
+                ) as temporary:
+                    # An implicit partial save has no separate projected row.
+                    # Reject clean() changes we would otherwise silently discard.
+                    before = (
+                        self._partial_update_values(temporary)
+                        if temporary and update_fields is None
+                        else None
+                    )
                     self._run_validation()
+                    if before is not None and self._partial_update_values(temporary) != before:
+                        raise NovaValidationError(
+                            "Partial update requires a full save after cleaning."
+                        )
                 if update_fields and pk_value is not None:
                     self._validate_partial_update(db, update_fields)
 
@@ -324,13 +335,14 @@ class NovaModel(database.ValidationModel):
         if projected._partial_update_values() != before:
             raise NovaValidationError("Partial update requires a full save after cleaning.")
 
-    def _partial_update_values(self) -> dict[str, object]:
+    def _partial_update_values(self, only: set[str] | None = None) -> dict[str, object]:
         """Snapshot the projected row before and after running validation hooks."""
         return {
             field.attname: _partial_snapshot(
                 field, self._meta.db_table, getattr(self, field.attname)
             )
             for field in self._meta.concrete_fields
+            if only is None or field.attname in only
         }
 
     def _perform_unique_checks(

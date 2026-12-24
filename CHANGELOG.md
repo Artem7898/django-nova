@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Fixed
+
+- Validation reads during `save()` and `asave()` no longer overwrite concurrent
+  changes to deferred columns. Load fields changed by `clean()` before saving.
+- При `save()` и `asave()` чтение отложенных полей для валидации больше
+  не затирает параллельные изменения. Загрузите поля, изменяемые в `clean()`,
+  перед сохранением.
+
 ## [0.7.3] - 2026-12-23
 
 ### Security

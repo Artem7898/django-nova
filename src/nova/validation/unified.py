@@ -115,7 +115,7 @@ def validate_database_defaults(instance: NovaModel, fields: set[str], alias: str
         for field in instance._meta.concrete_fields
     ):
         instance.refresh_from_db(using=alias, fields=fields)
-    with database.validation_database(instance, alias):
+    with database.validation_database(instance, alias, keep_deferred=True):
         _validate_pydantic(instance)
         _validate_django_fields(instance, only=fields)
 

@@ -46,33 +46,45 @@ _target: ContextVar[tuple[models.Model, str] | None] = ContextVar(
 
 @contextmanager
 def validation_database(
-    instance: models.Model, alias: str, *, keep_deferred: bool = False
-) -> Generator[None]:
-    """Keep hook signatures unchanged, including hooks that call super()."""
-    loaded: dict[str, object] = {}
-    if not instance._state.adding and instance._state.db == alias:
-        # DeferredAttribute would otherwise refresh each missing FK through
-        # the read router before either nested or Django field validation.
-        keys = [
+    instance: models.Model,
+    alias: str,
+    *,
+    keep_deferred: bool = False,
+    update_fields: Collection[str] | None = None,
+) -> Generator[set[str]]:
+    """Bind validation to the writer and isolate columns read only by validation."""
+    deferred: set[str] = (
+        instance.get_deferred_fields()
+        if not instance._state.adding and instance._state.db == alias
+        else set()
+    )
+    temporary = set[str]()
+    if keep_deferred and deferred:
+        requested = update_fields or ()
+        temporary = {
             field.attname
             for field in instance._meta.concrete_fields
-            if isinstance(field, models.ForeignKey) and field.attname not in vars(instance)
-        ]
-        if keys:
-            instance.refresh_from_db(using=alias, fields=keys)
-            if keep_deferred:
-                loaded = {key: vars(instance)[key] for key in keys}
+            if field.attname in deferred
+            and field.name not in requested
+            and field.attname not in requested
+        }
 
     token = _target.set((instance, alias))
     try:
-        yield
+        if deferred:
+            # Avoid one descriptor lookup per column through the read router.
+            instance.refresh_from_db(using=alias, fields=deferred)
+        yield temporary
     finally:
         _target.reset(token)
-        # Django infers an implicit partial save from missing attributes.
-        # Reading keys for validation must not add them to the UPDATE.
-        for key, original in loaded.items():
-            if vars(instance).get(key) is original:
-                vars(instance).pop(key, None)
+        # Let Django infer its normal UPDATE from the original projection. Restore
+        # it on failure too, so a retry cannot write a stale validation read.
+        if temporary:
+            for field in instance._meta.concrete_fields:
+                if field.attname in temporary:
+                    vars(instance).pop(field.attname, None)
+                    if isinstance(field, models.ForeignKey) and field.is_cached(instance):
+                        field.delete_cached_value(instance)
 
 
 def validation_alias(instance: models.Model) -> str | None:

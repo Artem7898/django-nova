@@ -84,6 +84,41 @@ or use a full save. A rejected partial update leaves the stored row unchanged.
 `bulk_create()`, and `bulk_update()` bypass model `save()` and its validation.
 Directly calling `clean()` also omits the preceding field-conversion stage.
 
+## Saving objects loaded with only() or defer()
+
+When updating a row on the database it came from, Nova reads missing columns
+together from that database for validation. These reads do not add columns to
+Django's implicit update. The columns stay deferred even after failed validation.
+Assigning or reading a deferred field **before** calling `save()` makes it a
+loaded field. Pass `update_fields` to limit the write further.
+
+```python
+article = Article.objects.only("title").get(pk=pk)
+article.title = "Revised"
+article.save()  # A concurrent change to note is preserved.
+```
+
+A `clean()` hook may read a deferred field. If it changes an omitted value
+during an implicit partial save, Nova raises `NovaValidationError`. Load and
+save the dependent fields together. This protection does not resolve conflicting
+writes to the same loaded column. Django still determines the write for inserts,
+copies to another database and rows with no loaded updatable fields.
+
+### Сохранение после only() и defer()
+
+При обновлении объекта в исходной БД Nova одним запросом читает из неё
+недостающие поля для валидации. Эти чтения не расширяют список полей
+для записи. Поля остаются отложенными даже после ошибки валидации.
+Если до вызова `save()` прочитать отложенное поле или присвоить ему значение,
+Django считает его загруженным. Чтобы ограничить запись, укажите `update_fields`.
+
+В примере выше сохраняется только заголовок. Параллельное изменение `note`
+сохранится, даже если `clean()` прочитает это поле. Если при неявном частичном
+сохранении `clean()` изменит пропущенное поле, Nova вызовет `NovaValidationError`.
+Загрузите и сохраните связанные поля вместе. Это не устраняет конфликты записи
+в один и тот же столбец. Для вставки, копирования в другую БД и объектов без
+загруженных полей для обновления действуют правила Django.
+
 ## Writes across databases
 
 For `save()` and `asave()`, Nova runs Django's `unique`, `unique_together`,

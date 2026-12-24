@@ -111,3 +111,22 @@ def test_save_reloads_defaults_when_only_the_primary_key_is_returned(monkeypatch
     item = DefaultCounter.objects.create()
     assert (item.count, item.level, item.preferred) == (7, 4, 2)
     assert item.stamp == DefaultCounter.objects.get().stamp
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("explicit", [False, True])
+def test_rechecking_a_database_default_preserves_deferred_fields(explicit):
+    row = DefaultCounter.objects.create(count=2, preferred=5)
+    rows = DefaultCounter.objects.filter(pk=row.pk)
+    item = rows.only("count").get()
+    deferred = item.get_deferred_fields()
+    item.count = DefaultCounter().count
+
+    item.save(update_fields=["count"] if explicit else None)
+
+    assert item.count == 7
+    assert item.get_deferred_fields() == deferred
+    rows.update(preferred=9)
+    item.count = 3
+    item.save()
+    assert rows.values_list("count", "preferred").get() == (3, 9)

@@ -639,3 +639,18 @@ def test_deferred_nested_keys_load_on_the_write_database(nested_records, fields)
         assert row.get_deferred_fields() == {"parent_id", "reviewer_id"}
         [statement] = [query["sql"] for query in write if query["sql"].startswith("UPDATE ")]
         assert "parent_id" not in statement and "reviewer_id" not in statement
+
+
+@override_settings(DATABASE_ROUTERS=[WriterRouter()])
+def test_deferred_scalars_are_validated_on_the_write_database(records):
+    record, _ = records
+    rows = record.objects.using(OTHER)
+    rows.create(**values("stored"))
+    row = rows.only("section").get()
+    deferred = row.get_deferred_fields()
+    row.section = "revision"
+    with CaptureQueriesContext(connection) as unexpected:
+        row.save(using=OTHER)
+    assert not unexpected.captured_queries
+    assert row.get_deferred_fields() == deferred
+    assert rows.get().section == "revision"
