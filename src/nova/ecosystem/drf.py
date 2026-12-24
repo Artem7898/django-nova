@@ -267,21 +267,19 @@ def _m2m_checks(
     meta: dict[str, Any],
     validate: Callable[[Any, dict[str, Any]], dict[str, Any]],
 ) -> dict[str, Any]:
-    """Guard generated integer M2M fields before either DRF or Django resolves PKs."""
+    """Resolve generated relations on the writer and guard integer coercion."""
     relations: dict[str, type[models.Model]] = {}
     for field in model_cls._meta.many_to_many:
         if field.name in serializer_fields:
             target = model_cls if field.related_model == "self" else field.related_model
             relations[field.name] = target
 
-    integer_fks = [
-        field.name
+    foreign_keys = {
+        field.name: field
         for field in model_cls._meta.concrete_fields
-        if field.name in serializer_fields
-        and isinstance(field, models.ForeignKey)
-        and is_integer_key_field(field)
-    ]
-    if not relations and not integer_fks:
+        if field.name in serializer_fields and isinstance(field, models.ForeignKey)
+    }
+    if not relations and not foreign_keys:
         return {}
 
     def check_keys(name: str, raw: Any) -> list[int]:
@@ -317,7 +315,8 @@ def _m2m_checks(
     def to_internal_value(self: Any, data: Any) -> Any:
         # ManyRelatedField resolves each key before validate() sees it.
         if isinstance(data, Mapping):
-            for name in integer_fks:
+            alias = write_alias(self)
+            for name, foreign_key in foreign_keys.items():
                 field = self.fields.get(name)
                 if (
                     name not in data
@@ -325,6 +324,10 @@ def _m2m_checks(
                     or field.read_only
                     or getattr(field, "pk_field", None) is not None
                 ):
+                    continue
+                # Keep any limit_choices_to and application filters in force.
+                field.queryset = field.get_queryset().using(alias)
+                if not is_integer_key_field(foreign_key):
                     continue
                 value = field.get_value(data)
                 if value not in (None, "") and value is not drf.empty:
@@ -334,7 +337,6 @@ def _m2m_checks(
                         raise drf.ValidationError(
                             {name: ["Expected an integer key."]}, code=exc.code
                         ) from None
-            alias = write_alias(self)
             for name, target in relations.items():
                 if (
                     name in data

@@ -81,3 +81,9 @@
 **EN** Generated `many=True` creates run in a transaction on the write database. A failure in a later item rolls back earlier inserts in that transaction. Retry the whole batch after correction. If partial success is required, submit independent operations. External services and file storage need separate handling.
 
 **RU** При создании через сгенерированный сериализатор с `many=True` пакет записывается в одной транзакции в БД записи. Ошибка следующего элемента откатывает предыдущие вставки этой транзакции. После исправления повторите весь пакет. Если нужен частичный успех, отправляйте независимые операции. Внешние сервисы и файловое хранилище требуют отдельной обработки.
+
+## D12 Foreign key lookups / Поиск по внешним ключам
+
+**EN** Generated DRF foreign key fields resolve primary keys and `to_field` values on the destination database while retaining queryset filters. Verify that your write router selects the intended database and that each allowed target exists there. Check custom relation fields separately.
+
+**RU** Сгенерированные поля внешних ключей DRF ищут первичные ключи и значения `to_field` в целевой БД с сохранением фильтров queryset. Убедитесь, что маршрутизатор записи выбирает нужную БД и допустимые связанные объекты есть в ней. Отдельно проверьте собственные поля связей.
