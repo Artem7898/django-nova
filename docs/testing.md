@@ -430,11 +430,30 @@ setup-uv. После обновления репозитория выполни�
 включает инструменты разработки. Приложения, установившие wheel, обновляют
 собственные зависимости отдельно.
 
-The local status, badge and type-check hooks use `uv run --locked`. Keep a
-fresh coverage report for the status checks. Root-level profiler output,
-the local pytest log, the directory listing and `bench-models-v3.json` are
-local diagnostics. Store reproducible benchmark evidence with its methodology
-under `benchmarks/results/`.
+## Local diagnostics
+
+The status, badge and type-check hooks use `uv run --locked`. Keep a fresh
+coverage report for the status checks. Git ignores root-level `*.prof`,
+`*.log`, `schemas.txt` and `bench-models-v3.json`. The text file is a local
+directory listing. To list the files under version control and generate a
+fresh model-construction benchmark, run these commands at the project root.
+Choose a new output name if the pyperf file already exists.
+
+Локальные файлы профилирования и журналы в корне, список каталогов
+`schemas.txt` и результат pyperf `bench-models-v3.json` исключены из Git.
+Команды ниже создают список отслеживаемых файлов и запускают измерение
+времени создания моделей. Выполняйте их в корне проекта. Если файл
+результатов pyperf уже существует, выберите новое имя.
+
+```bash
+git ls-files > schemas.txt
+uv run --locked python scripts/pyperf_bench.py -o bench-models-v3.json
+```
+
+Store reproducible benchmark evidence with its methodology under
+`benchmarks/results/`. The root-only rules leave this directory visible.
+Воспроизводимые результаты вместе с методикой храните в `benchmarks/results/`.
+Правила для корня проекта не скрывают файлы в этом каталоге.
 
 ## Test order and field defaults
 
