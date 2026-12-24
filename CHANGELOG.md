@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - При `save()` и `asave()` чтение отложенных полей для валидации больше
   не затирает параллельные изменения. Загрузите поля, изменяемые в `clean()`,
   перед сохранением.
+- Validated saves reject Django expressions with `unsupported_expression`
+  before text conversion. Use `QuerySet.update()` for database-side increments.
+- При сохранении выражения Django отклоняются с кодом `unsupported_expression`
+  до преобразования в текст. Для инкремента в БД используйте `QuerySet.update()`.
 
 ## [0.7.3] - 2026-12-23
 
