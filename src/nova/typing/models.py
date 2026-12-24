@@ -15,8 +15,8 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Collection, Iterable, Sequence
-from contextlib import nullcontext, suppress
+from collections.abc import Collection, Generator, Iterable, Sequence
+from contextlib import contextmanager, nullcontext, suppress
 from copy import Error as CopyError
 from copy import deepcopy
 from decimal import Decimal
@@ -48,6 +48,40 @@ ModelT = TypeVar(
     "ModelT",
     bound="NovaModel",
 )
+
+
+@contextmanager
+def _insert_transaction(instance: NovaModel, defaults: set[str], db: str) -> Generator[None]:
+    """Undo database-generated attributes if Nova rolls back a new row."""
+    original_db = instance._state.db
+    pending = {
+        field.attname: getattr(instance, field.attname)
+        for field in instance._meta.concrete_fields
+        if field.primary_key or field.attname in defaults
+    }
+    completed = False
+
+    def committed() -> None:
+        nonlocal completed
+        completed = True
+
+    # An on_commit callback can raise after the row has become durable. Mark
+    # successful top-level commits before any callbacks scheduled by save().
+    outermost = transaction.get_autocommit(using=db)
+    try:
+        with transaction.atomic(using=db):
+            if outermost:
+                transaction.on_commit(committed, using=db)
+            yield
+        completed = True
+    finally:
+        if not completed:
+            # Django has already assigned a PK by the time Nova checks defaults.
+            # Keeping it could turn the next insert attempt into an UPDATE.
+            instance._state.adding = True
+            instance._state.db = original_db
+            for name, value in pending.items():
+                setattr(instance, name, value)
 
 
 def _snapshot_field(field: Any, table: str) -> Any:
@@ -268,7 +302,10 @@ class NovaModel(database.ValidationModel):
             None,
         )
 
-        atomic = transaction.atomic(using=db) if update_fields or defaults else nullcontext()
+        if defaults and self._state.adding:
+            atomic = _insert_transaction(self, defaults, db)
+        else:
+            atomic = transaction.atomic(using=db) if update_fields or defaults else nullcontext()
         with (
             atomic,
             nova_span(

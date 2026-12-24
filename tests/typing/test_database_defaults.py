@@ -3,7 +3,7 @@
 import pytest
 from asgiref.sync import async_to_sync
 from django.core.validators import MinValueValidator
-from django.db import models
+from django.db import models, transaction
 from django.db.models.expressions import DatabaseDefault
 from django.db.models.functions import Now
 from pydantic import BaseModel, Field, model_validator
@@ -159,3 +159,48 @@ def test_partial_default_uses_persisted_limit_without_discarding_draft(monkeypat
     item.save(update_fields=["count"])
     assert (item.count, item.preferred) == (7, 10)
     assert DefaultCounter.objects.values_list("count", "preferred").get() == (7, 8)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("key", [None, 42])
+def test_retry_after_rejected_default_restores_insert_state(monkeypatch, key):
+    field = DefaultCounter._meta.get_field("count")
+    monkeypatch.setattr(field, "validators", [MinValueValidator(8)])
+    item = DefaultCounter(pk=key, preferred=11)
+    pending = item.count, item.level, item.stamp
+    with pytest.raises(NovaValidationError, match="count=min_value"):
+        item.save()
+    assert not DefaultCounter.objects.exists()
+    assert item.pk == key
+    assert item._state.adding and item._state.db is None
+    assert (item.count, item.level, item.stamp) == pending
+
+    # SQLite can reuse the key returned by the rolled back INSERT.
+    other = DefaultCounter.objects.create(count=8, preferred=12)
+    item.count = 9
+    item.save()
+    other.refresh_from_db()
+    assert (other.count, other.preferred) == (8, 12)
+    assert item.pk != other.pk
+    assert DefaultCounter.objects.get(pk=item.pk).preferred == 11
+
+
+@pytest.mark.django_db(transaction=True)
+def test_commit_callback_error_does_not_forget_a_successful_insert():
+    def failed_notification():
+        raise RuntimeError("notification failed")
+
+    def notify_after_commit(sender, using, **kwargs):
+        transaction.on_commit(failed_notification, using=using)
+
+    item = DefaultCounter(preferred=11)
+    models.signals.post_save.connect(notify_after_commit, sender=DefaultCounter)
+    try:
+        with pytest.raises(RuntimeError, match="notification failed"):
+            item.save()
+    finally:
+        models.signals.post_save.disconnect(notify_after_commit, sender=DefaultCounter)
+
+    assert item.pk == DefaultCounter.objects.get().pk
+    assert not item._state.adding and item._state.db == "default"
+    assert (item.count, item.level) == (7, 4)

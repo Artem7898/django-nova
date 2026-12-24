@@ -27,3 +27,9 @@
 **EN** Nova validates resolved `db_default` values against the persisted row. Unsaved changes to omitted fields stay on the Python object. Include all interdependent changes in `update_fields` and use `refresh_from_db()` when you need the stored state.
 
 **RU** Nova проверяет вычисленные значения `db_default` с учётом фактически записанной строки. Несохранённые изменения пропущенных полей остаются в объекте Python. Включайте все взаимозависимые изменения в `update_fields`. Для чтения сохранённого состояния используйте `refresh_from_db()`.
+
+## D06 Retrying inserts / Повторная вставка
+
+**EN** When Nova rolls back a new row with database defaults, it restores the original key, pending defaults and insert state. Correct the input before retrying. If an `on_commit()` callback fails, check whether the row already exists before retrying. After rolling back your own outer transaction, rebuild the instance.
+
+**RU** Если Nova откатывает вставку с вычисляемыми в БД значениями по умолчанию, она восстанавливает исходный ключ, ожидающие вычисления значения и состояние нового объекта. Перед повтором исправьте данные. При ошибке обработчика `on_commit()` сначала проверьте, успела ли сохраниться строка. После отката внешней транзакции приложения создайте экземпляр заново.
