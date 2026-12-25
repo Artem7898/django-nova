@@ -285,7 +285,7 @@
   <span class="md-ellipsis">
     
   
-    Upgrading to 0.7.4 (ORM and DRF)
+    Upgrading to 0.7.5 (ORM and DRF)
   
 
     
@@ -2034,8 +2034,7 @@ stay intact for DRF persistence; only their validation payload is adapted.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/nova/ecosystem/drf.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">451</span>
-<span class="normal">452</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">452</span>
 <span class="normal">453</span>
 <span class="normal">454</span>
 <span class="normal">455</span>
@@ -2148,7 +2147,32 @@ stay intact for DRF persistence; only their validation payload is adapted.</p>
 <span class="normal">562</span>
 <span class="normal">563</span>
 <span class="normal">564</span>
-<span class="normal">565</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">to_drf_serializer</span><span class="p">(</span><span class="n">model_cls</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">NovaModel</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">type</span><span class="p">[</span><span class="n">Any</span><span class="p">]:</span>
+<span class="normal">565</span>
+<span class="normal">566</span>
+<span class="normal">567</span>
+<span class="normal">568</span>
+<span class="normal">569</span>
+<span class="normal">570</span>
+<span class="normal">571</span>
+<span class="normal">572</span>
+<span class="normal">573</span>
+<span class="normal">574</span>
+<span class="normal">575</span>
+<span class="normal">576</span>
+<span class="normal">577</span>
+<span class="normal">578</span>
+<span class="normal">579</span>
+<span class="normal">580</span>
+<span class="normal">581</span>
+<span class="normal">582</span>
+<span class="normal">583</span>
+<span class="normal">584</span>
+<span class="normal">585</span>
+<span class="normal">586</span>
+<span class="normal">587</span>
+<span class="normal">588</span>
+<span class="normal">589</span>
+<span class="normal">590</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">to_drf_serializer</span><span class="p">(</span><span class="n">model_cls</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">NovaModel</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">type</span><span class="p">[</span><span class="n">Any</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    Compile a NovaModel into a DRF ModelSerializer.</span>
 
@@ -2166,6 +2190,29 @@ stay intact for DRF persistence; only their validation payload is adapted.</p>
     <span class="n">serializers_module</span> <span class="o">=</span> <span class="n">_require_drf</span><span class="p">()</span>
     <span class="n">schema</span> <span class="o">=</span> <span class="n">_get_schema</span><span class="p">(</span><span class="n">model_cls</span><span class="p">)</span>
     <span class="n">serializer_fields</span> <span class="o">=</span> <span class="n">_resolve_serializer_fields</span><span class="p">(</span><span class="n">model_cls</span><span class="p">,</span> <span class="n">schema</span><span class="p">)</span>
+
+    <span class="n">html_fields</span> <span class="o">=</span> <span class="p">(</span><span class="n">serializers_module</span><span class="o">.</span><span class="n">BooleanField</span><span class="p">,</span> <span class="n">serializers_module</span><span class="o">.</span><span class="n">ManyRelatedField</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">update_value</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">read</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Any</span><span class="p">],</span> <span class="n">Any</span><span class="p">],</span> <span class="n">data</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+        <span class="c1"># DRF treats omitted HTML checkboxes and multiselects as False and [].</span>
+        <span class="c1"># Preserve omission before field validators or the write set see them.</span>
+        <span class="k">if</span> <span class="nb">hasattr</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="s2">&quot;getlist&quot;</span><span class="p">)</span> <span class="ow">and</span> <span class="n">name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">data</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">serializers_module</span><span class="o">.</span><span class="n">empty</span>
+        <span class="k">return</span> <span class="n">read</span><span class="p">(</span><span class="n">data</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">get_fields</span><span class="p">(</span><span class="bp">self</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+        <span class="n">fields</span> <span class="o">=</span> <span class="n">serializers_module</span><span class="o">.</span><span class="n">ModelSerializer</span><span class="o">.</span><span class="n">get_fields</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">instance</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">partial</span><span class="p">:</span>
+            <span class="c1"># DRF builds fresh fields per instance. Keep explicit parsers intact.</span>
+            <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">field</span> <span class="ow">in</span> <span class="n">fields</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+                <span class="k">if</span> <span class="p">(</span>
+                    <span class="n">name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_declared_fields</span>
+                    <span class="ow">and</span> <span class="ow">not</span> <span class="n">field</span><span class="o">.</span><span class="n">required</span>
+                    <span class="ow">and</span> <span class="ow">not</span> <span class="n">field</span><span class="o">.</span><span class="n">read_only</span>
+                    <span class="ow">and</span> <span class="nb">type</span><span class="p">(</span><span class="n">field</span><span class="p">)</span> <span class="ow">in</span> <span class="n">html_fields</span>
+                <span class="p">):</span>
+                    <span class="n">field</span><span class="o">.</span><span class="n">get_value</span> <span class="o">=</span> <span class="n">partial</span><span class="p">(</span><span class="n">update_value</span><span class="p">,</span> <span class="n">name</span><span class="p">,</span> <span class="n">field</span><span class="o">.</span><span class="n">get_value</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">fields</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">validate</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
@@ -2255,6 +2302,7 @@ stay intact for DRF persistence; only their validation payload is adapted.</p>
         <span class="p">(</span><span class="n">serializers_module</span><span class="o">.</span><span class="n">ModelSerializer</span><span class="p">,),</span>
         <span class="p">{</span>
             <span class="s2">&quot;Meta&quot;</span><span class="p">:</span> <span class="n">meta_class</span><span class="p">,</span>
+            <span class="s2">&quot;get_fields&quot;</span><span class="p">:</span> <span class="n">get_fields</span><span class="p">,</span>
             <span class="s2">&quot;validate&quot;</span><span class="p">:</span> <span class="n">validate</span><span class="p">,</span>
             <span class="s2">&quot;update&quot;</span><span class="p">:</span> <span class="n">update_instance</span><span class="p">,</span>
             <span class="s2">&quot;save&quot;</span><span class="p">:</span> <span class="n">save</span><span class="p">,</span>

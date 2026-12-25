@@ -285,7 +285,7 @@
   <span class="md-ellipsis">
     
   
-    Upgrading to 0.7.4 (ORM and DRF)
+    Upgrading to 0.7.5 (ORM and DRF)
   
 
     
@@ -768,6 +768,17 @@
     <span class="md-ellipsis">
       
         Save-time validation / Валидация при сохранении
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#full-updates-from-html-forms-html-" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Full updates from HTML forms / Полное обновление через HTML-форму
       
     </span>
   </a>
@@ -1558,6 +1569,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#full-updates-from-html-forms-html-" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Full updates from HTML forms / Полное обновление через HTML-форму
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#related-objects-that-change-before-a-patch" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1844,6 +1866,26 @@ check to detect changes to the same field or replacement under the same key.</p>
 блокировку в <code>save()</code>, если это поддерживает СУБД. Между <code>is_valid()</code> и
 <code>save()</code> блокировки нет. Для обнаружения правок того же поля или замены
 строки с прежним ключом проверяйте ревизию.</p>
+<h3 id="full-updates-from-html-forms-html-">Full updates from HTML forms / Полное обновление через HTML-форму</h3>
+<p>On a multipart or URL-encoded PUT, generated serializers preserve omitted
+optional Boolean and many-to-many fields. Required checks, explicit field
+declarations, creates, JSON and PATCH keep their existing behavior.</p>
+<p><strong>Migration.</strong> Browsers omit unchecked checkboxes and unselected lists.
+Send <code>published=false</code> to turn a flag off and repeat a key such as
+<code>tags=3&amp;tags=7</code> to replace the selection. To remove every link, send a JSON
+PATCH with <code>{"tags": []}</code>. A blank string is not an empty list. If a form
+must interpret omission as clearing, declare those fields explicitly in
+a serializer subclass to opt into DRF's HTML defaults.</p>
+<p>При PUT с <code>multipart/form-data</code> или <code>application/x-www-form-urlencoded</code>
+сгенерированный сериализатор сохраняет значения пропущенных необязательных
+логических полей и связей M2M. Проверка обязательных полей, явно объявленные
+поля, создание записей, JSON и PATCH работают как прежде.</p>
+<p><strong>Переход.</strong> Браузер обычно пропускает снятый флажок и пустой список выбора.
+Для отключения флага передайте <code>published=false</code>. Для замены связей повторите
+ключ, например <code>tags=3&amp;tags=7</code>. Чтобы удалить все связи, отправьте JSON PATCH
+с <code>{"tags": []}</code>. Пустая строка не равнозначна пустому списку. Если форме
+нужно очищать поле при его отсутствии, объявите это поле явно в подклассе
+сериализатора, чтобы использовать стандартное поведение HTML-форм DRF.</p>
 <h3 id="related-objects-that-change-before-a-patch">Related objects that change before a PATCH</h3>
 <p>Django can fill in a missing foreign key when saving an object whose
 parent received a key after assignment. The adapter checks the key

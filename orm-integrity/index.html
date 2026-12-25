@@ -25,7 +25,7 @@
     
     
       
-        <title>Upgrading to 0.7.4 (ORM and DRF) - Django Nova</title>
+        <title>Upgrading to 0.7.5 (ORM and DRF) - Django Nova</title>
       
     
     
@@ -104,7 +104,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Upgrading to 0.7.4 (ORM and DRF)
+              Upgrading to 0.7.5 (ORM and DRF)
             
           </span>
         </div>
@@ -294,7 +294,7 @@
   <span class="md-ellipsis">
     
   
-    Upgrading to 0.7.4 (ORM and DRF)
+    Upgrading to 0.7.5 (ORM and DRF)
   
 
     
@@ -312,7 +312,7 @@
   <span class="md-ellipsis">
     
   
-    Upgrading to 0.7.4 (ORM and DRF)
+    Upgrading to 0.7.5 (ORM and DRF)
   
 
     
@@ -336,6 +336,56 @@
       Table of contents
     </label>
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#upgrading-to-075-075" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Upgrading to 0.7.5 / Переход на 0.7.5
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Upgrading to 0.7.5 / Переход на 0.7.5">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#keeping-the-target-row-stable" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Keeping the target row stable / Защита от записи в другую строку
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#retrying-a-deferred-save" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Retrying a deferred save / Повторное сохранение отложенных полей
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#nested-validation-aliases" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Nested validation aliases / Вложенные псевдонимы валидации
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
       
         <li class="md-nav__item">
   <a href="#upgrading-to-074-074" class="md-nav__link">
@@ -1590,6 +1640,56 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#upgrading-to-075-075" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Upgrading to 0.7.5 / Переход на 0.7.5
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Upgrading to 0.7.5 / Переход на 0.7.5">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#keeping-the-target-row-stable" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Keeping the target row stable / Защита от записи в другую строку
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#retrying-a-deferred-save" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Retrying a deferred save / Повторное сохранение отложенных полей
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#nested-validation-aliases" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Nested validation aliases / Вложенные псевдонимы валидации
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#upgrading-to-074-074" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1803,6 +1903,54 @@
 
 
 <h1 id="migrating-orm-and-drf-writes-orm-drf">Migrating ORM and DRF writes / Переход на новые правила записи ORM и DRF</h1>
+<h2 id="upgrading-to-075-075">Upgrading to 0.7.5 / Переход на 0.7.5</h2>
+<h3 id="keeping-the-target-row-stable">Keeping the target row stable / Защита от записи в другую строку</h3>
+<p><strong>EN</strong> No database migration is needed. When updating an existing row, keep
+the primary key stable in <code>clean()</code> and <code>pre_save</code>. Changing it during the
+write raises <code>NovaValidationError</code> and restores the original key. Generated
+DRF serializers return HTTP 400. Choose the intended key before calling
+<code>save()</code>. For example, generate slugs on creation only and use a separate
+editable column for renames.</p>
+<p><strong>RU</strong> Миграция базы данных не нужна. При обновлении строки оставляйте
+первичный ключ неизменным в <code>clean()</code> и <code>pre_save</code>. Если он изменится во
+время записи, Nova восстановит прежний ключ и вызовет <code>NovaValidationError</code>.
+Сгенерированные сериализаторы DRF вернут HTTP 400. Выбирайте ключ до вызова
+<code>save()</code>. Например, формируйте slug только при создании строки, а для
+переименования используйте отдельное поле.</p>
+<h3 id="retrying-a-deferred-save">Retrying a deferred save / Повторное сохранение отложенных полей</h3>
+<p><strong>EN</strong> If <code>save()</code> or <code>asave()</code> fails, a deferred field fetched for validation
+because it appeared in <code>update_fields</code> becomes deferred again. A retry on the
+same object no longer writes that old value over a concurrent edit. A successful
+explicit write keeps the requested field loaded as before. Fields you read or
+assigned before the call remain loaded. Use <code>update_fields=["title"]</code> on retry
+if only the title should change.</p>
+<p><strong>RU</strong> Если <code>save()</code> или <code>asave()</code> завершается ошибкой, отложенное поле,
+прочитанное для валидации из-за его присутствия в <code>update_fields</code>, снова
+становится отложенным. При повторной записи того же объекта прежнее значение
+не затирает параллельную правку. После успешной явной записи указанное поле
+остаётся загруженным. Поля, прочитанные или изменённые до вызова, также
+остаются загруженными. Если нужно обновить только заголовок, при повторной
+записи укажите <code>update_fields=["title"]</code>.</p>
+<h3 id="nested-validation-aliases">Nested validation aliases / Вложенные псевдонимы валидации</h3>
+<p><strong>EN</strong> ORM saves and generated DRF serializers reject an active <code>AliasPath</code> that
+would validate another column instead of the submitted value. This also applies
+to indexed paths and optional fields. A missing alias cannot silently replace a
+supplied value with a schema default. Put the column name first in
+<code>AliasChoices("amount", AliasPath("metadata", "amount"))</code> so that the actual
+amount wins. Missing paths can still fall back to a later matching key.
+Independent paths within JSON inputs remain supported. For schemas that
+accept field names, Nova respects <code>populate_by_name</code> and, on Pydantic 2.11
+or later, an explicit <code>validate_by_name</code> setting takes precedence.</p>
+<p><strong>RU</strong> При сохранении через ORM и сгенерированные сериализаторы DRF Nova
+отклоняет <code>AliasPath</code>, если вместо переданного значения проверялось бы
+значение из другой колонки. Это касается и путей с индексами, и необязательных
+полей. Отсутствующий псевдоним не позволяет молча подменить переданное значение
+умолчанием схемы. Ставьте имя колонки первым в
+<code>AliasChoices("amount", AliasPath("metadata", "amount"))</code>, чтобы проверять
+саму сумму. Если путь отсутствует, по-прежнему можно использовать следующий
+подходящий ключ. Независимые пути внутри входных JSON-данных поддерживаются.
+Для схем, принимающих имена полей, Nova учитывает <code>populate_by_name</code>.
+В Pydantic 2.11 и новее явное значение <code>validate_by_name</code> имеет приоритет.</p>
 <h2 id="upgrading-to-074-074">Upgrading to 0.7.4 / Переход на 0.7.4</h2>
 <p><strong>EN</strong> No database migration is required. Load the fields that <code>clean()</code> changes
 before saving a deferred instance. For <a href="../validation/#f-and-validated-writes">validated F() updates</a>,
