@@ -7,8 +7,8 @@
 | Metric | Value |
 |---|---|
 | Python source files in src/nova | 90 |
-| XML overall line coverage | 97.3% |
-| XML covered / executable lines | 5884 / 6045 |
+| XML overall line coverage | 97.4% |
+| XML covered / executable lines | 6001 / 6163 |
 | Source files absent from XML | 0 |
 | Source files with measured 0% coverage | 0 |
 | XML class entries not matched to src/nova | 0 |
@@ -66,7 +66,7 @@ XML report, which may differ from the src/nova file table below.
 | `ecosystem/_drf_errors.py` | 26 | 26 | 100.0% | Measured |
 | `ecosystem/_drf_update.py` | 57 | 59 | 96.6% | Measured |
 | `ecosystem/_import_export.py` | 20 | 20 | 100.0% | Measured |
-| `ecosystem/drf.py` | 242 | 243 | 99.6% | Measured |
+| `ecosystem/drf.py` | 255 | 256 | 99.6% | Measured |
 | `ecosystem/fastapi.py` | 48 | 49 | 98.0% | Measured |
 | `ecosystem/graphql.py` | 76 | 79 | 96.2% | Measured |
 | `metrics/__init__.py` | 14 | 14 | 100.0% | Measured |
@@ -97,18 +97,18 @@ XML report, which may differ from the src/nova file table below.
 | `typing/django.py` | 58 | 59 | 98.3% | Measured |
 | `typing/fields.py` | 67 | 67 | 100.0% | Measured |
 | `typing/managers.py` | 10 | 10 | 100.0% | Measured |
-| `typing/models.py` | 252 | 257 | 98.1% | Measured |
+| `typing/models.py` | 318 | 324 | 98.1% | Measured |
 | `typing/querysets.py` | 29 | 29 | 100.0% | Measured |
 | `validation/__init__.py` | 8 | 8 | 100.0% | Measured |
 | `validation/_expressions.py` | 71 | 71 | 100.0% | Measured |
 | `validation/_m2m.py` | 73 | 75 | 97.3% | Measured |
-| `validation/database.py` | 123 | 125 | 98.4% | Measured |
+| `validation/database.py` | 134 | 135 | 99.3% | Measured |
 | `validation/field_compiler.py` | 56 | 56 | 100.0% | Measured |
 | `validation/field_contract.py` | 20 | 20 | 100.0% | Measured |
 | `validation/lifecycle.py` | 14 | 14 | 100.0% | Measured |
 | `validation/pydantic_bridge.py` | 123 | 126 | 97.6% | Measured |
 | `validation/schema_registry.py` | 21 | 21 | 100.0% | Measured |
-| `validation/serialization.py` | 208 | 210 | 99.0% | Measured |
+| `validation/serialization.py` | 235 | 238 | 98.7% | Measured |
 | `validation/unified.py` | 86 | 86 | 100.0% | Measured |
 
 ## Interpretation

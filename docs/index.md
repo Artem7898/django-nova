@@ -15,7 +15,7 @@ Read the [adoption record](adoption.md) for source evidence and the pinned Nova
 revision, and the [Batch Validation & Approval Contract](batch-validation-approval.md)
 for the next planned validation workstream.
 
-[Upgrade from 0.7.3 to 0.7.4 · Переход с 0.7.3 на 0.7.4](orm-integrity.md)
+[Upgrade from 0.7.4 to 0.7.5 · Переход с 0.7.4 на 0.7.5](orm-integrity.md)
 
 [Upgrade from 0.7.2 to 0.7.3 · Переход с 0.7.2 на 0.7.3](upgrade-0.7.3.md)
 
