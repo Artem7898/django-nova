@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - После неудачного явного обновления восстанавливается набор отложенных полей, в том числе при `asave()`.
 - Reject Pydantic aliases that would mask a supplied column value during validation.
 - Nova отклоняет псевдонимы Pydantic, которые скрывают переданное значение колонки при валидации.
+- Preserve omitted optional booleans and many-to-many links on HTML PUT in generated DRF serializers.
+- При HTML PUT сгенерированные сериализаторы DRF сохраняют пропущенные необязательные логические поля и связи M2M.
 
 ## [0.7.4] - 2026-12-24
 

@@ -182,6 +182,31 @@ check to detect changes to the same field or replacement under the same key.
 `save()` блокировки нет. Для обнаружения правок того же поля или замены
 строки с прежним ключом проверяйте ревизию.
 
+### Full updates from HTML forms / Полное обновление через HTML-форму
+
+On a multipart or URL-encoded PUT, generated serializers preserve omitted
+optional Boolean and many-to-many fields. Required checks, explicit field
+declarations, creates, JSON and PATCH keep their existing behavior.
+
+**Migration.** Browsers omit unchecked checkboxes and unselected lists.
+Send `published=false` to turn a flag off and repeat a key such as
+`tags=3&tags=7` to replace the selection. To remove every link, send a JSON
+PATCH with `{"tags": []}`. A blank string is not an empty list. If a form
+must interpret omission as clearing, declare those fields explicitly in
+a serializer subclass to opt into DRF's HTML defaults.
+
+При PUT с `multipart/form-data` или `application/x-www-form-urlencoded`
+сгенерированный сериализатор сохраняет значения пропущенных необязательных
+логических полей и связей M2M. Проверка обязательных полей, явно объявленные
+поля, создание записей, JSON и PATCH работают как прежде.
+
+**Переход.** Браузер обычно пропускает снятый флажок и пустой список выбора.
+Для отключения флага передайте `published=false`. Для замены связей повторите
+ключ, например `tags=3&tags=7`. Чтобы удалить все связи, отправьте JSON PATCH
+с `{"tags": []}`. Пустая строка не равнозначна пустому списку. Если форме
+нужно очищать поле при его отсутствии, объявите это поле явно в подклассе
+сериализатора, чтобы использовать стандартное поведение HTML-форм DRF.
+
 ### Related objects that change before a PATCH
 
 Django can fill in a missing foreign key when saving an object whose

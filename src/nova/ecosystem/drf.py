@@ -38,6 +38,7 @@ Validation ownership:
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
+from functools import partial
 from typing import TYPE_CHECKING, Any, cast, get_args
 
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -467,6 +468,29 @@ def to_drf_serializer(model_cls: type[NovaModel]) -> type[Any]:
     schema = _get_schema(model_cls)
     serializer_fields = _resolve_serializer_fields(model_cls, schema)
 
+    html_fields = (serializers_module.BooleanField, serializers_module.ManyRelatedField)
+
+    def update_value(name: str, read: Callable[[Any], Any], data: Any) -> Any:
+        # DRF treats omitted HTML checkboxes and multiselects as False and [].
+        # Preserve omission before field validators or the write set see them.
+        if hasattr(data, "getlist") and name not in data:
+            return serializers_module.empty
+        return read(data)
+
+    def get_fields(self: Any) -> dict[str, Any]:
+        fields = serializers_module.ModelSerializer.get_fields(self)
+        if self.instance is not None and not self.partial:
+            # DRF builds fresh fields per instance. Keep explicit parsers intact.
+            for name, field in fields.items():
+                if (
+                    name not in self._declared_fields
+                    and not field.required
+                    and not field.read_only
+                    and type(field) in html_fields
+                ):
+                    field.get_value = partial(update_value, name, field.get_value)
+        return fields
+
     def validate(
         self: Any,
         attrs: dict[str, Any],
@@ -555,6 +579,7 @@ def to_drf_serializer(model_cls: type[NovaModel]) -> type[Any]:
         (serializers_module.ModelSerializer,),
         {
             "Meta": meta_class,
+            "get_fields": get_fields,
             "validate": validate,
             "update": update_instance,
             "save": save,
