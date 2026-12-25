@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## [0.7.5] - 2026-12-25
+
 ### Fixed
 
 - Admin pages retain built-in form and table settings when serialized.
@@ -15,6 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Pass the schema alone to keep the previous selection.
 - При одновременной передаче `model_cls` и `schema` функция `to_strawberry_type()`
   вызывает `ValueError`. Для прежнего результата передайте только `schema`.
+- Reject primary key changes inside validation or pre-save signals for existing rows.
+- При обновлении строки запрещена смена первичного ключа во время валидации или в сигнале `pre_save`.
+- Restore the deferred field set after a failed explicit update, including async saves.
+- После неудачного явного обновления восстанавливается набор отложенных полей, в том числе при `asave()`.
+- Reject Pydantic aliases that would mask a supplied column value during validation.
+- Nova отклоняет псевдонимы Pydantic, которые скрывают переданное значение колонки при валидации.
+- Preserve omitted optional booleans and many-to-many links on HTML PUT in generated DRF serializers.
+- При HTML PUT сгенерированные сериализаторы DRF сохраняют пропущенные необязательные логические поля и связи M2M.
 
 ## [0.7.4] - 2026-12-24
 

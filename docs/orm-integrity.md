@@ -1,5 +1,63 @@
 # Migrating ORM and DRF writes / Переход на новые правила записи ORM и DRF
 
+## Upgrading to 0.7.5 / Переход на 0.7.5
+
+### Keeping the target row stable / Защита от записи в другую строку
+
+**EN** No database migration is needed. When updating an existing row, keep
+the primary key stable in `clean()` and `pre_save`. Changing it during the
+write raises `NovaValidationError` and restores the original key. Generated
+DRF serializers return HTTP 400. Choose the intended key before calling
+`save()`. For example, generate slugs on creation only and use a separate
+editable column for renames.
+
+**RU** Миграция базы данных не нужна. При обновлении строки оставляйте
+первичный ключ неизменным в `clean()` и `pre_save`. Если он изменится во
+время записи, Nova восстановит прежний ключ и вызовет `NovaValidationError`.
+Сгенерированные сериализаторы DRF вернут HTTP 400. Выбирайте ключ до вызова
+`save()`. Например, формируйте slug только при создании строки, а для
+переименования используйте отдельное поле.
+
+### Retrying a deferred save / Повторное сохранение отложенных полей
+
+**EN** If `save()` or `asave()` fails, a deferred field fetched for validation
+because it appeared in `update_fields` becomes deferred again. A retry on the
+same object no longer writes that old value over a concurrent edit. A successful
+explicit write keeps the requested field loaded as before. Fields you read or
+assigned before the call remain loaded. Use `update_fields=["title"]` on retry
+if only the title should change.
+
+**RU** Если `save()` или `asave()` завершается ошибкой, отложенное поле,
+прочитанное для валидации из-за его присутствия в `update_fields`, снова
+становится отложенным. При повторной записи того же объекта прежнее значение
+не затирает параллельную правку. После успешной явной записи указанное поле
+остаётся загруженным. Поля, прочитанные или изменённые до вызова, также
+остаются загруженными. Если нужно обновить только заголовок, при повторной
+записи укажите `update_fields=["title"]`.
+
+### Nested validation aliases / Вложенные псевдонимы валидации
+
+**EN** ORM saves and generated DRF serializers reject an active `AliasPath` that
+would validate another column instead of the submitted value. This also applies
+to indexed paths and optional fields. A missing alias cannot silently replace a
+supplied value with a schema default. Put the column name first in
+`AliasChoices("amount", AliasPath("metadata", "amount"))` so that the actual
+amount wins. Missing paths can still fall back to a later matching key.
+Independent paths within JSON inputs remain supported. For schemas that
+accept field names, Nova respects `populate_by_name` and, on Pydantic 2.11
+or later, an explicit `validate_by_name` setting takes precedence.
+
+**RU** При сохранении через ORM и сгенерированные сериализаторы DRF Nova
+отклоняет `AliasPath`, если вместо переданного значения проверялось бы
+значение из другой колонки. Это касается и путей с индексами, и необязательных
+полей. Отсутствующий псевдоним не позволяет молча подменить переданное значение
+умолчанием схемы. Ставьте имя колонки первым в
+`AliasChoices("amount", AliasPath("metadata", "amount"))`, чтобы проверять
+саму сумму. Если путь отсутствует, по-прежнему можно использовать следующий
+подходящий ключ. Независимые пути внутри входных JSON-данных поддерживаются.
+Для схем, принимающих имена полей, Nova учитывает `populate_by_name`.
+В Pydantic 2.11 и новее явное значение `validate_by_name` имеет приоритет.
+
 ## Upgrading to 0.7.4 / Переход на 0.7.4
 
 **EN** No database migration is required. Load the fields that `clean()` changes

@@ -63,7 +63,7 @@ def _allowed(model: type[models.Model], value: Any, kind: str, *, operand: bool 
     )
 
 
-def _changed(name: str) -> NoReturn:
+def expression_changed(name: str) -> NoReturn:
     raise NovaValidationError(
         "The expression result changed during the save.",
         details={name: "expression_changed"},
@@ -114,7 +114,7 @@ def preview(
         stored = rows.values(*expressions).get(pk=pk)
         for name, expected in resolved.items():
             if stored[name] != expected:
-                _changed(name)
+                expression_changed(name)
             setattr(instance, name, stored[name])
         complete = True
     finally:
@@ -129,5 +129,5 @@ def prepare_write(
     """Restore the expressions only after the concrete candidate passes validation."""
     for name, expected in resolved.items():
         if instance.pk != pk or getattr(instance, name) != expected:
-            _changed(name)
+            expression_changed(name)
         setattr(instance, name, expressions[name])

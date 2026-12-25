@@ -17,25 +17,25 @@ tasks, and optional OpenTelemetry tracing.
 [Coverage report](STATUS.md) ·
 [Roadmap](ROADMAP.md)
 
-[![Coverage](https://img.shields.io/badge/coverage-97.3%25-brightgreen.svg)](STATUS.md)
+[![Coverage](https://img.shields.io/badge/coverage-97.4%25-brightgreen.svg)](STATUS.md)
 
 > **Development status: Beta.** This README describes the current development
 > workflow and the reviewed source implementation. Recent source changes may not
 > yet be included in the published PyPI package. Check the
 > [changelog](CHANGELOG.md) and the version you install before adopting an API.
 
-**Upgrading to 0.7.4**
+**Upgrading to 0.7.5**
 
-Review partial saves and generated DRF updates. Load fields changed by `clean()`
-before saving. Use concrete `create_defaults` when an `F()` update can also
-create a row. Clients should handle HTTP 400 when the model rejects a write.
+Keep primary keys stable during validation and in `pre_save`. Check the order
+of nested Pydantic input aliases. On HTML PUT, send `false` explicitly to
+uncheck a flag. To clear all links, send an empty array in a JSON request.
 
-Проверьте частичные сохранения и обновления через DRF. Загрузите поля,
-которые меняет `clean()`. Если при обновлении с `F()` возможна вставка,
-задайте конкретные значения в `create_defaults`. Обработайте HTTP 400
-при отказе модели сохранить данные.
+Не меняйте первичный ключ во время валидации и в `pre_save`. Проверьте
+порядок вложенных псевдонимов Pydantic. При HTML PUT для снятия флажка
+явно передайте `false`. Чтобы очистить связи, отправьте пустой массив в JSON.
 
-[Upgrade guide · Инструкция по переходу](https://github.com/Artem7898/django-nova/blob/v0.7.4/docs/orm-integrity.md)
+[ORM upgrade guide · Переход на новую версию ORM](https://github.com/Artem7898/django-nova/blob/v0.7.5/docs/orm-integrity.md)
+· [DRF forms · Формы DRF](https://github.com/Artem7898/django-nova/blob/v0.7.5/docs/drf.md)
 
 ## Used in AI Agents Platform
 

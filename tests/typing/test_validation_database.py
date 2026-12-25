@@ -725,3 +725,32 @@ def test_explicit_writer_preserves_deferred_columns_on_transfer(records):
     assert '"section"' in sql and '"code"' not in sql
     assert writer.values_list("code", "section").get() == ("current", "edited")
     assert replica.values_list("code", "section").get() == ("stale", None)
+
+
+@pytest.mark.parametrize("column", ["parent", "parent_id"])
+def test_rolled_back_update_discards_a_loaded_deferred_fk_and_cache(references, column):
+    record, assignment = references
+    record.objects.create(**values("first"))
+    record.objects.create(**values("second"))
+    rows = assignment.objects.all()
+    rows.create(parent_id="first", note="old")
+    item = rows.only("note").get()
+    item.note = "edited"
+
+    def reject(sender, instance, **kwargs):
+        assert instance.parent.code == "first"
+        raise RuntimeError("abort after UPDATE")
+
+    models.signals.post_save.connect(reject, sender=assignment)
+    try:
+        with pytest.raises(RuntimeError, match="abort after UPDATE"):
+            item.save(update_fields=["note", column])
+    finally:
+        models.signals.post_save.disconnect(reject, sender=assignment)
+
+    assert rows.get().note == "old"
+    assert "parent_id" in item.get_deferred_fields()
+    assert not assignment._meta.get_field("parent").is_cached(item)
+    assert rows.update(parent_id="second") == 1
+    item.save()
+    assert rows.values_list("note", "parent_id").get() == ("edited", "second")

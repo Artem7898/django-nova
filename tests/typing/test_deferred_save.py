@@ -207,3 +207,45 @@ def test_deferred_edits_check_the_committed_limit(drafts, monkeypatch, rule, new
         str(new_limit),
     )
     assert item.get_deferred_fields() == {"note", "title"}
+
+
+@pytest.mark.parametrize("strict", [True, False])
+@pytest.mark.parametrize("asynchronous", [False, True])
+def test_rejected_explicit_save_restores_the_retry_projection(
+    drafts, strict, asynchronous, monkeypatch
+):
+    monkeypatch.setattr(Draft, "_nova_config", NovaConfig(strict_validation=strict))
+    item = drafts.only("title").get()
+    save = async_to_sync(item.asave) if asynchronous else item.save
+    item.title = ""
+    item.views = 4  # A caller assignment belongs in the retry, even after failure.
+    with pytest.raises(NovaValidationError):
+        save(update_fields=["title", "note"])
+    deferred = item.get_deferred_fields()
+
+    assert drafts.update(note="other writer") == 1
+    item.title = "fixed"
+    with CaptureQueriesContext(connection) as queries:
+        save()
+
+    assert drafts.values_list("title", "note", "views").get() == ("fixed", "other writer", 4)
+    assert deferred == {"note"}
+    [sql] = [q["sql"] for q in queries if q["sql"].startswith("UPDATE ")]
+    assert connection.ops.quote_name("note") not in sql
+
+
+def test_rejected_projection_discards_an_explicit_validation_read(drafts, monkeypatch):
+    item = drafts.only("title").get()
+    item.title = "edited"
+    item.views = 4
+
+    def normalize(self):
+        if self.views == 3:
+            self.title = "normalized"
+
+    monkeypatch.setattr(Draft, "clean", normalize)
+    with pytest.raises(NovaValidationError, match="requires a full save"):
+        item.save(update_fields=["title", "note"])
+
+    assert item.get_deferred_fields() == {"note"}
+    assert drafts.values_list("title", "note", "views").get() == ("before", "original", 3)
