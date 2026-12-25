@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Pass the schema alone to keep the previous selection.
 - При одновременной передаче `model_cls` и `schema` функция `to_strawberry_type()`
   вызывает `ValueError`. Для прежнего результата передайте только `schema`.
+- Reject primary key changes inside validation or pre-save signals for existing rows.
+- При обновлении строки запрещена смена первичного ключа во время валидации или в сигнале `pre_save`.
 
 ## [0.7.4] - 2026-12-24
 

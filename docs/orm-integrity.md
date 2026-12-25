@@ -1,5 +1,23 @@
 # Migrating ORM and DRF writes / Переход на новые правила записи ORM и DRF
 
+## Upgrading to 0.7.5 / Переход на 0.7.5
+
+### Keeping the target row stable / Защита от записи в другую строку
+
+**EN** No database migration is needed. When updating an existing row, keep
+the primary key stable in `clean()` and `pre_save`. Changing it during the
+write raises `NovaValidationError` and restores the original key. Generated
+DRF serializers return HTTP 400. Choose the intended key before calling
+`save()`. For example, generate slugs on creation only and use a separate
+editable column for renames.
+
+**RU** Миграция базы данных не нужна. При обновлении строки оставляйте
+первичный ключ неизменным в `clean()` и `pre_save`. Если он изменится во
+время записи, Nova восстановит прежний ключ и вызовет `NovaValidationError`.
+Сгенерированные сериализаторы DRF вернут HTTP 400. Выбирайте ключ до вызова
+`save()`. Например, формируйте slug только при создании строки, а для
+переименования используйте отдельное поле.
+
 ## Upgrading to 0.7.4 / Переход на 0.7.4
 
 **EN** No database migration is required. Load the fields that `clean()` changes

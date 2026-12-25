@@ -17,8 +17,10 @@ import json
 import time
 from collections.abc import Collection, Generator, Iterable, Sequence
 from contextlib import contextmanager, nullcontext, suppress
+from contextvars import ContextVar
 from copy import Error as CopyError
 from copy import deepcopy
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import (
     Any,
@@ -30,15 +32,17 @@ from typing import (
     runtime_checkable,
 )
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import DatabaseError, router, transaction
 from django.db.models import F
 from django.db.models.expressions import CombinedExpression
 from django.db.models.fields.files import FieldFile
+from django.db.models.signals import pre_save
 from pydantic import BaseModel
 
 from nova.core.exceptions import NovaValidationError
 from nova.core.tracing import nova_span
-from nova.typing.django import get_model_pk
+from nova.typing.django import get_model_field, get_model_pk
 from nova.typing.fields import TypedField
 from nova.typing.managers import NovaManager
 from nova.validation import _expressions, database
@@ -50,6 +54,80 @@ ModelT = TypeVar(
     "ModelT",
     bound="NovaModel",
 )
+
+
+@dataclass(slots=True)
+class _WriteTarget:
+    instance: NovaModel | None
+    keys: dict[str, Any]
+    deferred: set[str]
+    expression: str | None
+
+
+_write_target: ContextVar[_WriteTarget | None] = ContextVar("nova_write_target", default=None)
+
+
+@contextmanager
+def _preserve_identity(
+    instance: NovaModel, name: str, value: Any, expressions: dict[str, Any]
+) -> Generator[None]:
+    """Bind only this save to the primary keys selected by its caller."""
+    parts = getattr(instance._meta, "pk_fields", ())
+    if len(parts) > 1:
+        keys = {part.attname: getattr(instance, part.attname) for part in parts}
+    else:
+        keys = {name: value}
+    deferred: set[str] = set()
+    if instance._meta.get_parent_list():
+        # Multi-table inheritance can UPDATE a parent before the child.
+        for field in instance._meta.concrete_fields:
+            if not field.primary_key or field.attname in keys:
+                continue
+            if field.attname in vars(instance):
+                keys[field.attname] = vars(instance)[field.attname]
+            else:
+                link = cast(Any, instance._meta).get_ancestor_link(field.model)
+                if link is not None and link.attname in vars(instance):
+                    keys[field.attname] = vars(instance)[link.attname]
+                    deferred.add(field.attname)
+    target = _WriteTarget(instance, keys, deferred, next(iter(expressions), None))
+    token = _write_target.set(target)
+    completed = False
+    try:
+        yield
+        completed = True
+    finally:
+        # A signal can copy this context into a longer-lived task.
+        target.instance = None
+        _write_target.reset(token)
+        if not completed:
+            for attr, original in keys.items():
+                if attr in deferred:
+                    vars(instance).pop(attr, None)
+                elif vars(instance).get(attr) != original:
+                    setattr(instance, attr, original)
+
+
+def _check_identity(instance: NovaModel) -> None:
+    target = _write_target.get()
+    if target is None or target.instance is not instance:
+        return
+    for name, value in target.keys.items():
+        if name in target.deferred and name not in vars(instance):
+            continue
+        current = vars(instance).get(name)
+        if current == value:
+            continue
+        # Django clean_fields() can normalize the key type (e.g. str to UUID).
+        # Only normalize the original input, never a replacement from a hook.
+        if current is not None and type(current) is not type(value):
+            field = get_model_field(type(instance), name)
+            with suppress(DjangoValidationError, TypeError, ValueError):
+                if field is not None and field.to_python(value) == current:
+                    continue
+        if target.expression is not None:
+            _expressions.expression_changed(target.expression)
+        raise NovaValidationError("The primary key changed during save.", details={name: "invalid"})
 
 
 @contextmanager
@@ -272,6 +350,12 @@ class NovaModel(database.ValidationModel):
     def _nova_pending_links(self, links: PendingLinks) -> None:
         bind_links(self, links)
 
+    def _get_pk_val(self, meta: Any = None) -> Any:
+        # Django 5 reads the target here after pre_save signals and before
+        # deciding between UPDATE and INSERT. A check after save is too late.
+        _check_identity(self)
+        return super()._get_pk_val(meta)
+
     def save(  # type: ignore[override]
         self,
         force_insert: bool = False,
@@ -328,6 +412,12 @@ class NovaModel(database.ValidationModel):
             None,
         )
 
+        updating = (
+            not force_insert
+            and pk_value is not None
+            and (not self._state.adding or force_update or bool(update_fields))
+        )
+
         # A link-only update still needs validation against the locked parent.
         # Its scalar write set is intentionally empty.
         link_update = update_fields is not None and proposed_links(self) is not None
@@ -340,6 +430,9 @@ class NovaModel(database.ValidationModel):
                 else nullcontext()
             )
         with (
+            _preserve_identity(self, pk_attname, pk_value, expressions)
+            if updating
+            else nullcontext(),
             atomic,
             _expressions.preview(self, db, expressions)
             if expressions
@@ -368,6 +461,7 @@ class NovaModel(database.ValidationModel):
                         else None
                     )
                     self._run_validation()
+                    _check_identity(self)
                     if update_fields is None:
                         _check_json_keys(self)
                     if before is not None and self._partial_update_values(temporary) != before:
@@ -397,7 +491,13 @@ class NovaModel(database.ValidationModel):
                 self._nova_config.pydantic_schema is not None
                 or type(self).clean is not database.ValidationModel.clean
             )
-            with transaction.atomic(using=db) if recheck else nullcontext():
+            # A rejected signal must leave an enclosing transaction usable.
+            protect_signal = (
+                updating
+                and not (update_fields or defaults or link_update or expressions)
+                and pre_save.has_listeners(type(self))
+            )
+            with transaction.atomic(using=db) if recheck or protect_signal else nullcontext():
                 if expressions:
                     _expressions.prepare_write(self, pk_value, expressions, resolved)
                 super().save(
