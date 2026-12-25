@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   вызывает `ValueError`. Для прежнего результата передайте только `schema`.
 - Reject primary key changes inside validation or pre-save signals for existing rows.
 - При обновлении строки запрещена смена первичного ключа во время валидации или в сигнале `pre_save`.
+- Restore the deferred field set after a failed explicit update, including async saves.
+- После неудачного явного обновления восстанавливается набор отложенных полей, в том числе при `asave()`.
 
 ## [0.7.4] - 2026-12-24
 

@@ -48,6 +48,26 @@ class _ValidationTarget(NamedTuple):
 _target: ContextVar[_ValidationTarget | None] = ContextVar("nova_validation_db", default=None)
 
 
+def _restore_deferred(instance: models.Model, deferred: set[str]) -> None:
+    for field in instance._meta.concrete_fields:
+        if field.attname in deferred:
+            vars(instance).pop(field.attname, None)
+            if isinstance(field, models.ForeignKey) and field.is_cached(instance):
+                field.delete_cached_value(instance)
+
+
+@contextmanager
+def restore_deferred_on_failure(instance: models.Model, deferred: set[str]) -> Generator[None]:
+    """Keep explicit validation reads only if the entire write succeeds."""
+    completed = False
+    try:
+        yield
+        completed = True
+    finally:
+        if not completed:
+            _restore_deferred(instance, deferred)
+
+
 @contextmanager
 def validation_database(
     instance: models.Model,
@@ -91,11 +111,7 @@ def validation_database(
         # Let Django infer its normal UPDATE from the original projection. Restore
         # it on failure too, so a retry cannot write a stale validation read.
         if temporary:
-            for field in instance._meta.concrete_fields:
-                if field.attname in temporary:
-                    vars(instance).pop(field.attname, None)
-                    if isinstance(field, models.ForeignKey) and field.is_cached(instance):
-                        field.delete_cached_value(instance)
+            _restore_deferred(instance, temporary)
 
 
 def validation_alias(instance: models.Model) -> str | None:

@@ -370,7 +370,10 @@ class NovaModel(database.ValidationModel):
         # Mirror Django's reassignment before validating either write candidate.
         if update_fields is not None:
             update_fields = tuple(update_fields)
-        elif not force_insert and not self._state.adding and self.get_deferred_fields():
+        deferred = (
+            self.get_deferred_fields() if not force_insert and not self._state.adding else None
+        )
+        if update_fields is None and deferred:
             # Django falls back to a full write for PK-only rows and for
             # transfers between databases. Neither may replay a replica.
             primary = getattr(self._meta, "pk_fields", (get_model_pk(type(self)),))
@@ -432,6 +435,9 @@ class NovaModel(database.ValidationModel):
         with (
             _preserve_identity(self, pk_attname, pk_value, expressions)
             if updating
+            else nullcontext(),
+            database.restore_deferred_on_failure(self, deferred)
+            if deferred and update_fields
             else nullcontext(),
             atomic,
             _expressions.preview(self, db, expressions)

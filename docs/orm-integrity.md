@@ -18,6 +18,23 @@ editable column for renames.
 `save()`. Например, формируйте slug только при создании строки, а для
 переименования используйте отдельное поле.
 
+### Retrying a deferred save / Повторное сохранение отложенных полей
+
+**EN** If `save()` or `asave()` fails, a deferred field fetched for validation
+because it appeared in `update_fields` becomes deferred again. A retry on the
+same object no longer writes that old value over a concurrent edit. A successful
+explicit write keeps the requested field loaded as before. Fields you read or
+assigned before the call remain loaded. Use `update_fields=["title"]` on retry
+if only the title should change.
+
+**RU** Если `save()` или `asave()` завершается ошибкой, отложенное поле,
+прочитанное для валидации из-за его присутствия в `update_fields`, снова
+становится отложенным. При повторной записи того же объекта прежнее значение
+не затирает параллельную правку. После успешной явной записи указанное поле
+остаётся загруженным. Поля, прочитанные или изменённые до вызова, также
+остаются загруженными. Если нужно обновить только заголовок, при повторной
+записи укажите `update_fields=["title"]`.
+
 ## Upgrading to 0.7.4 / Переход на 0.7.4
 
 **EN** No database migration is required. Load the fields that `clean()` changes
