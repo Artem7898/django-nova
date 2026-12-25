@@ -6,11 +6,12 @@ from collections.abc import Container
 from contextlib import suppress
 from datetime import datetime
 from types import UnionType
-from typing import Any, Union, cast, get_args, get_origin
+from typing import Any, Protocol, Union, cast, get_args, get_origin
 
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import models
-from pydantic import AliasChoices, BaseModel, ConfigDict
+from pydantic import AliasChoices, AliasPath, BaseModel, ConfigDict
+from pydantic_core import PydanticUndefined
 
 from nova.query.relations import prefetch_field
 from nova.typing.django import get_model_field
@@ -265,10 +266,32 @@ def _model_to_dict(
 
 
 def _uses_validation_aliases(schema: type[BaseModel]) -> bool:
+    # Pydantic 2.14 keeps the declared config separate from its effective
+    # settings. Legacy populate_by_name enables aliases unless overridden
+    # by an explicit validate_by_name.
+    config = schema.model_config
+    if config.get("populate_by_name") is not None and config.get("validate_by_name") is None:
+        return True
     # Pydantic < 2.11 accepts the config entry but still consumes aliases.
     return "validate_by_alias" not in ConfigDict.__annotations__ or schema.model_config.get(
         "validate_by_alias", True
     )
+
+
+class _ValidationPath(Protocol):
+    def search_dict_for_path(self, payload: dict[str, Any], /) -> Any: ...
+
+
+def _path_matches(path: _ValidationPath, payload: dict[str, Any]) -> bool:
+    return path.search_dict_for_path(payload) is not PydanticUndefined
+
+
+def _uses_validation_names(schema: type[BaseModel]) -> bool:
+    if "validate_by_name" in ConfigDict.__annotations__:
+        enabled = schema.model_config.get("validate_by_name")
+        if enabled is not None:
+            return enabled
+    return schema.model_config.get("populate_by_name", False)
 
 
 def schema_input(
@@ -282,6 +305,7 @@ def schema_input(
     if depth >= 32:
         raise ValueError("Nested schema input exceeded 32 levels.")
     payload: dict[str, Any] = {}
+    owners: dict[str, str] = {}
     use_alias = _uses_validation_aliases(schema)
     for name, value in values.items():
         field = schema.model_fields.get(name)
@@ -315,21 +339,37 @@ def schema_input(
         if key in payload:
             raise ValueError("Ambiguous validation input.")
         payload[key] = value
+        if field is not None:
+            owners[key] = name
 
     # A defaulted or omitted field can still consume another column's input.
-    # Include every direct AliasChoices alternative, independently of order.
     if use_alias:
-        owners: dict[str, str] = {}
         for name, info in schema.model_fields.items():
             alias = info.validation_alias
             keys = alias.choices if isinstance(alias, AliasChoices) else [alias or name]
+            matched = False
             for candidate in keys:
-                if (
-                    isinstance(candidate, str)
-                    and candidate in payload
-                    and owners.setdefault(candidate, name) != name
-                ):
-                    raise ValueError("Ambiguous validation input.")
+                if isinstance(candidate, AliasPath):
+                    # Only a path Pydantic would select can shadow the canonical key.
+                    if matched or not _path_matches(candidate, payload):
+                        continue
+                    root = cast(str, candidate.path[0])
+                    if owners.get(root, name) != name or (name in values and root != name):
+                        raise ValueError("Ambiguous validation input.")
+                    matched = True
+                elif candidate in payload:
+                    # Check every direct alias, independently of choice order.
+                    if owners.setdefault(candidate, name) != name:
+                        raise ValueError("Ambiguous validation input.")
+                    matched = True
+            if (
+                not matched
+                and name in values
+                and not info.is_required()
+                and not _uses_validation_names(schema)
+            ):
+                # Pydantic would use the schema default instead of the supplied column.
+                raise ValueError("Unmatched validation input.")
     return payload
 
 

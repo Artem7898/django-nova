@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - При обновлении строки запрещена смена первичного ключа во время валидации или в сигнале `pre_save`.
 - Restore the deferred field set after a failed explicit update, including async saves.
 - После неудачного явного обновления восстанавливается набор отложенных полей, в том числе при `asave()`.
+- Reject Pydantic aliases that would mask a supplied column value during validation.
+- Nova отклоняет псевдонимы Pydantic, которые скрывают переданное значение колонки при валидации.
 
 ## [0.7.4] - 2026-12-24
 

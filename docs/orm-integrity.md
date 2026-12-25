@@ -35,6 +35,29 @@ if only the title should change.
 остаются загруженными. Если нужно обновить только заголовок, при повторной
 записи укажите `update_fields=["title"]`.
 
+### Nested validation aliases / Вложенные псевдонимы валидации
+
+**EN** ORM saves and generated DRF serializers reject an active `AliasPath` that
+would validate another column instead of the submitted value. This also applies
+to indexed paths and optional fields. A missing alias cannot silently replace a
+supplied value with a schema default. Put the column name first in
+`AliasChoices("amount", AliasPath("metadata", "amount"))` so that the actual
+amount wins. Missing paths can still fall back to a later matching key.
+Independent paths within JSON inputs remain supported. For schemas that
+accept field names, Nova respects `populate_by_name` and, on Pydantic 2.11
+or later, an explicit `validate_by_name` setting takes precedence.
+
+**RU** При сохранении через ORM и сгенерированные сериализаторы DRF Nova
+отклоняет `AliasPath`, если вместо переданного значения проверялось бы
+значение из другой колонки. Это касается и путей с индексами, и необязательных
+полей. Отсутствующий псевдоним не позволяет молча подменить переданное значение
+умолчанием схемы. Ставьте имя колонки первым в
+`AliasChoices("amount", AliasPath("metadata", "amount"))`, чтобы проверять
+саму сумму. Если путь отсутствует, по-прежнему можно использовать следующий
+подходящий ключ. Независимые пути внутри входных JSON-данных поддерживаются.
+Для схем, принимающих имена полей, Nova учитывает `populate_by_name`.
+В Pydantic 2.11 и новее явное значение `validate_by_name` имеет приоритет.
+
 ## Upgrading to 0.7.4 / Переход на 0.7.4
 
 **EN** No database migration is required. Load the fields that `clean()` changes
