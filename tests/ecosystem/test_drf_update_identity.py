@@ -5,10 +5,12 @@ from django.db import connection, models
 from django.test.utils import CaptureQueriesContext
 from pydantic import BaseModel
 from rest_framework.exceptions import ValidationError
+from rest_framework.test import APIRequestFactory
+from rest_framework.viewsets import ModelViewSet
 
 from nova import NovaConfig, NovaModel
 from nova.ecosystem import to_drf_serializer
-from tests.models import ArticleWithRelations, Author, Tag
+from tests.models import ArticleWithRelations, Author, Lab, Tag
 
 pytestmark = pytest.mark.django_db
 
@@ -124,3 +126,70 @@ def test_link_patch_rejects_a_deleted_parent_before_touching_links():
     assert error.value.get_codes() == ["missing_instance"]
     assert not ArticleWithRelations.objects.exists()
     assert not ArticleWithRelations.tags.through.objects.exists()
+
+
+def test_deleted_deferred_parent_returns_bad_request_before_save():
+    class LabView(ModelViewSet):
+        queryset = Lab.objects.only("name")
+        serializer_class = to_drf_serializer(Lab)
+
+        def get_object(self):
+            lab = super().get_object()
+            Lab.objects.filter(pk=lab.pk).delete()
+            return lab
+
+    lab = Lab.objects.create(name="before", budget=10)
+    request = APIRequestFactory().patch("/", {"name": "after"}, format="json")
+    with CaptureQueriesContext(connection) as queries:
+        response = LabView.as_view({"patch": "partial_update"})(request, pk=lab.pk)
+
+    assert response.status_code == 400
+    assert response.data["non_field_errors"][0].code == "missing_instance"
+    assert not any(q["sql"].startswith(("INSERT ", "UPDATE ")) for q in queries)
+    assert not Lab.objects.filter(pk=lab.pk).exists()
+
+
+def test_deferred_validation_reads_once_when_the_parent_exists(django_assert_num_queries):
+    lab = Lab.objects.create(name="before", budget=10)
+    row = Lab.objects.only("name").get(pk=lab.pk)
+    form = to_drf_serializer(Lab)(row, data={"name": "after"}, partial=True)
+
+    with django_assert_num_queries(1):
+        form.is_valid(raise_exception=True)
+    form.save()
+    assert Lab.objects.values_list("name", "budget").get() == ("after", 10)
+
+
+def test_same_model_lookup_failure_does_not_mean_the_parent_is_missing(monkeypatch):
+    lab = Lab.objects.create(name="before", budget=10)
+    row = Lab.objects.only("name").get(pk=lab.pk)
+    form = to_drf_serializer(Lab)(row, data={"name": "after"}, partial=True)
+
+    def refresh(self, **kwargs):
+        Lab.objects.exclude(pk=self.pk).get(pk=self.pk)
+
+    monkeypatch.setattr(Lab, "refresh_from_db", refresh)
+    with pytest.raises(Lab.DoesNotExist):
+        form.is_valid()
+
+
+@pytest.mark.parametrize("related", [True, False])
+def test_related_lookup_failures_are_not_stale_update_errors(monkeypatch, related):
+    from nova.ecosystem import drf
+
+    author = Author.objects.create(name="before")
+    row = Author.objects.only("pk").get(pk=author.pk)
+    form = to_drf_serializer(Author)(row, data={}, partial=True)
+    Author.objects.filter(pk=row.pk).delete()
+
+    def read_related(*args, **kwargs):
+        if related:
+            return ArticleWithRelations().author
+        return Lab.objects.get(pk=author.pk)
+
+    monkeypatch.setattr(drf, "model_to_dict", read_related)
+    expected = (
+        ArticleWithRelations.author.RelatedObjectDoesNotExist if related else Lab.DoesNotExist
+    )
+    with pytest.raises(expected):
+        form.is_valid()

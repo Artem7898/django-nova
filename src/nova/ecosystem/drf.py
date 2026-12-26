@@ -199,9 +199,9 @@ def _build_validation_payload(
     serializer: Any,
     attrs: dict[str, Any],
     schema: type[BaseModel],
-) -> dict[str, Any]:
+) -> dict[str, Any] | None:
     """
-    Build the complete Pydantic validation payload.
+    Build the complete Pydantic validation payload, or None for a deleted parent.
 
     For creates:
         payload = incoming attributes and evaluated scalar Django defaults
@@ -211,7 +211,7 @@ def _build_validation_payload(
 
     This ensures that cross-field validators receive the complete object.
     """
-    instance = getattr(serializer, "instance", None)
+    instance: models.Model | None = getattr(serializer, "instance", None)
     values = dict(attrs)
     for field in serializer.Meta.model._meta.concrete_fields:
         if isinstance(field, models.FileField) and field.name in attrs:
@@ -229,11 +229,22 @@ def _build_validation_payload(
 
     # Pydantic output can omit required input fields or serialize values
     # differently. Validate the merged Django state once, after the overlay.
-    payload = (
-        model_to_dict(instance, schema_cls=schema, for_validation=True, exclude=values)
-        if instance is not None
-        else {}
-    )
+    payload: dict[str, Any] = {}
+    if instance is not None:
+        try:
+            payload = model_to_dict(
+                instance, schema_cls=schema, for_validation=True, exclude=values
+            )
+        except type(instance).DoesNotExist as exc:
+            # A deferred descriptor may need the row before save() can lock it.
+            # Verify absence on the writer only on failure. Related descriptors
+            # can raise subclasses of the same model's DoesNotExist.
+            if type(exc) is not type(instance).DoesNotExist or not instance.get_deferred_fields():
+                raise
+            rows = type(instance)._base_manager.using(_write_alias(serializer))
+            if rows.filter(pk=instance.pk).exists():
+                raise
+            return None
     payload.update(values)
     return schema_input(schema, payload, model_cls=serializer.Meta.model)
 
@@ -516,18 +527,17 @@ def to_drf_serializer(model_cls: type[NovaModel]) -> type[Any]:
         }
         try:
             payload = _build_validation_payload(self, inputs, schema)
-            schema.model_validate(
-                payload,
-                from_attributes=True,
-            )
+            if payload is not None:
+                schema.model_validate(payload, from_attributes=True)
+                return save_attrs
+            key = cast(Any, api_settings).NON_FIELD_ERRORS_KEY
+            details = {key: [ErrorDetail("The record no longer exists.", code="missing_instance")]}
         except PydanticValidationError as exc:
             details = _translate_pydantic_errors(exc, serializer_fields)
         except (ValueError, DjangoValidationError, serializers_module.ValidationError):
             # Related properties and validators can both quote stored values.
             key = cast(Any, api_settings).NON_FIELD_ERRORS_KEY
             details = {key: [ErrorDetail("Invalid value (value_error).", code="value_error")]}
-        else:
-            return save_attrs
 
         # Leave the handler first to detach the original exception.
         raise serializers_module.ValidationError(details) from None
