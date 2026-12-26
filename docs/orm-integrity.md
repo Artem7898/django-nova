@@ -126,6 +126,27 @@ when the model rejects a write.
 
 **RU** Nova проверяет вычисленные значения `db_default` с учётом фактически записанной строки. Несохранённые изменения пропущенных полей остаются в объекте Python. Включайте все взаимозависимые изменения в `update_fields`. Для чтения сохранённого состояния используйте `refresh_from_db()`.
 
+### Date-scoped uniqueness / Уникальность в пределах даты
+
+**EN** When either side of a `unique_for_date`, `unique_for_month` or
+`unique_for_year` check uses `db_default`, Nova checks the resolved row on
+the write database before commit. A conflict rolls the write back and raises
+`NovaValidationError` with code `unique_for_date`. With `USE_TZ=True`, aware
+timestamps use the active time zone for calendar comparisons, including
+explicit values near midnight. Review any previous duplicates in that zone.
+These model checks alone do not guarantee uniqueness under concurrent writes.
+Use a database constraint for that guarantee.
+
+**RU** Если дата или проверяемое поле в `unique_for_date`,
+`unique_for_month` или `unique_for_year` получает значение через `db_default`,
+Nova проверяет итоговую строку в БД записи до фиксации транзакции.
+При совпадении запись откатывается, а `NovaValidationError` содержит код
+`unique_for_date`. При `USE_TZ=True` календарные части отметок времени
+с часовым поясом определяются в активном часовом поясе, в том числе
+для явно переданных значений около полуночи. Проверьте существующие данные
+на дубликаты в этом поясе. Для гарантии уникальности при одновременных
+записях задайте ограничение на уровне БД.
+
 ## D06 Retrying inserts / Повторная вставка
 
 **EN** When Nova rolls back a new row with database defaults, it restores the original key, pending defaults and insert state. Correct the input before retrying. If an `on_commit()` callback fails, check whether the row already exists before retrying. After rolling back your own outer transaction, rebuild the instance.

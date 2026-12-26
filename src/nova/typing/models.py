@@ -40,7 +40,7 @@ from django.db.models.fields.files import FieldFile
 from django.db.models.signals import pre_save
 from pydantic import BaseModel
 
-from nova.core.exceptions import NovaValidationError
+from nova.core.exceptions import NovaValidationError, django_validation_details
 from nova.core.tracing import nova_span
 from nova.typing.django import get_model_field, get_model_pk
 from nova.typing.fields import TypedField
@@ -392,6 +392,7 @@ class NovaModel(database.ValidationModel):
         custom_clean = custom_clean or "clean" in vars(self)
         default_candidates: set[str] = set()
         defaults: set[str] = set()
+        pending_dates: list[database.DateCheck] = []
         expressions: dict[str, Any] = {}
         for field in self._meta.concrete_fields:
             if (
@@ -468,6 +469,7 @@ class NovaModel(database.ValidationModel):
                     keep_deferred=not force_insert,
                     force_update=force_update,
                     update_fields=update_fields,
+                    pending_dates=pending_dates,
                 ) as temporary:
                     # An implicit partial save has no separate projected row.
                     # Reject clean() changes we would otherwise silently discard.
@@ -489,7 +491,7 @@ class NovaModel(database.ValidationModel):
                     and (update_fields or link_update)
                     and pk_value is not None
                 ):
-                    self._validate_partial_update(db, update_fields)
+                    self._validate_partial_update(db, update_fields, pending_dates)
 
                 val_time = (time.perf_counter() - start_time) * 1000
 
@@ -543,7 +545,7 @@ class NovaModel(database.ValidationModel):
                 )
 
                 if defaults:
-                    self._check_database_values(defaults, db)
+                    self._check_database_values(defaults, db, pending_dates)
 
                 if recheck:
                     self._check_deferred_write(db, temporary, before)
@@ -553,7 +555,9 @@ class NovaModel(database.ValidationModel):
                 with suppress(Exception):
                     span.set_attribute("nova.validation.time_ms", val_time)
 
-    def _check_database_values(self, fields: set[str], db: str) -> None:
+    def _check_database_values(
+        self, fields: set[str], db: str, pending_dates: list[database.DateCheck]
+    ) -> None:
         """Validate the actual row without discarding unrelated draft changes."""
         from nova.validation.unified import validate_database_defaults
 
@@ -564,6 +568,9 @@ class NovaModel(database.ValidationModel):
             validate_database_defaults(stored, fields)
             if original is not None and stored._partial_update_values() != original:
                 raise NovaValidationError("Model cleaning changed the resolved database row.")
+            if pending_dates and (errors := database.check_dates(stored, pending_dates, db)):
+                details = django_validation_details(DjangoValidationError(errors), fields=errors)
+                raise NovaValidationError("Django uniqueness validation failed.", details=details)
         for name in fields:
             setattr(self, name, getattr(stored, name))
 
@@ -580,7 +587,9 @@ class NovaModel(database.ValidationModel):
         if stored._partial_update_values() != original:
             raise NovaValidationError("Partial update requires a full save after cleaning.")
 
-    def _validate_partial_update(self, db: str, update_fields: Sequence[str]) -> None:
+    def _validate_partial_update(
+        self, db: str, update_fields: Sequence[str], pending_dates: list[database.DateCheck]
+    ) -> None:
         """Validate the row Django will write while holding its write-side lock."""
         try:
             projected = type(self)._base_manager.using(db).select_for_update().get(pk=self.pk)
@@ -596,7 +605,10 @@ class NovaModel(database.ValidationModel):
                 setattr(projected, field.attname, detached)
 
         before = projected._partial_update_values()
-        with database.validation_database(projected, db), project_links(self, projected):
+        with (
+            database.validation_database(projected, db, pending_dates=pending_dates),
+            project_links(self, projected),
+        ):
             projected._run_validation()
         if projected._partial_update_values() != before:
             raise NovaValidationError("Partial update requires a full save after cleaning.")

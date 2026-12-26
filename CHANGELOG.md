@@ -36,6 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Accept unchanged composite key components in DRF updates and keep them out of SQL assignments.
 - При обновлении через DRF неизменённые компоненты составного ключа принимаются и исключаются из SQL-присваиваний.
 
+- Check date-scoped uniqueness after database defaults resolve. Use the active time zone for aware timestamps.
+- Проверка уникальности по дате учитывает вычисленные БД значения и активный часовой пояс для дат со временем.
+
 ## [0.7.5] - 2026-12-25
 
 ### Fixed

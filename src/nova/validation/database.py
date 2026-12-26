@@ -5,10 +5,14 @@ from __future__ import annotations
 from collections.abc import Collection, Generator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, cast
 
+from django.conf import settings
 from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
 from django.db import DatabaseError, connections, models
+from django.db.models.expressions import DatabaseDefault
+from django.utils import timezone
 
 from nova.typing.django import ConcreteFieldProtocol, get_model_field, get_model_pk
 
@@ -43,6 +47,7 @@ class _ValidationTarget(NamedTuple):
     instance: models.Model
     alias: str
     loaded_keys: dict[str, object]
+    pending_dates: list[DateCheck]
 
 
 _target: ContextVar[_ValidationTarget | None] = ContextVar("nova_validation_db", default=None)
@@ -76,6 +81,7 @@ def validation_database(
     keep_deferred: bool = False,
     force_update: bool = False,
     update_fields: Collection[str] | None = None,
+    pending_dates: list[DateCheck] | None = None,
 ) -> Generator[set[str]]:
     """Bind validation to the writer and isolate columns read only by validation."""
     source = instance._state.db
@@ -95,7 +101,7 @@ def validation_database(
             and field.attname not in requested
         }
 
-    target = _ValidationTarget(instance, alias, {})
+    target = _ValidationTarget(instance, alias, {}, [])
     token = _target.set(target)
     try:
         if deferred:
@@ -115,7 +121,11 @@ def validation_database(
                     raise DatabaseError("Forced update did not affect any rows.") from exc
                 raise DatabaseError("Save with update_fields did not affect any rows.") from exc
         yield temporary
+        if pending_dates is not None:
+            # A projected partial update supersedes the initial draft's checks.
+            pending_dates[:] = target.pending_dates
     finally:
+        target.pending_dates.clear()
         target.loaded_keys.clear()
         _target.reset(token)
         if deferred and source != alias:
@@ -226,13 +236,25 @@ def check_unique(instance: models.Model, checks: Sequence[UniqueCheck], alias: s
 
 def check_dates(instance: models.Model, checks: Sequence[DateCheck], alias: str) -> Errors:
     errors: Errors = {}
-    for model, lookup, name, date_field in checks:
+    for check in checks:
+        model, lookup, name, date_field = check
         date = getattr(instance, date_field)
         if date is None:
             continue
+        value = _field_value(instance, name)
+        if isinstance(date, DatabaseDefault) or isinstance(value, DatabaseDefault):
+            # Keep exactly the checks Django requested (including any exclusions).
+            target = _target.get()
+            if target is not None and target.instance is instance:
+                target.pending_dates.append(check)
+            continue
+        if isinstance(date, datetime) and settings.USE_TZ and timezone.is_aware(date):
+            # Django's SQL date lookups use the active time zone, even when
+            # the timestamp returned by the database is in UTC.
+            date = timezone.localtime(date)
         parts = ("day", "month", "year") if lookup == "date" else (lookup,)
         lookups = {f"{date_field}__{part}": getattr(date, part) for part in parts}
-        lookups[name] = _field_value(instance, name)
+        lookups[name] = value
         if _conflicts(instance, model, alias, lookups):
             errors.setdefault(name, []).append(
                 instance.date_error_message(lookup, name, date_field)
