@@ -51,6 +51,7 @@ from nova.core.exceptions import NovaValidationError
 from nova.ecosystem._drf_update import check_identity, lock_parent, update_instance
 from nova.typing.django import get_model_pk
 from nova.validation._m2m import integer_key, is_integer_key_field, propose_links, stored_links
+from nova.validation.database import restore_deferred_on_failure
 from nova.validation.serialization import model_to_dict, pending_reference, schema_input
 
 if TYPE_CHECKING:
@@ -502,6 +503,16 @@ def to_drf_serializer(model_cls: type[NovaModel]) -> type[Any]:
                     field.get_value = partial(update_value, name, field.get_value)
         return fields
 
+    def run_validation(self: Any, data: Any = serializers_module.empty) -> Any:
+        # Guard before DRF's is_valid() turns a validation error into False.
+        # A rejected update must not expand a later save on this instance.
+        run = serializers_module.ModelSerializer.run_validation
+        instance = self.instance
+        if isinstance(instance, models.Model) and (deferred := instance.get_deferred_fields()):
+            with restore_deferred_on_failure(instance, deferred):
+                return run(self, data)
+        return run(self, data)
+
     def validate(
         self: Any,
         attrs: dict[str, Any],
@@ -590,6 +601,7 @@ def to_drf_serializer(model_cls: type[NovaModel]) -> type[Any]:
         {
             "Meta": meta_class,
             "get_fields": get_fields,
+            "run_validation": run_validation,
             "validate": validate,
             "update": update_instance,
             "save": save,

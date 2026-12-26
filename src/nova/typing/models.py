@@ -436,9 +436,8 @@ class NovaModel(database.ValidationModel):
             _preserve_identity(self, pk_attname, pk_value, expressions)
             if updating
             else nullcontext(),
-            database.restore_deferred_on_failure(self, deferred)
-            if deferred and update_fields
-            else nullcontext(),
+            # A save signal may re-read a field after validation has restored it.
+            database.restore_deferred_on_failure(self, deferred) if deferred else nullcontext(),
             atomic,
             _expressions.preview(self, db, expressions)
             if expressions

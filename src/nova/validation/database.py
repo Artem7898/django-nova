@@ -58,7 +58,7 @@ def _restore_deferred(instance: models.Model, deferred: set[str]) -> None:
 
 @contextmanager
 def restore_deferred_on_failure(instance: models.Model, deferred: set[str]) -> Generator[None]:
-    """Keep explicit validation reads only if the entire write succeeds."""
+    """Restore the original projection on a failed validation or save."""
     completed = False
     try:
         yield

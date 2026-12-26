@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - DRF rolls back relationship updates if a `post_save` receiver redirects the instance to a different primary key.
 - DRF откатывает обновление связей, если обработчик `post_save` меняет первичный ключ объекта.
 
+- Restore deferred fields after failed model signals and rejected DRF validation so a later retry does not overwrite a concurrent edit.
+- После исключения в сигнале модели или отказа валидации DRF прочитанные отложенные поля снова становятся отложенными. Повторная запись сохраняет параллельную правку.
+
 ## [0.7.5] - 2026-12-25
 
 ### Fixed

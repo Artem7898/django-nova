@@ -1,5 +1,31 @@
 # Migrating ORM and DRF writes / Переход на новые правила записи ORM и DRF
 
+## Retrying after a rejected write / Повторная запись после ошибки
+
+**EN** A failed implicit `save()` or `asave()` restores fields that a
+`pre_save` or `post_save` receiver loaded. Generated DRF serializers do the
+same when `is_valid()` returns false or raises. Fields already read or assigned
+by the caller stay loaded. Successful validation and successful saves keep
+their existing behavior.
+
+This restores the in-memory projection only. In autocommit mode a `post_save`
+error can occur after the database accepts a write. Check the stored row
+before retrying, especially for increments. Wrap the operation in
+`transaction.atomic()` when a hook failure must roll back the write.
+Use `save(update_fields=["title"])` to limit the retry to the intended edit.
+
+**RU** Если неявный `save()` или `asave()` завершился ошибкой, поля, прочитанные
+обработчиком `pre_save` или `post_save`, снова становятся отложенными.
+Сгенерированные сериализаторы DRF делают то же самое, когда `is_valid()`
+возвращает ложное значение или вызывает исключение. Прочитанные или присвоенные
+до вызова поля остаются загруженными. Успешные проверки и записи работают как прежде.
+
+Восстанавливается только набор полей в памяти. При автоматической фиксации
+ошибка `post_save` возможна уже после записи в БД. Перед повтором проверьте
+состояние строки, особенно для счётчиков. Используйте `transaction.atomic()`,
+если исключение в сигнале должно отменить запись. Чтобы повторно изменить
+только заголовок, вызовите `save(update_fields=["title"])`.
+
 ## Upgrading to 0.7.5 / Переход на 0.7.5
 
 ### Keeping the target row stable / Защита от записи в другую строку
