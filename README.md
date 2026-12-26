@@ -24,18 +24,19 @@ tasks, and optional OpenTelemetry tracing.
 > yet be included in the published PyPI package. Check the
 > [changelog](CHANGELOG.md) and the version you install before adopting an API.
 
-**Upgrading to 0.7.5**
+**Upgrading to 0.7.6**
 
-Keep primary keys stable during validation and in `pre_save`. Check the order
-of nested Pydantic input aliases. On HTML PUT, send `false` explicitly to
-uncheck a flag. To clear all links, send an empty array in a JSON request.
+No database migration is required. Keep `clean()` safe to repeat when the
+database supplies defaults. For a DRF update, use `serializer.data` for
+the response. The original instance can still contain local edits.
 
-Не меняйте первичный ключ во время валидации и в `pre_save`. Проверьте
-порядок вложенных псевдонимов Pydantic. При HTML PUT для снятия флажка
-явно передайте `false`. Чтобы очистить связи, отправьте пустой массив в JSON.
+Миграция БД не требуется. Если БД подставляет значения по умолчанию,
+метод `clean()` должен допускать повторный вызов. Для ответа после
+обновления через DRF используйте `serializer.data`. В исходном экземпляре
+могут остаться локальные правки.
 
-[ORM upgrade guide · Переход на новую версию ORM](https://github.com/Artem7898/django-nova/blob/v0.7.5/docs/orm-integrity.md)
-· [DRF forms · Формы DRF](https://github.com/Artem7898/django-nova/blob/v0.7.5/docs/drf.md)
+[ORM upgrade guide · Переход на новую версию ORM](https://github.com/Artem7898/django-nova/blob/v0.7.6/docs/orm-integrity.md)
+· [DRF updates · Обновления DRF](https://github.com/Artem7898/django-nova/blob/v0.7.6/docs/drf.md)
 
 ## Used in AI Agents Platform
 
