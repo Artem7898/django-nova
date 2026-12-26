@@ -1,6 +1,40 @@
 # Migrating ORM and DRF writes / Переход на новые правила записи ORM и DRF
 
-## Retrying after a rejected write / Повторная запись после ошибки
+## Upgrading to 0.7.6 / Переход на 0.7.6
+
+**EN** No database migration is required. Before upgrading, check models with
+`db_default` or `GeneratedField` and clients that use partial updates.
+
+- Make `clean()` safe to repeat. Nova checks resolved defaults on a separate
+  copy of the stored row. Schedule notifications outside the hook with
+  `transaction.on_commit()`.
+- If an explicit schema includes a computed column, allow `None` until
+  SQL runs. Nova validates the stored result before commit. Keep the primary
+  key stable in `post_save` so validation and relationship updates target
+  the written row.
+- Use `serializer.data` for [DRF update responses](drf.md). Reading omitted
+  parent columns adds one SELECT on the writer. Use `update_fields` for a
+  later partial save to avoid overwriting a concurrent edit.
+- Check [JSON expressions and file names](validation.md) if a hook transforms
+  either value. A changed expression result or an invalid name rejects the write.
+
+**RU** Миграция БД не нужна. Перед обновлением проверьте модели с `db_default`
+и `GeneratedField`, а также клиентов, которые обновляют часть полей.
+
+- Метод `clean()` должен допускать повторный вызов. Nova проверяет вычисленные
+  значения по умолчанию на отдельной копии записанной строки. Планируйте
+  уведомления вне метода через `transaction.on_commit()`.
+- Если явная схема включает вычисляемый столбец, разрешите `None` до выполнения
+  SQL. Nova проверит результат до фиксации транзакции. Сохраняйте первичный
+  ключ в `post_save`, чтобы проверка и запись связей относились к той же строке.
+- Для [ответа DRF после обновления](drf.md) используйте `serializer.data`.
+  Чтение пропущенных столбцов добавляет один SELECT в БД записи. При следующем
+  частичном сохранении задайте `update_fields`, чтобы сохранить чужие правки.
+- Если обработчики меняют [выражения JSON или имена файлов](validation.md),
+  проверьте эти сценарии. При подмене результата выражения или недопустимом
+  имени файла Nova отклоняет запись.
+
+### Retrying after a rejected write / Повторная запись после ошибки
 
 **EN** A failed implicit `save()` or `asave()` restores fields that a
 `pre_save` or `post_save` receiver loaded. Generated DRF serializers do the
