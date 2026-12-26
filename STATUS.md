@@ -8,7 +8,7 @@
 |---|---|
 | Python source files in src/nova | 90 |
 | XML overall line coverage | 97.2% |
-| XML covered / executable lines | 6044 / 6221 |
+| XML covered / executable lines | 6082 / 6258 |
 | Source files absent from XML | 0 |
 | Source files with measured 0% coverage | 0 |
 | XML class entries not matched to src/nova | 0 |
@@ -64,9 +64,9 @@ XML report, which may differ from the src/nova file table below.
 | `db/zero_downtime.py` | 68 | 69 | 98.6% | Measured |
 | `ecosystem/__init__.py` | 17 | 20 | 85.0% | Measured |
 | `ecosystem/_drf_errors.py` | 26 | 26 | 100.0% | Measured |
-| `ecosystem/_drf_update.py` | 57 | 59 | 96.6% | Measured |
+| `ecosystem/_drf_update.py` | 67 | 68 | 98.5% | Measured |
 | `ecosystem/_import_export.py` | 20 | 20 | 100.0% | Measured |
-| `ecosystem/drf.py` | 255 | 256 | 99.6% | Measured |
+| `ecosystem/drf.py` | 276 | 277 | 99.6% | Measured |
 | `ecosystem/fastapi.py` | 83 | 85 | 97.6% | Measured |
 | `ecosystem/graphql.py` | 76 | 79 | 96.2% | Measured |
 | `metrics/__init__.py` | 14 | 14 | 100.0% | Measured |
@@ -102,7 +102,7 @@ XML report, which may differ from the src/nova file table below.
 | `validation/__init__.py` | 8 | 8 | 100.0% | Measured |
 | `validation/_expressions.py` | 79 | 93 | 84.9% | Measured |
 | `validation/_m2m.py` | 73 | 75 | 97.3% | Measured |
-| `validation/database.py` | 134 | 135 | 99.3% | Measured |
+| `validation/database.py` | 141 | 142 | 99.3% | Measured |
 | `validation/field_compiler.py` | 56 | 56 | 100.0% | Measured |
 | `validation/field_contract.py` | 20 | 20 | 100.0% | Measured |
 | `validation/lifecycle.py` | 14 | 14 | 100.0% | Measured |
