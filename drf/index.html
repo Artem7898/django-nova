@@ -786,6 +786,28 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#update-responses" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Update responses / Ответ после обновления
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#composite-keys" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Composite keys / Составные ключи
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#post-save-identity" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1602,6 +1624,28 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#update-responses" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Update responses / Ответ после обновления
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#composite-keys" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Composite keys / Составные ключи
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#post-save-identity" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1922,6 +1966,41 @@ before retrying. A successful read adds no extra existence query.</p>
 возвращает код <code>missing_instance</code> среди общих ошибок. Стандартный обработчик
 DRF отвечает HTTP 400. Перед повтором заново запросите объект. При успешном
 чтении дополнительного запроса на проверку наличия строки нет.</p>
+<h3 id="update-responses">Update responses / Ответ после обновления</h3>
+<p>A partial update may race with another writer. For example, if another
+connection changes <code>note</code> before a PATCH updates <code>title</code>, the response
+includes the saved <code>title</code> and the other writer's <code>note</code>. If an update omits
+a readable non-key column, Nova uses one extra SELECT on the write database
+inside the transaction to capture the parent columns for <code>serializer.data</code>.
+The snapshot includes changes by save signals. It does not freeze related
+tables or include edits committed after the snapshot.</p>
+<p><strong>Migration.</strong> Use <code>serializer.data</code> for the response. Both <code>save()</code> and
+direct <code>update()</code> keep returning the input object, which can still hold
+unsaved local values in omitted fields. Reload it before a later full save
+or pass an explicit <code>update_fields</code> to avoid replaying a stale value.</p>
+<p>Если перед PATCH поля <code>title</code> другое соединение изменило <code>note</code>, ответ
+содержит новый <code>title</code> и сохранённую правку <code>note</code>. Когда обновление
+пропускает доступный для чтения столбец вне первичного ключа, Nova выполняет
+один дополнительный SELECT в транзакции на базе записи. В снимок полей
+родительской строки для <code>serializer.data</code> входят изменения из обработчиков
+сигналов сохранения. Снимок не фиксирует связанные таблицы и не включает
+более поздние правки.</p>
+<p><strong>Переход.</strong> Для ответа используйте <code>serializer.data</code>. Методы <code>save()</code> и
+<code>update()</code> возвращают исходный объект. В пропущенных полях у него могут
+остаться несохранённые локальные значения. Перед полной записью перечитайте
+объект или явно укажите <code>update_fields</code>, чтобы не записать устаревшее значение.</p>
+<h3 id="composite-keys">Composite keys / Составные ключи</h3>
+<p>On Django 5.2, an update can repeat one or more components of the row's
+composite primary key. Nova checks their values, including foreign keys,
+and excludes them from <code>update_fields</code>. A changed component still produces
+HTTP 400 with code <code>immutable</code>. For example, a PATCH on row <code>(7, 1)</code> with
+<code>{"tenant": 7, "number": 1, "title": "Draft"}</code> can update the title.</p>
+<p>В Django 5.2 при обновлении можно повторить одно или несколько значений
+составного первичного ключа. Nova сверяет их с ключом строки, включая
+внешние ключи, и исключает их из <code>update_fields</code>. Изменение компонента
+по-прежнему возвращает HTTP 400 с кодом <code>immutable</code>. Например, запрос
+PATCH для строки <code>(7, 1)</code> с данными
+<code>{"tenant": 7, "number": 1, "title": "Draft"}</code> может изменить заголовок.</p>
 <h3 id="post-save-identity">Post-save identity / Проверка ключа после сохранения</h3>
 <p><strong>EN</strong> Keep the primary key stable in <code>post_save</code> receivers. Generated DRF
 updates check the target before writing many-to-many links. If the key

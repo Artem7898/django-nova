@@ -451,6 +451,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="D05 Database defaults / Значения по умолчанию из БД">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#date-scoped-uniqueness" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Date-scoped uniqueness / Уникальность в пределах даты
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -588,6 +605,28 @@
         
       </ul>
     </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#rules-that-depend-on-database-defaults" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Rules that depend on database defaults / Правила для значений из БД
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#generated-columns" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Generated columns / Вычисляемые столбцы
+      
+    </span>
+  </a>
   
 </li>
       
@@ -1764,6 +1803,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="D05 Database defaults / Значения по умолчанию из БД">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#date-scoped-uniqueness" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Date-scoped uniqueness / Уникальность в пределах даты
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1904,6 +1960,28 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#rules-that-depend-on-database-defaults" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Rules that depend on database defaults / Правила для значений из БД
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#generated-columns" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Generated columns / Вычисляемые столбцы
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2019,6 +2097,24 @@ when the model rejects a write.</p>
 <h2 id="d05-database-defaults">D05 Database defaults / Значения по умолчанию из БД</h2>
 <p><strong>EN</strong> Nova validates resolved <code>db_default</code> values against the persisted row. Unsaved changes to omitted fields stay on the Python object. Include all interdependent changes in <code>update_fields</code> and use <code>refresh_from_db()</code> when you need the stored state.</p>
 <p><strong>RU</strong> Nova проверяет вычисленные значения <code>db_default</code> с учётом фактически записанной строки. Несохранённые изменения пропущенных полей остаются в объекте Python. Включайте все взаимозависимые изменения в <code>update_fields</code>. Для чтения сохранённого состояния используйте <code>refresh_from_db()</code>.</p>
+<h3 id="date-scoped-uniqueness">Date-scoped uniqueness / Уникальность в пределах даты</h3>
+<p><strong>EN</strong> When either side of a <code>unique_for_date</code>, <code>unique_for_month</code> or
+<code>unique_for_year</code> check uses <code>db_default</code>, Nova checks the resolved row on
+the write database before commit. A conflict rolls the write back and raises
+<code>NovaValidationError</code> with code <code>unique_for_date</code>. With <code>USE_TZ=True</code>, aware
+timestamps use the active time zone for calendar comparisons, including
+explicit values near midnight. Review any previous duplicates in that zone.
+These model checks alone do not guarantee uniqueness under concurrent writes.
+Use a database constraint for that guarantee.</p>
+<p><strong>RU</strong> Если дата или проверяемое поле в <code>unique_for_date</code>,
+<code>unique_for_month</code> или <code>unique_for_year</code> получает значение через <code>db_default</code>,
+Nova проверяет итоговую строку в БД записи до фиксации транзакции.
+При совпадении запись откатывается, а <code>NovaValidationError</code> содержит код
+<code>unique_for_date</code>. При <code>USE_TZ=True</code> календарные части отметок времени
+с часовым поясом определяются в активном часовом поясе, в том числе
+для явно переданных значений около полуночи. Проверьте существующие данные
+на дубликаты в этом поясе. Для гарантии уникальности при одновременных
+записях задайте ограничение на уровне БД.</p>
 <h2 id="d06-retrying-inserts">D06 Retrying inserts / Повторная вставка</h2>
 <p><strong>EN</strong> When Nova rolls back a new row with database defaults, it restores the original key, pending defaults and insert state. Correct the input before retrying. If an <code>on_commit()</code> callback fails, check whether the row already exists before retrying. After rolling back your own outer transaction, rebuild the instance.</p>
 <p><strong>RU</strong> Если Nova откатывает вставку с вычисляемыми в БД значениями по умолчанию, она восстанавливает исходный ключ, ожидающие вычисления значения и состояние нового объекта. Перед повтором исправьте данные. При ошибке обработчика <code>on_commit()</code> сначала проверьте, успела ли сохраниться строка. После отката внешней транзакции приложения создайте экземпляр заново.</p>
@@ -2091,6 +2187,54 @@ def change_tags(articles, pk, tags, *, using, append):
             article.tags.set(tags)
         article.save(using=using, update_fields=[])
 </code></pre>
+<h2 id="rules-that-depend-on-database-defaults">Rules that depend on database defaults / Правила для значений из БД</h2>
+<p><strong>EN</strong> A model hook can request a declared <code>db_default</code> by assigning a pending
+default during <code>clean()</code>. Nova checks the resolved value and calls the model's
+custom <code>clean()</code> again on a separate copy of the stored row before commit.
+Defer comparisons that need a concrete value while the attribute is a Django
+<code>DatabaseDefault</code>. Keep the hook idempotent and free of external side effects.
+A rejected rule or a new change to a stored column on this second pass rolls
+back the write. Use <code>transaction.on_commit()</code> outside the hook for notifications.</p>
+<p><strong>RU</strong> В методе <code>clean()</code> можно присвоить полю ожидающее вычисления значение
+объявленного <code>db_default</code>. Перед фиксацией Nova проверит результат и повторно
+вызовет пользовательский <code>clean()</code> на отдельной копии записанной строки.
+Пока в поле находится <code>DatabaseDefault</code>, отложите сравнения, требующие
+конкретного значения. Повторный вызов не должен менять результат или вызывать
+внешние действия. Если проверка не проходит или повторный вызов меняет
+значение столбца, запись откатывается. Для уведомлений используйте
+<code>transaction.on_commit()</code> вне этого метода.</p>
+<h2 id="generated-columns">Generated columns / Вычисляемые столбцы</h2>
+<p><strong>EN</strong> When an explicit Pydantic schema includes a Django <code>GeneratedField</code>,
+Nova validates the row read from the write database after INSERT or UPDATE
+inside the same transaction. This applies to partial writes and expression
+updates. A failed limit rolls back the write and the generated DRF serializer
+reports HTTP 400. A successful write refreshes loaded computed attributes.
+Fields deferred on the original instance stay deferred. A date-scoped
+uniqueness rule on the computed column uses its stored result. If a
+<code>post_save</code> receiver redirects the primary key before the read, Nova
+rejects the write and rolls back the transaction.</p>
+<p>For a computed result that is unavailable before SQL, declare the schema
+field as nullable, for example <code>total: int | None = Field(default=None, le=10)</code>.
+Skip comparisons with that result while it is <code>None</code>. Make the validator
+safe to run again after SQL. The final check uses one SELECT, shared with
+any pending database defaults. Disabling <code>strict_validation</code> disables this
+Pydantic check. Use a database constraint to cover writes outside Nova.</p>
+<p><strong>RU</strong> Если в явной схеме Pydantic указан столбец Django <code>GeneratedField</code>,
+Nova после INSERT или UPDATE читает строку из БД записи и проверяет её в той
+же транзакции. Проверка действует при частичных обновлениях и записи
+выражений. При нарушении ограничения транзакция откатывается, а созданный
+Nova сериализатор DRF возвращает HTTP 400. После успешной записи загруженные
+вычисляемые атрибуты обновляются. Отложенные поля остаются отложенными.
+Уникальность вычисляемого столбца в пределах даты проверяется по сохранённому
+значению. Если обработчик <code>post_save</code> меняет первичный ключ перед чтением
+результата, Nova отклоняет запись и откатывает транзакцию.</p>
+<p>Для результата, неизвестного до выполнения SQL, разрешите <code>None</code>, например
+<code>total: int | None = Field(default=None, le=10)</code>. Отложите сравнения с
+результатом, пока он равен <code>None</code>. Валидатор должен допускать повторный
+вызов после записи. Итоговая проверка использует один SELECT совместно
+с проверкой ожидающих вычисления значений по умолчанию. При отключении
+<code>strict_validation</code> проверка Pydantic не выполняется. Для записей в обход
+Nova задайте ограничение на уровне БД.</p>
 
 
 

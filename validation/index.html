@@ -856,6 +856,28 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#json-expressions-json" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        JSON expressions / Выражения JSON
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#file-names-changed-by-clean-clean" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        File names changed by clean() / Имена файлов после clean()
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1886,6 +1908,28 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#json-expressions-json" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        JSON expressions / Выражения JSON
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#file-names-changed-by-clean-clean" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        File names changed by clean() / Имена файлов после clean()
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2425,6 +2469,36 @@ schema. To preserve the previous explicit schema selection, omit <code>model_cls
 модели, а <code>to_strawberry_type(schema=BookSchema)</code> принимает схему напрямую.
 Передача обоих аргументов вызывает <code>ValueError</code>, даже если схемы совпадают.
 Чтобы сохранить прежний выбор явно заданной схемы, уберите <code>model_cls</code>.</p>
+<h2 id="json-expressions-json">JSON expressions / Выражения JSON</h2>
+<p>When you assign <code>target = F("source")</code> between JSON columns, Nova takes
+a separate snapshot of the SQL preview before calling <code>clean()</code>. It compares
+the candidate before writing and the stored value after the update. Object
+key order may differ. Array order and JSON types matter, including inside
+nested objects. For example, replacing <code>1</code> with <code>true</code> or <code>1.0</code> changes the
+result. The comparison uses the destination field's encoder.</p>
+<p>If a hook changes the result, Nova raises <code>NovaValidationError</code> with
+<code>expression_changed</code>, rolls back the write and restores the expression on
+the instance. To transform the copied data in <code>clean()</code>, assign a concrete
+value instead of an expression.</p>
+<p>При присваивании <code>target = F("source")</code> между столбцами JSON Nova сохраняет
+отдельный снимок результата SQL до вызова <code>clean()</code>. Nova сверяет с ним
+значение перед записью и сохранённые данные после обновления. Порядок ключей
+объекта может различаться. Порядок элементов массива и типы значений важны
+и во вложенных объектах. Например, замена <code>1</code> на <code>true</code> или <code>1.0</code> меняет
+результат. При сравнении используется кодировщик целевого поля.</p>
+<p>Если обработчик меняет результат, Nova вызывает <code>NovaValidationError</code> с
+кодом <code>expression_changed</code>, откатывает запись и восстанавливает выражение
+на экземпляре. Для преобразования скопированных данных в <code>clean()</code> присвойте
+полю конкретное значение вместо выражения.</p>
+<h2 id="file-names-changed-by-clean-clean">File names changed by clean() / Имена файлов после clean()</h2>
+<p><strong>EN</strong> When <code>Model.clean()</code> changes <code>document.name</code> in place, Nova checks the
+new name with the Django field validators before writing to file storage or
+the database. This includes pending uploads. A file extension check alone
+does not verify the contents.</p>
+<p><strong>RU</strong> Если <code>Model.clean()</code> меняет <code>document.name</code> на месте, Nova проверяет
+новое имя валидаторами поля Django до записи в хранилище файлов или БД.
+Проверка распространяется и на новые загрузки. По расширению файла нельзя
+подтвердить его содержимое.</p>
 
 
 
