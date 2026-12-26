@@ -182,6 +182,35 @@ check to detect changes to the same field or replacement under the same key.
 `save()` блокировки нет. Для обнаружения правок того же поля или замены
 строки с прежним ключом проверяйте ревизию.
 
+### Deletion before validation / Удаление до проверки
+
+A PATCH can need a deferred column after the view has loaded its target.
+If that read fails and the row is missing on the write database, generated
+serializers report `missing_instance` under the non-field error key during
+`is_valid()`. The default DRF handler returns HTTP 400. Refresh the target
+before retrying. A successful read adds no extra existence query.
+
+При PATCH для валидации может понадобиться отложенное поле уже после того,
+как представление загрузило объект. Если поле не удалось прочитать и строки
+уже нет в БД записи, при вызове `is_valid()` сгенерированный сериализатор
+возвращает код `missing_instance` среди общих ошибок. Стандартный обработчик
+DRF отвечает HTTP 400. Перед повтором заново запросите объект. При успешном
+чтении дополнительного запроса на проверку наличия строки нет.
+
+### Post-save identity / Проверка ключа после сохранения
+
+**EN** Keep the primary key stable in `post_save` receivers. Generated DRF
+updates check the target before writing many-to-many links. If the key
+changes, DRF reports `immutable` (HTTP 400), restores the original key and
+rolls back the scalar update. Reload the object to discard other unsaved
+in-memory edits.
+
+**RU** Не меняйте первичный ключ в обработчиках `post_save`. При обновлении
+сгенерированный сериализатор DRF проверяет ключ перед записью связей M2M.
+Если ключ изменился, DRF возвращает `immutable` (HTTP 400), восстанавливает
+ключ и откатывает изменения полей строки. Перечитайте объект, чтобы
+отбросить другие несохранённые правки в памяти.
+
 ### Full updates from HTML forms / Полное обновление через HTML-форму
 
 On a multipart or URL-encoded PUT, generated serializers preserve omitted

@@ -15,6 +15,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Generated FastAPI list endpoints join nested foreign keys and one-to-one relations without fetching unused collections.
 - Сгенерированные списки FastAPI загружают вложенные внешние ключи и связи «один к одному» через JOIN без лишних запросов к коллекциям.
 
+- A deferred ORM update of a deleted row raises Django's `DatabaseError` in both `save()` and `asave()`. The failed validation read remains available as the cause.
+- При обновлении удалённой строки объекта с отложенными полями `save()` и `asave()` вызывают `DatabaseError`, как в Django. Исходная ошибка чтения доступна в `__cause__`.
+
+- Generated DRF serializers report `missing_instance` (HTTP 400) when a deleted parent prevents reading a deferred field during validation.
+- Если из-за удаления объекта не удалось прочитать отложенное поле при валидации, сгенерированный сериализатор DRF возвращает `missing_instance` (HTTP 400).
+
+- DRF rolls back relationship updates if a `post_save` receiver redirects the instance to a different primary key.
+- DRF откатывает обновление связей, если обработчик `post_save` меняет первичный ключ объекта.
+
+- Restore deferred fields after failed model signals and rejected DRF validation so a later retry does not overwrite a concurrent edit.
+- После исключения в сигнале модели или отказа валидации DRF прочитанные отложенные поля снова становятся отложенными. Повторная запись сохраняет параллельную правку.
+
 ## [0.7.5] - 2026-12-25
 
 ### Fixed

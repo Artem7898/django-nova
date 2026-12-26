@@ -1,5 +1,31 @@
 # Migrating ORM and DRF writes / Переход на новые правила записи ORM и DRF
 
+## Retrying after a rejected write / Повторная запись после ошибки
+
+**EN** A failed implicit `save()` or `asave()` restores fields that a
+`pre_save` or `post_save` receiver loaded. Generated DRF serializers do the
+same when `is_valid()` returns false or raises. Fields already read or assigned
+by the caller stay loaded. Successful validation and successful saves keep
+their existing behavior.
+
+This restores the in-memory projection only. In autocommit mode a `post_save`
+error can occur after the database accepts a write. Check the stored row
+before retrying, especially for increments. Wrap the operation in
+`transaction.atomic()` when a hook failure must roll back the write.
+Use `save(update_fields=["title"])` to limit the retry to the intended edit.
+
+**RU** Если неявный `save()` или `asave()` завершился ошибкой, поля, прочитанные
+обработчиком `pre_save` или `post_save`, снова становятся отложенными.
+Сгенерированные сериализаторы DRF делают то же самое, когда `is_valid()`
+возвращает ложное значение или вызывает исключение. Прочитанные или присвоенные
+до вызова поля остаются загруженными. Успешные проверки и записи работают как прежде.
+
+Восстанавливается только набор полей в памяти. При автоматической фиксации
+ошибка `post_save` возможна уже после записи в БД. Перед повтором проверьте
+состояние строки, особенно для счётчиков. Используйте `transaction.atomic()`,
+если исключение в сигнале должно отменить запись. Чтобы повторно изменить
+только заголовок, вызовите `save(update_fields=["title"])`.
+
 ## Upgrading to 0.7.5 / Переход на 0.7.5
 
 ### Keeping the target row stable / Защита от записи в другую строку
@@ -113,6 +139,34 @@ when the model rejects a write.
 **RU** При обновлении сгенерированный сериализатор DRF отклоняет смену первичного ключа с кодом `immutable`, в том числе через аргументы `save()`. Пропустите ключ или передайте текущее значение. Смену ключа выполняйте отдельно с учётом зависимых строк.
 
 ## D03 Deleted records / Удалённые записи
+
+**EN** If a row disappears before a deferred update, `save()` and `asave()`
+raise `django.db.DatabaseError` as Django does. This covers implicit updates
+with loaded non-key fields, nonempty `update_fields` and `force_update=True`.
+When Nova discovers the deletion while loading deferred fields, the original
+`Model.DoesNotExist` is available as `__cause__`. Catch `DatabaseError`
+outside the transaction and check the current state before retrying. A
+standalone `refresh_from_db()` still raises `Model.DoesNotExist`.
+
+A plain `save()` on a fully loaded instance can recreate a deleted row through
+Django's fallback insert. To prevent that, specify the columns to update, for
+example `save(update_fields=["title"])`, or use `force_update=True`. Validated
+`F()` updates already require an existing row.
+
+**RU** Если строку удалили до обновления объекта с отложенными полями,
+`save()` и `asave()` вызывают `django.db.DatabaseError`, как в Django.
+Это относится к неявному обновлению с загруженными неключевыми полями,
+непустому `update_fields` и `force_update=True`. Если Nova обнаружила
+удаление при чтении отложенных полей, исходное исключение
+`Model.DoesNotExist` доступно в `__cause__`. Перехватывайте `DatabaseError`
+за пределами транзакции и проверяйте состояние строки перед повтором.
+Отдельный вызов `refresh_from_db()` по-прежнему вызывает `Model.DoesNotExist`.
+
+Обычный `save()` полностью загруженного объекта может заново вставить
+удалённую строку по правилам Django. Чтобы избежать этого, укажите столбцы
+для обновления, например `save(update_fields=["title"])`, или передайте
+`force_update=True`. Для проверяемых обновлений с `F()` уже требуется
+существующая строка.
 
 **EN** DRF checks that the parent still exists on the write database, including for updates that only change links. It requests a row lock where supported. Handle `missing_instance` as a stale update and ask the client to refresh before retrying.
 
