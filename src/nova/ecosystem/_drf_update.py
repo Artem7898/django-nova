@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import Any, NoReturn, cast
 
 from django.db import models, router, transaction
 
@@ -10,10 +10,14 @@ from nova.typing.django import get_model_pk
 from nova.validation.serialization import pending_reference
 
 
-def check_identity(serializer: Any, instance: models.Model, attrs: dict[str, Any]) -> None:
-    """Bind validation and late save overrides to the same primary key."""
+def _immutable_key(name: str) -> NoReturn:
     from rest_framework.exceptions import ValidationError
 
+    raise ValidationError({name: ["The primary key cannot be changed."]}, code="immutable")
+
+
+def check_identity(serializer: Any, instance: models.Model, attrs: dict[str, Any]) -> None:
+    """Bind validation and late save overrides to the same primary key."""
     original = getattr(serializer, "_nova_update_pk", instance.pk)
     pk = get_model_pk(type(instance))
     changed = instance.pk != original or attrs.get("pk", original) != original
@@ -30,7 +34,7 @@ def check_identity(serializer: Any, instance: models.Model, attrs: dict[str, Any
             if value != getattr(instance, field.attname):
                 changed = True
     if changed:
-        raise ValidationError({pk.name: ["The primary key cannot be changed."]}, code="immutable")
+        _immutable_key(pk.name)
     serializer._nova_update_pk = original
 
 
@@ -63,6 +67,7 @@ def update_instance(
 def _persist(instance: models.Model, validated_data: dict[str, Any], alias: str) -> models.Model:
     from rest_framework.utils import model_meta
 
+    original = instance.pk
     relations = cast(Any, model_meta).get_field_info(instance).relations
     links: dict[str, Any] = {}
     for name, value in validated_data.items():
@@ -88,5 +93,18 @@ def _persist(instance: models.Model, validated_data: dict[str, Any], alias: str)
     # M2M links) but Django skips the UPDATE and its model save signals.
     instance.save(using=alias, update_fields=columns)
     for name, values in links.items():
+        # A post_save receiver can change the key after the scalar UPDATE.
+        # Check before binding each manager, inside the same transaction.
+        current = instance.pk
+        if current != original:
+            pk = get_model_pk(type(instance))
+            # Field cleaning can normalize a textual integer or UUID.
+            if (
+                current is None
+                or type(current) is type(original)
+                or cast(Any, pk).to_python(original) != current
+            ):
+                instance.pk = original
+                _immutable_key(pk.name)
         getattr(instance, name).set(values)
     return instance

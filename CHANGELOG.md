@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Generated DRF serializers report `missing_instance` (HTTP 400) when a deleted parent prevents reading a deferred field during validation.
 - Если из-за удаления объекта не удалось прочитать отложенное поле при валидации, сгенерированный сериализатор DRF возвращает `missing_instance` (HTTP 400).
 
+- DRF rolls back relationship updates if a `post_save` receiver redirects the instance to a different primary key.
+- DRF откатывает обновление связей, если обработчик `post_save` меняет первичный ключ объекта.
+
 ## [0.7.5] - 2026-12-25
 
 ### Fixed
