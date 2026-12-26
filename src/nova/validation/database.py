@@ -8,7 +8,7 @@ from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, cast
 
 from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
-from django.db import connections, models
+from django.db import DatabaseError, connections, models
 
 from nova.typing.django import ConcreteFieldProtocol, get_model_field, get_model_pk
 
@@ -74,6 +74,7 @@ def validation_database(
     alias: str,
     *,
     keep_deferred: bool = False,
+    force_update: bool = False,
     update_fields: Collection[str] | None = None,
 ) -> Generator[set[str]]:
     """Bind validation to the writer and isolate columns read only by validation."""
@@ -99,7 +100,20 @@ def validation_database(
     try:
         if deferred:
             # Avoid one descriptor lookup per column through the read router.
-            instance.refresh_from_db(using=alias, fields=deferred)
+            try:
+                instance.refresh_from_db(using=alias, fields=deferred)
+            except type(instance).DoesNotExist as exc:
+                # Django implicitly limits deferred saves to loaded columns.
+                # A missing validation row preempts the normal zero-row UPDATE.
+                if (
+                    not keep_deferred
+                    or (update_fields is not None and not update_fields)
+                    or type(exc) is not type(instance).DoesNotExist
+                ):
+                    raise
+                if force_update:
+                    raise DatabaseError("Forced update did not affect any rows.") from exc
+                raise DatabaseError("Save with update_fields did not affect any rows.") from exc
         yield temporary
     finally:
         target.loaded_keys.clear()

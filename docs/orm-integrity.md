@@ -114,6 +114,34 @@ when the model rejects a write.
 
 ## D03 Deleted records / Удалённые записи
 
+**EN** If a row disappears before a deferred update, `save()` and `asave()`
+raise `django.db.DatabaseError` as Django does. This covers implicit updates
+with loaded non-key fields, nonempty `update_fields` and `force_update=True`.
+When Nova discovers the deletion while loading deferred fields, the original
+`Model.DoesNotExist` is available as `__cause__`. Catch `DatabaseError`
+outside the transaction and check the current state before retrying. A
+standalone `refresh_from_db()` still raises `Model.DoesNotExist`.
+
+A plain `save()` on a fully loaded instance can recreate a deleted row through
+Django's fallback insert. To prevent that, specify the columns to update, for
+example `save(update_fields=["title"])`, or use `force_update=True`. Validated
+`F()` updates already require an existing row.
+
+**RU** Если строку удалили до обновления объекта с отложенными полями,
+`save()` и `asave()` вызывают `django.db.DatabaseError`, как в Django.
+Это относится к неявному обновлению с загруженными неключевыми полями,
+непустому `update_fields` и `force_update=True`. Если Nova обнаружила
+удаление при чтении отложенных полей, исходное исключение
+`Model.DoesNotExist` доступно в `__cause__`. Перехватывайте `DatabaseError`
+за пределами транзакции и проверяйте состояние строки перед повтором.
+Отдельный вызов `refresh_from_db()` по-прежнему вызывает `Model.DoesNotExist`.
+
+Обычный `save()` полностью загруженного объекта может заново вставить
+удалённую строку по правилам Django. Чтобы избежать этого, укажите столбцы
+для обновления, например `save(update_fields=["title"])`, или передайте
+`force_update=True`. Для проверяемых обновлений с `F()` уже требуется
+существующая строка.
+
 **EN** DRF checks that the parent still exists on the write database, including for updates that only change links. It requests a row lock where supported. Handle `missing_instance` as a stale update and ask the client to refresh before retrying.
 
 **RU** DRF проверяет наличие родительской строки в БД записи, даже если меняются только связи. Если СУБД поддерживает блокировку строк, DRF запрашивает её. При коде `missing_instance` сообщите клиенту об устаревших данных и предложите перечитать их перед повторной попыткой.

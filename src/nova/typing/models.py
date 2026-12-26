@@ -457,7 +457,11 @@ class NovaModel(database.ValidationModel):
                 start_time = time.perf_counter()
 
                 with database.validation_database(
-                    self, db, keep_deferred=not force_insert, update_fields=update_fields
+                    self,
+                    db,
+                    keep_deferred=not force_insert,
+                    force_update=force_update,
+                    update_fields=update_fields,
                 ) as temporary:
                     # An implicit partial save has no separate projected row.
                     # Reject clean() changes we would otherwise silently discard.
