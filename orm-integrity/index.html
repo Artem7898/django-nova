@@ -338,6 +338,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#retrying-after-a-rejected-write" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Retrying after a rejected write / Повторная запись после ошибки
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#upgrading-to-075-075" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1640,6 +1651,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#retrying-after-a-rejected-write" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Retrying after a rejected write / Повторная запись после ошибки
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#upgrading-to-075-075" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1903,6 +1925,27 @@
 
 
 <h1 id="migrating-orm-and-drf-writes-orm-drf">Migrating ORM and DRF writes / Переход на новые правила записи ORM и DRF</h1>
+<h2 id="retrying-after-a-rejected-write">Retrying after a rejected write / Повторная запись после ошибки</h2>
+<p><strong>EN</strong> A failed implicit <code>save()</code> or <code>asave()</code> restores fields that a
+<code>pre_save</code> or <code>post_save</code> receiver loaded. Generated DRF serializers do the
+same when <code>is_valid()</code> returns false or raises. Fields already read or assigned
+by the caller stay loaded. Successful validation and successful saves keep
+their existing behavior.</p>
+<p>This restores the in-memory projection only. In autocommit mode a <code>post_save</code>
+error can occur after the database accepts a write. Check the stored row
+before retrying, especially for increments. Wrap the operation in
+<code>transaction.atomic()</code> when a hook failure must roll back the write.
+Use <code>save(update_fields=["title"])</code> to limit the retry to the intended edit.</p>
+<p><strong>RU</strong> Если неявный <code>save()</code> или <code>asave()</code> завершился ошибкой, поля, прочитанные
+обработчиком <code>pre_save</code> или <code>post_save</code>, снова становятся отложенными.
+Сгенерированные сериализаторы DRF делают то же самое, когда <code>is_valid()</code>
+возвращает ложное значение или вызывает исключение. Прочитанные или присвоенные
+до вызова поля остаются загруженными. Успешные проверки и записи работают как прежде.</p>
+<p>Восстанавливается только набор полей в памяти. При автоматической фиксации
+ошибка <code>post_save</code> возможна уже после записи в БД. Перед повтором проверьте
+состояние строки, особенно для счётчиков. Используйте <code>transaction.atomic()</code>,
+если исключение в сигнале должно отменить запись. Чтобы повторно изменить
+только заголовок, вызовите <code>save(update_fields=["title"])</code>.</p>
 <h2 id="upgrading-to-075-075">Upgrading to 0.7.5 / Переход на 0.7.5</h2>
 <h3 id="keeping-the-target-row-stable">Keeping the target row stable / Защита от записи в другую строку</h3>
 <p><strong>EN</strong> No database migration is needed. When updating an existing row, keep
@@ -1983,6 +2026,30 @@ when the model rejects a write.</p>
 <p><strong>EN</strong> Generated DRF updates reject primary key changes with code <code>immutable</code>, including overrides passed to <code>save()</code>. Omit the key or send its current value. Handle key changes separately with an explicit plan for dependent rows.</p>
 <p><strong>RU</strong> При обновлении сгенерированный сериализатор DRF отклоняет смену первичного ключа с кодом <code>immutable</code>, в том числе через аргументы <code>save()</code>. Пропустите ключ или передайте текущее значение. Смену ключа выполняйте отдельно с учётом зависимых строк.</p>
 <h2 id="d03-deleted-records">D03 Deleted records / Удалённые записи</h2>
+<p><strong>EN</strong> If a row disappears before a deferred update, <code>save()</code> and <code>asave()</code>
+raise <code>django.db.DatabaseError</code> as Django does. This covers implicit updates
+with loaded non-key fields, nonempty <code>update_fields</code> and <code>force_update=True</code>.
+When Nova discovers the deletion while loading deferred fields, the original
+<code>Model.DoesNotExist</code> is available as <code>__cause__</code>. Catch <code>DatabaseError</code>
+outside the transaction and check the current state before retrying. A
+standalone <code>refresh_from_db()</code> still raises <code>Model.DoesNotExist</code>.</p>
+<p>A plain <code>save()</code> on a fully loaded instance can recreate a deleted row through
+Django's fallback insert. To prevent that, specify the columns to update, for
+example <code>save(update_fields=["title"])</code>, or use <code>force_update=True</code>. Validated
+<code>F()</code> updates already require an existing row.</p>
+<p><strong>RU</strong> Если строку удалили до обновления объекта с отложенными полями,
+<code>save()</code> и <code>asave()</code> вызывают <code>django.db.DatabaseError</code>, как в Django.
+Это относится к неявному обновлению с загруженными неключевыми полями,
+непустому <code>update_fields</code> и <code>force_update=True</code>. Если Nova обнаружила
+удаление при чтении отложенных полей, исходное исключение
+<code>Model.DoesNotExist</code> доступно в <code>__cause__</code>. Перехватывайте <code>DatabaseError</code>
+за пределами транзакции и проверяйте состояние строки перед повтором.
+Отдельный вызов <code>refresh_from_db()</code> по-прежнему вызывает <code>Model.DoesNotExist</code>.</p>
+<p>Обычный <code>save()</code> полностью загруженного объекта может заново вставить
+удалённую строку по правилам Django. Чтобы избежать этого, укажите столбцы
+для обновления, например <code>save(update_fields=["title"])</code>, или передайте
+<code>force_update=True</code>. Для проверяемых обновлений с <code>F()</code> уже требуется
+существующая строка.</p>
 <p><strong>EN</strong> DRF checks that the parent still exists on the write database, including for updates that only change links. It requests a row lock where supported. Handle <code>missing_instance</code> as a stale update and ask the client to refresh before retrying.</p>
 <p><strong>RU</strong> DRF проверяет наличие родительской строки в БД записи, даже если меняются только связи. Если СУБД поддерживает блокировку строк, DRF запрашивает её. При коде <code>missing_instance</code> сообщите клиенту об устаревших данных и предложите перечитать их перед повторной попыткой.</p>
 <h2 id="d07-selected-m2m-objects-m2m">D07 Selected M2M objects / Выбранные объекты M2M</h2>

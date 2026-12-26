@@ -2090,19 +2090,7 @@ stay intact for DRF persistence; only their validation payload is adapted.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/nova/ecosystem/drf.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">452</span>
-<span class="normal">453</span>
-<span class="normal">454</span>
-<span class="normal">455</span>
-<span class="normal">456</span>
-<span class="normal">457</span>
-<span class="normal">458</span>
-<span class="normal">459</span>
-<span class="normal">460</span>
-<span class="normal">461</span>
-<span class="normal">462</span>
-<span class="normal">463</span>
-<span class="normal">464</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">464</span>
 <span class="normal">465</span>
 <span class="normal">466</span>
 <span class="normal">467</span>
@@ -2228,7 +2216,29 @@ stay intact for DRF persistence; only their validation payload is adapted.</p>
 <span class="normal">587</span>
 <span class="normal">588</span>
 <span class="normal">589</span>
-<span class="normal">590</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">to_drf_serializer</span><span class="p">(</span><span class="n">model_cls</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">NovaModel</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">type</span><span class="p">[</span><span class="n">Any</span><span class="p">]:</span>
+<span class="normal">590</span>
+<span class="normal">591</span>
+<span class="normal">592</span>
+<span class="normal">593</span>
+<span class="normal">594</span>
+<span class="normal">595</span>
+<span class="normal">596</span>
+<span class="normal">597</span>
+<span class="normal">598</span>
+<span class="normal">599</span>
+<span class="normal">600</span>
+<span class="normal">601</span>
+<span class="normal">602</span>
+<span class="normal">603</span>
+<span class="normal">604</span>
+<span class="normal">605</span>
+<span class="normal">606</span>
+<span class="normal">607</span>
+<span class="normal">608</span>
+<span class="normal">609</span>
+<span class="normal">610</span>
+<span class="normal">611</span>
+<span class="normal">612</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">to_drf_serializer</span><span class="p">(</span><span class="n">model_cls</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">NovaModel</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">type</span><span class="p">[</span><span class="n">Any</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    Compile a NovaModel into a DRF ModelSerializer.</span>
 
@@ -2270,6 +2280,16 @@ stay intact for DRF persistence; only their validation payload is adapted.</p>
                     <span class="n">field</span><span class="o">.</span><span class="n">get_value</span> <span class="o">=</span> <span class="n">partial</span><span class="p">(</span><span class="n">update_value</span><span class="p">,</span> <span class="n">name</span><span class="p">,</span> <span class="n">field</span><span class="o">.</span><span class="n">get_value</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">fields</span>
 
+    <span class="k">def</span><span class="w"> </span><span class="nf">run_validation</span><span class="p">(</span><span class="bp">self</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">data</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="n">serializers_module</span><span class="o">.</span><span class="n">empty</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+        <span class="c1"># Guard before DRF&#39;s is_valid() turns a validation error into False.</span>
+        <span class="c1"># A rejected update must not expand a later save on this instance.</span>
+        <span class="n">run</span> <span class="o">=</span> <span class="n">serializers_module</span><span class="o">.</span><span class="n">ModelSerializer</span><span class="o">.</span><span class="n">run_validation</span>
+        <span class="n">instance</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">instance</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">instance</span><span class="p">,</span> <span class="n">models</span><span class="o">.</span><span class="n">Model</span><span class="p">)</span> <span class="ow">and</span> <span class="p">(</span><span class="n">deferred</span> <span class="o">:=</span> <span class="n">instance</span><span class="o">.</span><span class="n">get_deferred_fields</span><span class="p">()):</span>
+            <span class="k">with</span> <span class="n">restore_deferred_on_failure</span><span class="p">(</span><span class="n">instance</span><span class="p">,</span> <span class="n">deferred</span><span class="p">):</span>
+                <span class="k">return</span> <span class="n">run</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">data</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">run</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">data</span><span class="p">)</span>
+
     <span class="k">def</span><span class="w"> </span><span class="nf">validate</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
         <span class="n">attrs</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span>
@@ -2295,18 +2315,17 @@ stay intact for DRF persistence; only their validation payload is adapted.</p>
         <span class="p">}</span>
         <span class="k">try</span><span class="p">:</span>
             <span class="n">payload</span> <span class="o">=</span> <span class="n">_build_validation_payload</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">inputs</span><span class="p">,</span> <span class="n">schema</span><span class="p">)</span>
-            <span class="n">schema</span><span class="o">.</span><span class="n">model_validate</span><span class="p">(</span>
-                <span class="n">payload</span><span class="p">,</span>
-                <span class="n">from_attributes</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-            <span class="p">)</span>
+            <span class="k">if</span> <span class="n">payload</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">schema</span><span class="o">.</span><span class="n">model_validate</span><span class="p">(</span><span class="n">payload</span><span class="p">,</span> <span class="n">from_attributes</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+                <span class="k">return</span> <span class="n">save_attrs</span>
+            <span class="n">key</span> <span class="o">=</span> <span class="n">cast</span><span class="p">(</span><span class="n">Any</span><span class="p">,</span> <span class="n">api_settings</span><span class="p">)</span><span class="o">.</span><span class="n">NON_FIELD_ERRORS_KEY</span>
+            <span class="n">details</span> <span class="o">=</span> <span class="p">{</span><span class="n">key</span><span class="p">:</span> <span class="p">[</span><span class="n">ErrorDetail</span><span class="p">(</span><span class="s2">&quot;The record no longer exists.&quot;</span><span class="p">,</span> <span class="n">code</span><span class="o">=</span><span class="s2">&quot;missing_instance&quot;</span><span class="p">)]}</span>
         <span class="k">except</span> <span class="n">PydanticValidationError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
             <span class="n">details</span> <span class="o">=</span> <span class="n">_translate_pydantic_errors</span><span class="p">(</span><span class="n">exc</span><span class="p">,</span> <span class="n">serializer_fields</span><span class="p">)</span>
         <span class="k">except</span> <span class="p">(</span><span class="ne">ValueError</span><span class="p">,</span> <span class="n">DjangoValidationError</span><span class="p">,</span> <span class="n">serializers_module</span><span class="o">.</span><span class="n">ValidationError</span><span class="p">):</span>
             <span class="c1"># Related properties and validators can both quote stored values.</span>
             <span class="n">key</span> <span class="o">=</span> <span class="n">cast</span><span class="p">(</span><span class="n">Any</span><span class="p">,</span> <span class="n">api_settings</span><span class="p">)</span><span class="o">.</span><span class="n">NON_FIELD_ERRORS_KEY</span>
             <span class="n">details</span> <span class="o">=</span> <span class="p">{</span><span class="n">key</span><span class="p">:</span> <span class="p">[</span><span class="n">ErrorDetail</span><span class="p">(</span><span class="s2">&quot;Invalid value (value_error).&quot;</span><span class="p">,</span> <span class="n">code</span><span class="o">=</span><span class="s2">&quot;value_error&quot;</span><span class="p">)]}</span>
-        <span class="k">else</span><span class="p">:</span>
-            <span class="k">return</span> <span class="n">save_attrs</span>
 
         <span class="c1"># Leave the handler first to detach the original exception.</span>
         <span class="k">raise</span> <span class="n">serializers_module</span><span class="o">.</span><span class="n">ValidationError</span><span class="p">(</span><span class="n">details</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="kc">None</span>
@@ -2359,6 +2378,7 @@ stay intact for DRF persistence; only their validation payload is adapted.</p>
         <span class="p">{</span>
             <span class="s2">&quot;Meta&quot;</span><span class="p">:</span> <span class="n">meta_class</span><span class="p">,</span>
             <span class="s2">&quot;get_fields&quot;</span><span class="p">:</span> <span class="n">get_fields</span><span class="p">,</span>
+            <span class="s2">&quot;run_validation&quot;</span><span class="p">:</span> <span class="n">run_validation</span><span class="p">,</span>
             <span class="s2">&quot;validate&quot;</span><span class="p">:</span> <span class="n">validate</span><span class="p">,</span>
             <span class="s2">&quot;update&quot;</span><span class="p">:</span> <span class="n">update_instance</span><span class="p">,</span>
             <span class="s2">&quot;save&quot;</span><span class="p">:</span> <span class="n">save</span><span class="p">,</span>

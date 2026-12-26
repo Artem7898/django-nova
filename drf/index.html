@@ -775,6 +775,28 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#deletion-before-validation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Deletion before validation / Удаление до проверки
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#post-save-identity" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Post-save identity / Проверка ключа после сохранения
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#full-updates-from-html-forms-html-" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1569,6 +1591,28 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#deletion-before-validation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Deletion before validation / Удаление до проверки
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#post-save-identity" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Post-save identity / Проверка ключа после сохранения
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#full-updates-from-html-forms-html-" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1866,6 +1910,29 @@ check to detect changes to the same field or replacement under the same key.</p>
 блокировку в <code>save()</code>, если это поддерживает СУБД. Между <code>is_valid()</code> и
 <code>save()</code> блокировки нет. Для обнаружения правок того же поля или замены
 строки с прежним ключом проверяйте ревизию.</p>
+<h3 id="deletion-before-validation">Deletion before validation / Удаление до проверки</h3>
+<p>A PATCH can need a deferred column after the view has loaded its target.
+If that read fails and the row is missing on the write database, generated
+serializers report <code>missing_instance</code> under the non-field error key during
+<code>is_valid()</code>. The default DRF handler returns HTTP 400. Refresh the target
+before retrying. A successful read adds no extra existence query.</p>
+<p>При PATCH для валидации может понадобиться отложенное поле уже после того,
+как представление загрузило объект. Если поле не удалось прочитать и строки
+уже нет в БД записи, при вызове <code>is_valid()</code> сгенерированный сериализатор
+возвращает код <code>missing_instance</code> среди общих ошибок. Стандартный обработчик
+DRF отвечает HTTP 400. Перед повтором заново запросите объект. При успешном
+чтении дополнительного запроса на проверку наличия строки нет.</p>
+<h3 id="post-save-identity">Post-save identity / Проверка ключа после сохранения</h3>
+<p><strong>EN</strong> Keep the primary key stable in <code>post_save</code> receivers. Generated DRF
+updates check the target before writing many-to-many links. If the key
+changes, DRF reports <code>immutable</code> (HTTP 400), restores the original key and
+rolls back the scalar update. Reload the object to discard other unsaved
+in-memory edits.</p>
+<p><strong>RU</strong> Не меняйте первичный ключ в обработчиках <code>post_save</code>. При обновлении
+сгенерированный сериализатор DRF проверяет ключ перед записью связей M2M.
+Если ключ изменился, DRF возвращает <code>immutable</code> (HTTP 400), восстанавливает
+ключ и откатывает изменения полей строки. Перечитайте объект, чтобы
+отбросить другие несохранённые правки в памяти.</p>
 <h3 id="full-updates-from-html-forms-html-">Full updates from HTML forms / Полное обновление через HTML-форму</h3>
 <p>On a multipart or URL-encoded PUT, generated serializers preserve omitted
 optional Boolean and many-to-many fields. Required checks, explicit field
