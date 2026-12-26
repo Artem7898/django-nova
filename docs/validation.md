@@ -152,6 +152,15 @@ stored value. A second save will not repeat the increment. If a hook changes
 the result, the transaction rolls back with `expression_changed`. Save signals
 can see expressions, so defer external effects until commit.
 
+For `DecimalField`, PostgreSQL rounds the final SQL preview to the destination
+scale just as it does on assignment. For two decimal places, `1.005` becomes
+`1.01` and `-1.005` becomes `-1.01`. Nova validates that amount before issuing
+the original `UPDATE`. Overflow raises `NovaValidationError`. SQLite does not
+enforce the declared scale. Nova removes extra trailing zeros from the preview
+but rejects excess nonzero digits visible to Django. SQLite may lose
+precision beyond 15 significant digits. Use PostgreSQL for exact decimal
+arithmetic.
+
 Use concrete `create_defaults` for inserts. A new row cannot reference a prior
 value. Unselected expressions on the instance, assignments to keys or
 relations, joins and arbitrary functions are unsupported. These raise
@@ -180,6 +189,15 @@ after commit when caching is enabled.
 инкремент. Если обработчик изменил результат, транзакция откатывается с кодом
 `expression_changed`. Сигналы сохранения могут увидеть выражение. Отложите
 внешние действия до фиксации транзакции.
+
+Для `DecimalField` PostgreSQL округляет итоговое SQL-выражение при проверке
+так же, как при записи в целевой столбец. При двух знаках после запятой
+`1.005` становится `1.01`, а `-1.005` становится `-1.01`. Nova проверяет эту
+сумму до выполнения исходного `UPDATE`. Переполнение вызывает
+`NovaValidationError`. SQLite не ограничивает число знаков после запятой.
+Nova убирает лишние конечные нули при проверке, но отклоняет лишние ненулевые
+цифры, видимые Django. SQLite может потерять точность после 15 значащих
+цифр. Для точной десятичной арифметики используйте PostgreSQL.
 
 При вставке у строки нет предыдущего значения. Передайте конкретные значения
 через `create_defaults`. Выражения в полях вне списка обновления, присвоение

@@ -7,8 +7,8 @@
 | Metric | Value |
 |---|---|
 | Python source files in src/nova | 90 |
-| XML overall line coverage | 97.4% |
-| XML covered / executable lines | 6001 / 6163 |
+| XML overall line coverage | 97.2% |
+| XML covered / executable lines | 6009 / 6185 |
 | Source files absent from XML | 0 |
 | Source files with measured 0% coverage | 0 |
 | XML class entries not matched to src/nova | 0 |
@@ -100,7 +100,7 @@ XML report, which may differ from the src/nova file table below.
 | `typing/models.py` | 318 | 324 | 98.1% | Measured |
 | `typing/querysets.py` | 29 | 29 | 100.0% | Measured |
 | `validation/__init__.py` | 8 | 8 | 100.0% | Measured |
-| `validation/_expressions.py` | 71 | 71 | 100.0% | Measured |
+| `validation/_expressions.py` | 79 | 93 | 84.9% | Measured |
 | `validation/_m2m.py` | 73 | 75 | 97.3% | Measured |
 | `validation/database.py` | 134 | 135 | 99.3% | Measured |
 | `validation/field_compiler.py` | 56 | 56 | 100.0% | Measured |
