@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import models
 from django.db.models.expressions import BaseExpression
+from django.db.models.fields.files import FieldFile
 
 from nova.core.exceptions import NovaValidationError, django_validation_details
 from nova.typing.django import get_model_pk, is_concrete_field
@@ -135,6 +136,13 @@ def _validate_django_model(instance: NovaModel) -> None:
     try:
         custom_clean = type(instance).clean is not models.Model.clean or "clean" in vars(instance)
         before = vars(instance).copy() if custom_clean else None
+        # A shallow snapshot shares each FieldFile with the model. Capture
+        # the name itself before a hook can rename the file in place.
+        file_names = {
+            name: value.name
+            for name, value in (before or {}).items()
+            if isinstance(value, FieldFile)
+        }
         instance.clean()
         if before is not None:
             # Assignment replaces the value, but containers can be edited in
@@ -144,6 +152,10 @@ def _validate_django_model(instance: NovaModel) -> None:
                 for field in instance._meta.concrete_fields
                 if before.get(field.attname) is not vars(instance).get(field.attname)
                 or isinstance(before.get(field.attname), (dict, list, set, bytearray))
+                or (
+                    field.attname in file_names
+                    and file_names[field.attname] != vars(instance)[field.attname].name
+                )
             }
             if changed:
                 _check_field_inputs(instance)

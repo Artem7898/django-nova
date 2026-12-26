@@ -113,8 +113,16 @@ def test_partial_upload_preserves_size_and_isolates_cleaned_names(monkeypatch, i
         assert not storage.exists("docs/2.txt")
         assert FileMirror.objects.get().data.name == "docs/1.txt"
 
-    (original, first_name, first_size), (projected, second_name, second_size) = validated
-    assert (first_name, second_name, first_size, second_size) == ("b.txt", "2.txt", 2, 2)
+    # The draft and the projected row both run field validation. Every
+    # in-place rename adds a validation pass on that same FieldFile.
+    original = validated[0][0]
+    projected = validated[2][0]
+    expected = [(original, "b.txt", 2), (original, "2.txt", 2), (projected, "2.txt", 2)]
+    if not include_quantity:
+        expected.append((projected, "1.txt", 2))
+    assert validated == expected
+    assert validated[1][0] is original
+    assert validated[-1][0] is projected
     assert projected is not original
     assert projected.instance is not item
     assert projected.file is upload

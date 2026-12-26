@@ -646,3 +646,15 @@ value instead of an expression.
 кодом `expression_changed`, откатывает запись и восстанавливает выражение
 на экземпляре. Для преобразования скопированных данных в `clean()` присвойте
 полю конкретное значение вместо выражения.
+
+## File names changed by clean() / Имена файлов после clean()
+
+**EN** When `Model.clean()` changes `document.name` in place, Nova checks the
+new name with the Django field validators before writing to file storage or
+the database. This includes pending uploads. A file extension check alone
+does not verify the contents.
+
+**RU** Если `Model.clean()` меняет `document.name` на месте, Nova проверяет
+новое имя валидаторами поля Django до записи в хранилище файлов или БД.
+Проверка распространяется и на новые загрузки. По расширению файла нельзя
+подтвердить его содержимое.

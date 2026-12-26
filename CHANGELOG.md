@@ -39,6 +39,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Check date-scoped uniqueness after database defaults resolve. Use the active time zone for aware timestamps.
 - Проверка уникальности по дате учитывает вычисленные БД значения и активный часовой пояс для дат со временем.
 
+- Revalidate file names changed in place by model cleaning before writing uploads or database rows.
+- При изменении имени файла в методе clean() Nova повторно проверяет его до записи в хранилище и БД.
+
 ## [0.7.5] - 2026-12-25
 
 ### Fixed
