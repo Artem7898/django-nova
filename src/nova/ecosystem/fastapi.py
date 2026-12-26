@@ -29,9 +29,13 @@ exceptions into HTTP validation errors.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Protocol, cast, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, cast, get_args, runtime_checkable
 
+from django.db.models import ForeignKey, Manager, OneToOneRel
 from pydantic import BaseModel
+
+from nova.query import QueryPlan, analyze_schema_for_relations, apply_plan
+from nova.typing.django import get_model_field
 
 if TYPE_CHECKING:
     from nova.typing.models import NovaModel
@@ -103,8 +107,51 @@ def _get_schema(model_cls: type[NovaModel]) -> type[BaseModel]:
 
 
 # ---------------------------------------------------------------------------
-# Runtime annotation helpers
+# Response planning and runtime annotations
 # ---------------------------------------------------------------------------
+
+
+def _list_plan(model_cls: type[NovaModel], schema: type[BaseModel]) -> QueryPlan:
+    """Load only single-valued links consumed by the canonical read projection."""
+    hints = analyze_schema_for_relations(schema, model=model_cls)
+    # Collections and DTO defaults aren't materialized by to_pydantic().
+    joins: set[str] = set()
+    for path in hints["select"]:
+        owner, shape = model_cls, schema
+        prefix: list[str] = []
+        for part in path.split("__"):
+            link = get_model_field(owner, part)
+            if isinstance(link, ForeignKey):
+                # An inner join can silently discard a dangling reference.
+                if not cast(Any, link).db_constraint:
+                    break
+                name = part
+            elif isinstance(link, OneToOneRel):
+                name = link.get_accessor_name()
+            else:
+                break
+            # A join bypasses the related manager's annotations and filters.
+            target = link.related_model
+            if not isinstance(target, type) or type(target._base_manager) is not Manager:
+                break
+            info = shape.model_fields.get(name)
+            if info is None:
+                break
+            # Only a single model (optionally nullable) projects an object.
+            # A mixed union such as Author | int reads the raw key.
+            choices = get_args(info.annotation) or (info.annotation,)
+            members = [choice for choice in choices if choice is not type(None)]
+            if (
+                len(members) != 1
+                or not isinstance(members[0], type)
+                or not issubclass(members[0], BaseModel)
+            ):
+                break
+            prefix.append(part)
+            owner, shape = target, members[0]
+        if prefix:
+            joins.add("__".join(prefix))
+    return QueryPlan(select_related=sorted(joins))
 
 
 def _list_response_model(
@@ -160,12 +207,16 @@ def to_fastapi_router(
     router_factory: Any = _fastapi_module.APIRouter
 
     router: Any = router_factory(prefix=prefix)
+    plan = _list_plan(model_cls, schema)
 
     # ------------------------------------------------------------------
     # GET /
     # ------------------------------------------------------------------
     def list_items() -> list[dict[str, Any]]:
         queryset = model_cls.objects.all()
+        # Django disallows adding joins to a union, intersection or difference.
+        if plan.select_related and not queryset.query.combinator:
+            queryset = apply_plan(queryset, plan)
         return [obj.to_pydantic().model_dump() for obj in queryset]
 
     _set_annotation(list_items, "return", _list_response_model(schema))

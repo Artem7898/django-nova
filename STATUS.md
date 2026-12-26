@@ -8,7 +8,7 @@
 |---|---|
 | Python source files in src/nova | 90 |
 | XML overall line coverage | 97.2% |
-| XML covered / executable lines | 6009 / 6185 |
+| XML covered / executable lines | 6044 / 6221 |
 | Source files absent from XML | 0 |
 | Source files with measured 0% coverage | 0 |
 | XML class entries not matched to src/nova | 0 |
@@ -67,7 +67,7 @@ XML report, which may differ from the src/nova file table below.
 | `ecosystem/_drf_update.py` | 57 | 59 | 96.6% | Measured |
 | `ecosystem/_import_export.py` | 20 | 20 | 100.0% | Measured |
 | `ecosystem/drf.py` | 255 | 256 | 99.6% | Measured |
-| `ecosystem/fastapi.py` | 48 | 49 | 98.0% | Measured |
+| `ecosystem/fastapi.py` | 83 | 85 | 97.6% | Measured |
 | `ecosystem/graphql.py` | 76 | 79 | 96.2% | Measured |
 | `metrics/__init__.py` | 14 | 14 | 100.0% | Measured |
 | `metrics/counters.py` | 16 | 16 | 100.0% | Measured |

@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Validate decimal expressions at the target scale on PostgreSQL and accept exact SQLite results with extra trailing zeros.
 - При проверке десятичных выражений учитывается масштаб целевого столбца PostgreSQL. В SQLite допустимы точные результаты с лишними нулями в конце дробной части.
 
+- Generated FastAPI list endpoints join nested foreign keys and one-to-one relations without fetching unused collections.
+- Сгенерированные списки FastAPI загружают вложенные внешние ключи и связи «один к одному» через JOIN без лишних запросов к коллекциям.
+
 ## [0.7.5] - 2026-12-25
 
 ### Fixed
