@@ -34,8 +34,8 @@ from typing import (
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import DatabaseError, router, transaction
-from django.db.models import F
-from django.db.models.expressions import CombinedExpression
+from django.db.models import NOT_PROVIDED, F
+from django.db.models.expressions import CombinedExpression, DatabaseDefault
 from django.db.models.fields.files import FieldFile
 from django.db.models.signals import pre_save
 from pydantic import BaseModel
@@ -386,6 +386,11 @@ class NovaModel(database.ValidationModel):
                 raise NovaValidationError("A deferred update requires a loaded non-key field.")
             if self._state.db != db:
                 update_fields = loaded
+        # A custom clean() can replace a concrete value with a pending default.
+        # Include those columns in insert rollback state before the hook runs.
+        custom_clean = type(self).clean is not database.ValidationModel.clean
+        custom_clean = custom_clean or "clean" in vars(self)
+        default_candidates: set[str] = set()
         defaults: set[str] = set()
         expressions: dict[str, Any] = {}
         for field in self._meta.concrete_fields:
@@ -406,6 +411,8 @@ class NovaModel(database.ValidationModel):
                     expressions[field.attname] = value
                 if is_pending_default(field, value):
                     defaults.add(field.attname)
+                if custom_clean and field.db_default is not NOT_PROVIDED:
+                    default_candidates.add(field.attname)
 
         pk_field = get_model_pk(type(self))
         pk_attname: str = pk_field.attname
@@ -424,8 +431,8 @@ class NovaModel(database.ValidationModel):
         # A link-only update still needs validation against the locked parent.
         # Its scalar write set is intentionally empty.
         link_update = update_fields is not None and proposed_links(self) is not None
-        if defaults and self._state.adding:
-            atomic = _insert_transaction(self, defaults, db)
+        if (defaults or default_candidates) and self._state.adding:
+            atomic = _insert_transaction(self, defaults | default_candidates, db)
         else:
             atomic = (
                 transaction.atomic(using=db)
@@ -492,6 +499,16 @@ class NovaModel(database.ValidationModel):
                     with suppress(Exception):
                         val_span.set_attribute("validation.passed", True)
 
+            had_defaults = bool(defaults)
+            if default_candidates:
+                # Inspect only selected columns, after temporary reads have been
+                # discarded. A hook can also replace a default with a literal.
+                defaults = {
+                    name
+                    for name in default_candidates
+                    if isinstance(vars(self).get(name), DatabaseDefault)
+                }
+
             # A concurrent change to an omitted column can invalidate a
             # cross-field rule between validation and the implicit UPDATE.
             # Start the transaction at the write so the validation read does
@@ -506,7 +523,14 @@ class NovaModel(database.ValidationModel):
                 and not (update_fields or defaults or link_update or expressions)
                 and pre_save.has_listeners(type(self))
             )
-            with transaction.atomic(using=db) if recheck or protect_signal else nullcontext():
+            late_default = defaults and not (
+                had_defaults or self._state.adding or update_fields or expressions
+            )
+            with (
+                transaction.atomic(using=db)
+                if recheck or protect_signal or late_default
+                else nullcontext()
+            ):
                 if expressions:
                     _expressions.prepare_write(
                         self, pk_value, expressions, resolved, self._expression_snapshot
@@ -519,9 +543,7 @@ class NovaModel(database.ValidationModel):
                 )
 
                 if defaults:
-                    from nova.validation.unified import validate_database_defaults
-
-                    validate_database_defaults(self, defaults, db)
+                    self._check_database_values(defaults, db)
 
                 if recheck:
                     self._check_deferred_write(db, temporary, before)
@@ -530,6 +552,20 @@ class NovaModel(database.ValidationModel):
             if span is not None:
                 with suppress(Exception):
                     span.set_attribute("nova.validation.time_ms", val_time)
+
+    def _check_database_values(self, fields: set[str], db: str) -> None:
+        """Validate the actual row without discarding unrelated draft changes."""
+        from nova.validation.unified import validate_database_defaults
+
+        stored = type(self)._base_manager.using(db).get(pk=self.pk)
+        with database.validation_database(stored, db), project_links(self, stored):
+            custom = type(stored).clean is not database.ValidationModel.clean
+            original = stored._partial_update_values() if custom else None
+            validate_database_defaults(stored, fields)
+            if original is not None and stored._partial_update_values() != original:
+                raise NovaValidationError("Model cleaning changed the resolved database row.")
+        for name in fields:
+            setattr(self, name, getattr(stored, name))
 
     def _check_deferred_write(
         self, db: str, deferred: set[str], before: dict[str, object] | None

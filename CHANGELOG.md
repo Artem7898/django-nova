@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reject JSON expression changes in validation hooks and roll back changed results, including nested numeric and Boolean substitutions.
 - Nova отклоняет изменение JSON в выражениях при валидации и откатывает запись при подмене результата, включая вложенные числа и логические значения.
 
+- Recheck defaults introduced by `clean()` and enforce model rules against the stored row before commit.
+- Nova проверяет назначенные в `clean()` значения по умолчанию и правила модели на записанной строке до фиксации транзакции.
+
 ## [0.7.5] - 2026-12-25
 
 ### Fixed

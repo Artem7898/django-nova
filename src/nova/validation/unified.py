@@ -21,7 +21,7 @@ from nova.core.exceptions import NovaValidationError, django_validation_details
 from nova.typing.django import get_model_pk, is_concrete_field
 from nova.validation import database
 from nova.validation._expressions import unsupported_expression
-from nova.validation._m2m import integer_key, is_integer_key_field, project_links
+from nova.validation._m2m import integer_key, is_integer_key_field
 from nova.validation.field_compiler import is_pending_default
 
 if TYPE_CHECKING:
@@ -113,19 +113,20 @@ def _validate_django_fields(
         raise NovaValidationError("Django field validation failed.", details=details) from None
 
 
-def validate_database_defaults(instance: NovaModel, fields: set[str], alias: str) -> None:
-    """Verify resolved values before commit without running Model.clean() twice."""
-    # Only the persisted row contains both resolved defaults and the values
-    # actually retained by a partial update. Keep unrelated draft edits intact.
-    stored = type(instance)._base_manager.using(alias).get(pk=instance.pk)
-    with (
-        database.validation_database(stored, alias),
-        project_links(instance, stored),
-    ):
-        _validate_pydantic(stored)
-        _validate_django_fields(stored, only=fields)
-    for name in fields:
-        setattr(instance, name, getattr(stored, name))
+def validate_database_defaults(stored: NovaModel, fields: set[str]) -> None:
+    """Check rules that could not inspect concrete values before SQL."""
+    _validate_pydantic(stored)
+    _validate_django_fields(stored, only=fields)
+    if type(stored).clean is models.Model.clean:
+        return
+    try:
+        stored.clean()
+    except DjangoValidationError as exc:
+        names = {field.name for field in stored._meta.concrete_fields}
+        details = django_validation_details(exc, fields=names)
+    else:
+        return
+    raise NovaValidationError("Django model validation failed.", details=details) from None
 
 
 def _validate_django_model(instance: NovaModel) -> None:

@@ -239,3 +239,22 @@ def change_tags(articles, pk, tags, *, using, append):
             article.tags.set(tags)
         article.save(using=using, update_fields=[])
 ```
+
+## Rules that depend on database defaults / Правила для значений из БД
+
+**EN** A model hook can request a declared `db_default` by assigning a pending
+default during `clean()`. Nova checks the resolved value and calls the model's
+custom `clean()` again on a separate copy of the stored row before commit.
+Defer comparisons that need a concrete value while the attribute is a Django
+`DatabaseDefault`. Keep the hook idempotent and free of external side effects.
+A rejected rule or a new change to a stored column on this second pass rolls
+back the write. Use `transaction.on_commit()` outside the hook for notifications.
+
+**RU** В методе `clean()` можно присвоить полю ожидающее вычисления значение
+объявленного `db_default`. Перед фиксацией Nova проверит результат и повторно
+вызовет пользовательский `clean()` на отдельной копии записанной строки.
+Пока в поле находится `DatabaseDefault`, отложите сравнения, требующие
+конкретного значения. Повторный вызов не должен менять результат или вызывать
+внешние действия. Если проверка не проходит или повторный вызов меняет
+значение столбца, запись откатывается. Для уведомлений используйте
+`transaction.on_commit()` вне этого метода.
