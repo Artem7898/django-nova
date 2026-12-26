@@ -45,6 +45,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Validate generated columns in explicit schemas against the persisted row and roll back rejected writes.
 - Вычисляемые столбцы из явной схемы проверяются по записанной строке, при отказе изменения откатываются.
 
+- Read omitted response columns from the write database on DRF updates while preserving local drafts.
+- При обновлении через DRF пропущенные столбцы ответа читаются из БД записи. Локальные несохранённые изменения остаются на исходном объекте.
+
 ## [0.7.5] - 2026-12-25
 
 ### Fixed

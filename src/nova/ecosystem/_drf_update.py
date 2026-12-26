@@ -57,14 +57,16 @@ def update_instance(
     check_identity(serializer, instance, validated_data)
     locked_alias = getattr(serializer, "_nova_locked_alias", None)
     if locked_alias is not None:
-        return _persist(instance, validated_data, locked_alias)
+        return _persist(serializer, instance, validated_data, locked_alias)
     alias = router.db_for_write(type(instance), instance=instance)
     with transaction.atomic(using=alias):
         lock_parent(instance, alias)
-        return _persist(instance, validated_data, alias)
+        return _persist(serializer, instance, validated_data, alias)
 
 
-def _persist(instance: models.Model, validated_data: dict[str, Any], alias: str) -> models.Model:
+def _persist(
+    serializer: Any, instance: models.Model, validated_data: dict[str, Any], alias: str
+) -> models.Model:
     from rest_framework.utils import model_meta
 
     original = instance.pk
@@ -110,4 +112,50 @@ def _persist(instance: models.Model, validated_data: dict[str, Any], alias: str)
                 instance.pk = original
                 _immutable_key(pk.name)
         getattr(instance, name).set(values)
+
+    if serializer.instance is instance:
+        _capture_response(serializer, instance, original, columns, alias)
     return instance
+
+
+def _capture_response(
+    serializer: Any,
+    instance: models.Model,
+    key: Any,
+    columns: set[str],
+    alias: str,
+) -> None:
+    """Read omitted response columns on the writer, preserving local drafts."""
+    from rest_framework.exceptions import ValidationError
+
+    sources = {
+        field.source_attrs[0]
+        for field in serializer.fields.values()
+        if not field.write_only and field.source_attrs
+    }
+    keys = getattr(instance._meta, "pk_fields", ())
+    projected = {
+        field.name
+        for field in instance._meta.concrete_fields
+        if not field.primary_key
+        and field not in keys
+        and (field.name in sources or field.attname in sources)
+    }
+    # Read after hooks and link updates, before releasing the parent lock.
+    # A full update with no omitted output columns needs no extra SELECT.
+    if projected - columns:
+        # A manager can join a relationship outside this projection.
+        rows = type(instance)._base_manager.using(alias).select_related(None).prefetch_related(None)
+        try:
+            stored = rows.only(*projected).get(pk=key)
+        except type(instance).DoesNotExist:
+            raise ValidationError("The record no longer exists.", code="missing_instance") from None
+        # Keep annotations used by declared serializer fields.
+        for name in sources:
+            if name in vars(instance) and name not in vars(stored):
+                setattr(stored, name, vars(instance)[name])
+        serializer._nova_response = (instance, stored)
+    else:
+        serializer.__dict__.pop("_nova_response", None)
+    # Direct update() may follow an earlier read of serializer.data.
+    serializer.__dict__.pop("_data", None)
