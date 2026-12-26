@@ -27,6 +27,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Restore deferred fields after failed model signals and rejected DRF validation so a later retry does not overwrite a concurrent edit.
 - После исключения в сигнале модели или отказа валидации DRF прочитанные отложенные поля снова становятся отложенными. Повторная запись сохраняет параллельную правку.
 
+- Reject JSON expression changes in validation hooks and roll back changed results, including nested numeric and Boolean substitutions.
+- Nova отклоняет изменение JSON в выражениях при валидации и откатывает запись при подмене результата, включая вложенные числа и логические значения.
+
+- Recheck defaults introduced by `clean()` and enforce model rules against the stored row before commit.
+- Nova проверяет назначенные в `clean()` значения по умолчанию и правила модели на записанной строке до фиксации транзакции.
+
+- Accept unchanged composite key components in DRF updates and keep them out of SQL assignments.
+- При обновлении через DRF неизменённые компоненты составного ключа принимаются и исключаются из SQL-присваиваний.
+
+- Check date-scoped uniqueness after database defaults resolve. Use the active time zone for aware timestamps.
+- Проверка уникальности по дате учитывает вычисленные БД значения и активный часовой пояс для дат со временем.
+
+- Revalidate file names changed in place by model cleaning before writing uploads or database rows.
+- При изменении имени файла в методе clean() Nova повторно проверяет его до записи в хранилище и БД.
+
+- Validate generated columns in explicit schemas against the persisted row and roll back rejected writes.
+- Вычисляемые столбцы из явной схемы проверяются по записанной строке, при отказе изменения откатываются.
+
+- Read omitted response columns from the write database on DRF updates while preserving local drafts.
+- При обновлении через DRF пропущенные столбцы ответа читаются из БД записи. Локальные несохранённые изменения остаются на исходном объекте.
+
 ## [0.7.5] - 2026-12-25
 
 ### Fixed

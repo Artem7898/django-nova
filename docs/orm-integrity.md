@@ -126,6 +126,27 @@ when the model rejects a write.
 
 **RU** Nova проверяет вычисленные значения `db_default` с учётом фактически записанной строки. Несохранённые изменения пропущенных полей остаются в объекте Python. Включайте все взаимозависимые изменения в `update_fields`. Для чтения сохранённого состояния используйте `refresh_from_db()`.
 
+### Date-scoped uniqueness / Уникальность в пределах даты
+
+**EN** When either side of a `unique_for_date`, `unique_for_month` or
+`unique_for_year` check uses `db_default`, Nova checks the resolved row on
+the write database before commit. A conflict rolls the write back and raises
+`NovaValidationError` with code `unique_for_date`. With `USE_TZ=True`, aware
+timestamps use the active time zone for calendar comparisons, including
+explicit values near midnight. Review any previous duplicates in that zone.
+These model checks alone do not guarantee uniqueness under concurrent writes.
+Use a database constraint for that guarantee.
+
+**RU** Если дата или проверяемое поле в `unique_for_date`,
+`unique_for_month` или `unique_for_year` получает значение через `db_default`,
+Nova проверяет итоговую строку в БД записи до фиксации транзакции.
+При совпадении запись откатывается, а `NovaValidationError` содержит код
+`unique_for_date`. При `USE_TZ=True` календарные части отметок времени
+с часовым поясом определяются в активном часовом поясе, в том числе
+для явно переданных значений около полуночи. Проверьте существующие данные
+на дубликаты в этом поясе. Для гарантии уникальности при одновременных
+записях задайте ограничение на уровне БД.
+
 ## D06 Retrying inserts / Повторная вставка
 
 **EN** When Nova rolls back a new row with database defaults, it restores the original key, pending defaults and insert state. Correct the input before retrying. If an `on_commit()` callback fails, check whether the row already exists before retrying. After rolling back your own outer transaction, rebuild the instance.
@@ -239,3 +260,59 @@ def change_tags(articles, pk, tags, *, using, append):
             article.tags.set(tags)
         article.save(using=using, update_fields=[])
 ```
+
+## Rules that depend on database defaults / Правила для значений из БД
+
+**EN** A model hook can request a declared `db_default` by assigning a pending
+default during `clean()`. Nova checks the resolved value and calls the model's
+custom `clean()` again on a separate copy of the stored row before commit.
+Defer comparisons that need a concrete value while the attribute is a Django
+`DatabaseDefault`. Keep the hook idempotent and free of external side effects.
+A rejected rule or a new change to a stored column on this second pass rolls
+back the write. Use `transaction.on_commit()` outside the hook for notifications.
+
+**RU** В методе `clean()` можно присвоить полю ожидающее вычисления значение
+объявленного `db_default`. Перед фиксацией Nova проверит результат и повторно
+вызовет пользовательский `clean()` на отдельной копии записанной строки.
+Пока в поле находится `DatabaseDefault`, отложите сравнения, требующие
+конкретного значения. Повторный вызов не должен менять результат или вызывать
+внешние действия. Если проверка не проходит или повторный вызов меняет
+значение столбца, запись откатывается. Для уведомлений используйте
+`transaction.on_commit()` вне этого метода.
+
+## Generated columns / Вычисляемые столбцы
+
+**EN** When an explicit Pydantic schema includes a Django `GeneratedField`,
+Nova validates the row read from the write database after INSERT or UPDATE
+inside the same transaction. This applies to partial writes and expression
+updates. A failed limit rolls back the write and the generated DRF serializer
+reports HTTP 400. A successful write refreshes loaded computed attributes.
+Fields deferred on the original instance stay deferred. A date-scoped
+uniqueness rule on the computed column uses its stored result. If a
+`post_save` receiver redirects the primary key before the read, Nova
+rejects the write and rolls back the transaction.
+
+For a computed result that is unavailable before SQL, declare the schema
+field as nullable, for example `total: int | None = Field(default=None, le=10)`.
+Skip comparisons with that result while it is `None`. Make the validator
+safe to run again after SQL. The final check uses one SELECT, shared with
+any pending database defaults. Disabling `strict_validation` disables this
+Pydantic check. Use a database constraint to cover writes outside Nova.
+
+**RU** Если в явной схеме Pydantic указан столбец Django `GeneratedField`,
+Nova после INSERT или UPDATE читает строку из БД записи и проверяет её в той
+же транзакции. Проверка действует при частичных обновлениях и записи
+выражений. При нарушении ограничения транзакция откатывается, а созданный
+Nova сериализатор DRF возвращает HTTP 400. После успешной записи загруженные
+вычисляемые атрибуты обновляются. Отложенные поля остаются отложенными.
+Уникальность вычисляемого столбца в пределах даты проверяется по сохранённому
+значению. Если обработчик `post_save` меняет первичный ключ перед чтением
+результата, Nova отклоняет запись и откатывает транзакцию.
+
+Для результата, неизвестного до выполнения SQL, разрешите `None`, например
+`total: int | None = Field(default=None, le=10)`. Отложите сравнения с
+результатом, пока он равен `None`. Валидатор должен допускать повторный
+вызов после записи. Итоговая проверка использует один SELECT совместно
+с проверкой ожидающих вычисления значений по умолчанию. При отключении
+`strict_validation` проверка Pydantic не выполняется. Для записей в обход
+Nova задайте ограничение на уровне БД.

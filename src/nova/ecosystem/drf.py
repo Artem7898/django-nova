@@ -215,7 +215,14 @@ def _build_validation_payload(
     instance: models.Model | None = getattr(serializer, "instance", None)
     values = dict(attrs)
     for field in serializer.Meta.model._meta.concrete_fields:
-        if isinstance(field, models.FileField) and field.name in attrs:
+        if (
+            field.generated
+            and (info := schema.model_fields.get(field.name)) is not None
+            and type(None) in get_args(info.annotation)
+        ):
+            # The submitted inputs have not yet been computed by the writer.
+            values[field.name] = None
+        elif isinstance(field, models.FileField) and field.name in attrs:
             upload = attrs[field.name]
             values[field.name] = getattr(upload, "name", upload)
         elif instance is not None and field.name not in attrs and field.name in schema.model_fields:
@@ -586,6 +593,12 @@ def to_drf_serializer(model_cls: type[NovaModel]) -> type[Any]:
             # Leave the handler to avoid retaining private inputs on __context__.
             raise error from None
 
+    def to_representation(self: Any, instance: Any) -> Any:
+        response = getattr(self, "_nova_response", None)
+        if response is not None and response[0] is instance:
+            instance = response[1]
+        return serializers_module.ModelSerializer.to_representation(self, instance)
+
     meta: dict[str, Any] = {
         "model": model_cls,
         "fields": serializer_fields,
@@ -603,6 +616,7 @@ def to_drf_serializer(model_cls: type[NovaModel]) -> type[Any]:
             "get_fields": get_fields,
             "run_validation": run_validation,
             "validate": validate,
+            "to_representation": to_representation,
             "update": update_instance,
             "save": save,
             **checks,

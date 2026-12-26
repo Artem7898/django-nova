@@ -7,8 +7,8 @@
 | Metric | Value |
 |---|---|
 | Python source files in src/nova | 90 |
-| XML overall line coverage | 97.2% |
-| XML covered / executable lines | 6082 / 6258 |
+| XML overall line coverage | 97.3% |
+| XML covered / executable lines | 6192 / 6367 |
 | Source files absent from XML | 0 |
 | Source files with measured 0% coverage | 0 |
 | XML class entries not matched to src/nova | 0 |
@@ -64,9 +64,9 @@ XML report, which may differ from the src/nova file table below.
 | `db/zero_downtime.py` | 68 | 69 | 98.6% | Measured |
 | `ecosystem/__init__.py` | 17 | 20 | 85.0% | Measured |
 | `ecosystem/_drf_errors.py` | 26 | 26 | 100.0% | Measured |
-| `ecosystem/_drf_update.py` | 67 | 68 | 98.5% | Measured |
+| `ecosystem/_drf_update.py` | 88 | 88 | 100.0% | Measured |
 | `ecosystem/_import_export.py` | 20 | 20 | 100.0% | Measured |
-| `ecosystem/drf.py` | 276 | 277 | 99.6% | Measured |
+| `ecosystem/drf.py` | 283 | 284 | 99.6% | Measured |
 | `ecosystem/fastapi.py` | 83 | 85 | 97.6% | Measured |
 | `ecosystem/graphql.py` | 76 | 79 | 96.2% | Measured |
 | `metrics/__init__.py` | 14 | 14 | 100.0% | Measured |
@@ -97,19 +97,19 @@ XML report, which may differ from the src/nova file table below.
 | `typing/django.py` | 58 | 59 | 98.3% | Measured |
 | `typing/fields.py` | 67 | 67 | 100.0% | Measured |
 | `typing/managers.py` | 10 | 10 | 100.0% | Measured |
-| `typing/models.py` | 318 | 324 | 98.1% | Measured |
+| `typing/models.py` | 365 | 371 | 98.4% | Measured |
 | `typing/querysets.py` | 29 | 29 | 100.0% | Measured |
 | `validation/__init__.py` | 8 | 8 | 100.0% | Measured |
-| `validation/_expressions.py` | 79 | 93 | 84.9% | Measured |
+| `validation/_expressions.py` | 80 | 94 | 85.1% | Measured |
 | `validation/_m2m.py` | 73 | 75 | 97.3% | Measured |
-| `validation/database.py` | 141 | 142 | 99.3% | Measured |
+| `validation/database.py` | 163 | 164 | 99.4% | Measured |
 | `validation/field_compiler.py` | 56 | 56 | 100.0% | Measured |
 | `validation/field_contract.py` | 20 | 20 | 100.0% | Measured |
 | `validation/lifecycle.py` | 14 | 14 | 100.0% | Measured |
 | `validation/pydantic_bridge.py` | 123 | 126 | 97.6% | Measured |
 | `validation/schema_registry.py` | 21 | 21 | 100.0% | Measured |
-| `validation/serialization.py` | 235 | 238 | 98.7% | Measured |
-| `validation/unified.py` | 86 | 86 | 100.0% | Measured |
+| `validation/serialization.py` | 238 | 241 | 98.8% | Measured |
+| `validation/unified.py` | 95 | 95 | 100.0% | Measured |
 
 ## Interpretation
 

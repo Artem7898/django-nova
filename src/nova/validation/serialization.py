@@ -15,7 +15,7 @@ from pydantic_core import PydanticUndefined
 
 from nova.query.relations import prefetch_field
 from nova.typing.django import get_model_field
-from nova.validation.database import record_loaded_key, validation_alias
+from nova.validation.database import pending_computation, record_loaded_key, validation_alias
 from nova.validation.field_compiler import is_pending_default
 
 
@@ -162,6 +162,14 @@ def _model_to_dict(
     for field in instance._meta.concrete_fields:
         schema_field = schema_cls.model_fields.get(field.name)
         if schema_field is None or field.name in exclude:
+            continue
+        if isinstance(field, models.GeneratedField) and (
+            instance._state.adding
+            or (pending_computation(instance) and type(None) in get_args(schema_field.annotation))
+        ):
+            # A natural key does not imply that a generated descriptor can
+            # be read. For updates, the old result belongs to the old inputs.
+            result[field.name] = None
             continue
         if is_pending_default(field, vars(instance).get(field.attname)):
             continue

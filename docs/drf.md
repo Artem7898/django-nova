@@ -197,6 +197,49 @@ before retrying. A successful read adds no extra existence query.
 DRF отвечает HTTP 400. Перед повтором заново запросите объект. При успешном
 чтении дополнительного запроса на проверку наличия строки нет.
 
+### Update responses / Ответ после обновления
+
+A partial update may race with another writer. For example, if another
+connection changes `note` before a PATCH updates `title`, the response
+includes the saved `title` and the other writer's `note`. If an update omits
+a readable non-key column, Nova uses one extra SELECT on the write database
+inside the transaction to capture the parent columns for `serializer.data`.
+The snapshot includes changes by save signals. It does not freeze related
+tables or include edits committed after the snapshot.
+
+**Migration.** Use `serializer.data` for the response. Both `save()` and
+direct `update()` keep returning the input object, which can still hold
+unsaved local values in omitted fields. Reload it before a later full save
+or pass an explicit `update_fields` to avoid replaying a stale value.
+
+Если перед PATCH поля `title` другое соединение изменило `note`, ответ
+содержит новый `title` и сохранённую правку `note`. Когда обновление
+пропускает доступный для чтения столбец вне первичного ключа, Nova выполняет
+один дополнительный SELECT в транзакции на базе записи. В снимок полей
+родительской строки для `serializer.data` входят изменения из обработчиков
+сигналов сохранения. Снимок не фиксирует связанные таблицы и не включает
+более поздние правки.
+
+**Переход.** Для ответа используйте `serializer.data`. Методы `save()` и
+`update()` возвращают исходный объект. В пропущенных полях у него могут
+остаться несохранённые локальные значения. Перед полной записью перечитайте
+объект или явно укажите `update_fields`, чтобы не записать устаревшее значение.
+
+### Composite keys / Составные ключи
+
+On Django 5.2, an update can repeat one or more components of the row's
+composite primary key. Nova checks their values, including foreign keys,
+and excludes them from `update_fields`. A changed component still produces
+HTTP 400 with code `immutable`. For example, a PATCH on row `(7, 1)` with
+`{"tenant": 7, "number": 1, "title": "Draft"}` can update the title.
+
+В Django 5.2 при обновлении можно повторить одно или несколько значений
+составного первичного ключа. Nova сверяет их с ключом строки, включая
+внешние ключи, и исключает их из `update_fields`. Изменение компонента
+по-прежнему возвращает HTTP 400 с кодом `immutable`. Например, запрос
+PATCH для строки `(7, 1)` с данными
+`{"tenant": 7, "number": 1, "title": "Draft"}` может изменить заголовок.
+
 ### Post-save identity / Проверка ключа после сохранения
 
 **EN** Keep the primary key stable in `post_save` receivers. Generated DRF

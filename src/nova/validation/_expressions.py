@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from decimal import Decimal, InvalidOperation
 from typing import Any, NoReturn
@@ -97,7 +97,10 @@ def _sqlite_decimal(value: Decimal, column: Any, expression: Any) -> Decimal:
 
 @contextmanager
 def preview(
-    instance: models.Model, db: str, expressions: dict[str, Any]
+    instance: models.Model,
+    db: str,
+    expressions: dict[str, Any],
+    snapshot: Callable[[str, Any], object],
 ) -> Generator[dict[str, Any]]:
     """Use SQL for both evaluation and persistence, never stale Python arithmetic."""
     model = type(instance)
@@ -142,17 +145,20 @@ def preview(
         if isinstance(values[alias], Decimal):
             values[alias] = _sqlite_decimal(values[alias], column, aliases[alias])
 
-    resolved = {name: values[alias] for name, alias in zip(expressions, aliases, strict=True)}
+    # clean() may edit a nested object in place. Capture the SQL preview
+    # before exposing any of its mutable values to the instance.
+    candidates = {name: values[alias] for name, alias in zip(expressions, aliases, strict=True)}
+    resolved = {name: snapshot(name, value) for name, value in candidates.items()}
     complete = False
     try:
-        for name, value in resolved.items():
+        for name, value in candidates.items():
             setattr(instance, name, value)
         yield resolved
         # A hook or trigger may have changed the SQL inputs after validation.
         # Do not commit a different value, or leave an F() for the next save.
         stored = rows.values(*expressions).get(pk=pk)
         for name, expected in resolved.items():
-            if stored[name] != expected:
+            if snapshot(name, stored[name]) != expected:
                 expression_changed(name)
             setattr(instance, name, stored[name])
         complete = True
@@ -163,10 +169,14 @@ def preview(
 
 
 def prepare_write(
-    instance: models.Model, pk: Any, expressions: dict[str, Any], resolved: dict[str, Any]
+    instance: models.Model,
+    pk: Any,
+    expressions: dict[str, Any],
+    resolved: dict[str, Any],
+    snapshot: Callable[[str, Any], object],
 ) -> None:
     """Restore the expressions only after the concrete candidate passes validation."""
     for name, expected in resolved.items():
-        if instance.pk != pk or getattr(instance, name) != expected:
+        if instance.pk != pk or snapshot(name, getattr(instance, name)) != expected:
             expression_changed(name)
         setattr(instance, name, expressions[name])

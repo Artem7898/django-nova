@@ -5,10 +5,14 @@ from __future__ import annotations
 from collections.abc import Collection, Generator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, cast
 
+from django.conf import settings
 from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
 from django.db import DatabaseError, connections, models
+from django.db.models.expressions import DatabaseDefault
+from django.utils import timezone
 
 from nova.typing.django import ConcreteFieldProtocol, get_model_field, get_model_pk
 
@@ -20,6 +24,10 @@ type Errors = dict[str, list[ValidationError]]
 if TYPE_CHECKING:
     # Django 5's model check hooks aren't included in django-stubs.
     class ValidationModel(models.Model):
+        def _save_table(
+            self, raw: bool = False, cls: type[Any] | None = None, *args: Any, **kwargs: Any
+        ) -> bool: ...
+
         def _perform_unique_checks(self, unique_checks: Sequence[UniqueCheck]) -> Errors: ...
 
         def _perform_date_checks(self, date_checks: Sequence[DateCheck]) -> Errors: ...
@@ -43,6 +51,8 @@ class _ValidationTarget(NamedTuple):
     instance: models.Model
     alias: str
     loaded_keys: dict[str, object]
+    pending_dates: list[DateCheck]
+    computing: bool
 
 
 _target: ContextVar[_ValidationTarget | None] = ContextVar("nova_validation_db", default=None)
@@ -76,6 +86,8 @@ def validation_database(
     keep_deferred: bool = False,
     force_update: bool = False,
     update_fields: Collection[str] | None = None,
+    pending_dates: list[DateCheck] | None = None,
+    computing: bool = False,
 ) -> Generator[set[str]]:
     """Bind validation to the writer and isolate columns read only by validation."""
     source = instance._state.db
@@ -95,7 +107,7 @@ def validation_database(
             and field.attname not in requested
         }
 
-    target = _ValidationTarget(instance, alias, {})
+    target = _ValidationTarget(instance, alias, {}, [], computing)
     token = _target.set(target)
     try:
         if deferred:
@@ -115,7 +127,11 @@ def validation_database(
                     raise DatabaseError("Forced update did not affect any rows.") from exc
                 raise DatabaseError("Save with update_fields did not affect any rows.") from exc
         yield temporary
+        if pending_dates is not None:
+            # A projected partial update supersedes the initial draft's checks.
+            pending_dates[:] = target.pending_dates
     finally:
+        target.pending_dates.clear()
         target.loaded_keys.clear()
         _target.reset(token)
         if deferred and source != alias:
@@ -126,6 +142,12 @@ def validation_database(
         # it on failure too, so a retry cannot write a stale validation read.
         if temporary:
             _restore_deferred(instance, temporary)
+
+
+def pending_computation(instance: models.Model) -> bool:
+    """Only the pre-write candidate has stale generated values."""
+    target = _target.get()
+    return target is not None and target.instance is instance and target.computing
 
 
 def validation_alias(instance: models.Model) -> str | None:
@@ -226,13 +248,31 @@ def check_unique(instance: models.Model, checks: Sequence[UniqueCheck], alias: s
 
 def check_dates(instance: models.Model, checks: Sequence[DateCheck], alias: str) -> Errors:
     errors: Errors = {}
-    for model, lookup, name, date_field in checks:
-        date = getattr(instance, date_field)
-        if date is None:
+    for check in checks:
+        model, lookup, name, date_field = check
+        # A generated descriptor cannot be read on an unsaved instance,
+        # and the old computed value is stale on updates.
+        computed = pending_computation(instance) and any(
+            isinstance(get_model_field(model, key), models.GeneratedField)
+            for key in (date_field, name)
+        )
+        date = None if computed else getattr(instance, date_field)
+        if not computed and date is None:
             continue
+        value = None if computed else _field_value(instance, name)
+        if computed or isinstance(date, DatabaseDefault) or isinstance(value, DatabaseDefault):
+            # Keep exactly the checks Django requested (including any exclusions).
+            target = _target.get()
+            if target is not None and target.instance is instance:
+                target.pending_dates.append(check)
+            continue
+        if isinstance(date, datetime) and settings.USE_TZ and timezone.is_aware(date):
+            # Django's SQL date lookups use the active time zone, even when
+            # the timestamp returned by the database is in UTC.
+            date = timezone.localtime(date)
         parts = ("day", "month", "year") if lookup == "date" else (lookup,)
         lookups = {f"{date_field}__{part}": getattr(date, part) for part in parts}
-        lookups[name] = _field_value(instance, name)
+        lookups[name] = value
         if _conflicts(instance, model, alias, lookups):
             errors.setdefault(name, []).append(
                 instance.date_error_message(lookup, name, date_field)
