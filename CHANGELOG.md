@@ -42,6 +42,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Revalidate file names changed in place by model cleaning before writing uploads or database rows.
 - При изменении имени файла в методе clean() Nova повторно проверяет его до записи в хранилище и БД.
 
+- Validate generated columns in explicit schemas against the persisted row and roll back rejected writes.
+- Вычисляемые столбцы из явной схемы проверяются по записанной строке, при отказе изменения откатываются.
+
 ## [0.7.5] - 2026-12-25
 
 ### Fixed

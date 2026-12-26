@@ -215,7 +215,14 @@ def _build_validation_payload(
     instance: models.Model | None = getattr(serializer, "instance", None)
     values = dict(attrs)
     for field in serializer.Meta.model._meta.concrete_fields:
-        if isinstance(field, models.FileField) and field.name in attrs:
+        if (
+            field.generated
+            and (info := schema.model_fields.get(field.name)) is not None
+            and type(None) in get_args(info.annotation)
+        ):
+            # The submitted inputs have not yet been computed by the writer.
+            values[field.name] = None
+        elif isinstance(field, models.FileField) and field.name in attrs:
             upload = attrs[field.name]
             values[field.name] = getattr(upload, "name", upload)
         elif instance is not None and field.name not in attrs and field.name in schema.model_fields:

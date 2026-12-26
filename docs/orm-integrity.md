@@ -279,3 +279,40 @@ back the write. Use `transaction.on_commit()` outside the hook for notifications
 внешние действия. Если проверка не проходит или повторный вызов меняет
 значение столбца, запись откатывается. Для уведомлений используйте
 `transaction.on_commit()` вне этого метода.
+
+## Generated columns / Вычисляемые столбцы
+
+**EN** When an explicit Pydantic schema includes a Django `GeneratedField`,
+Nova validates the row read from the write database after INSERT or UPDATE
+inside the same transaction. This applies to partial writes and expression
+updates. A failed limit rolls back the write and the generated DRF serializer
+reports HTTP 400. A successful write refreshes loaded computed attributes.
+Fields deferred on the original instance stay deferred. A date-scoped
+uniqueness rule on the computed column uses its stored result. If a
+`post_save` receiver redirects the primary key before the read, Nova
+rejects the write and rolls back the transaction.
+
+For a computed result that is unavailable before SQL, declare the schema
+field as nullable, for example `total: int | None = Field(default=None, le=10)`.
+Skip comparisons with that result while it is `None`. Make the validator
+safe to run again after SQL. The final check uses one SELECT, shared with
+any pending database defaults. Disabling `strict_validation` disables this
+Pydantic check. Use a database constraint to cover writes outside Nova.
+
+**RU** Если в явной схеме Pydantic указан столбец Django `GeneratedField`,
+Nova после INSERT или UPDATE читает строку из БД записи и проверяет её в той
+же транзакции. Проверка действует при частичных обновлениях и записи
+выражений. При нарушении ограничения транзакция откатывается, а созданный
+Nova сериализатор DRF возвращает HTTP 400. После успешной записи загруженные
+вычисляемые атрибуты обновляются. Отложенные поля остаются отложенными.
+Уникальность вычисляемого столбца в пределах даты проверяется по сохранённому
+значению. Если обработчик `post_save` меняет первичный ключ перед чтением
+результата, Nova отклоняет запись и откатывает транзакцию.
+
+Для результата, неизвестного до выполнения SQL, разрешите `None`, например
+`total: int | None = Field(default=None, le=10)`. Отложите сравнения с
+результатом, пока он равен `None`. Валидатор должен допускать повторный
+вызов после записи. Итоговая проверка использует один SELECT совместно
+с проверкой ожидающих вычисления значений по умолчанию. При отключении
+`strict_validation` проверка Pydantic не выполняется. Для записей в обход
+Nova задайте ограничение на уровне БД.

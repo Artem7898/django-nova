@@ -86,7 +86,7 @@ def _validate_django_fields(
     """
     for model_field in instance._meta.get_fields():
         pk_field = get_model_pk(type(instance))
-        if not is_concrete_field(model_field):
+        if not is_concrete_field(model_field) or isinstance(model_field, models.GeneratedField):
             continue
         if only is not None and model_field.attname not in only:
             continue
@@ -114,9 +114,11 @@ def _validate_django_fields(
         raise NovaValidationError("Django field validation failed.", details=details) from None
 
 
-def validate_database_defaults(stored: NovaModel, fields: set[str]) -> None:
+def validate_database_values(stored: NovaModel, fields: set[str]) -> None:
     """Check rules that could not inspect concrete values before SQL."""
     _validate_pydantic(stored)
+    if not fields:
+        return
     _validate_django_fields(stored, only=fields)
     if type(stored).clean is models.Model.clean:
         return

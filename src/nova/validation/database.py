@@ -24,6 +24,10 @@ type Errors = dict[str, list[ValidationError]]
 if TYPE_CHECKING:
     # Django 5's model check hooks aren't included in django-stubs.
     class ValidationModel(models.Model):
+        def _save_table(
+            self, raw: bool = False, cls: type[Any] | None = None, *args: Any, **kwargs: Any
+        ) -> bool: ...
+
         def _perform_unique_checks(self, unique_checks: Sequence[UniqueCheck]) -> Errors: ...
 
         def _perform_date_checks(self, date_checks: Sequence[DateCheck]) -> Errors: ...
@@ -48,6 +52,7 @@ class _ValidationTarget(NamedTuple):
     alias: str
     loaded_keys: dict[str, object]
     pending_dates: list[DateCheck]
+    computing: bool
 
 
 _target: ContextVar[_ValidationTarget | None] = ContextVar("nova_validation_db", default=None)
@@ -82,6 +87,7 @@ def validation_database(
     force_update: bool = False,
     update_fields: Collection[str] | None = None,
     pending_dates: list[DateCheck] | None = None,
+    computing: bool = False,
 ) -> Generator[set[str]]:
     """Bind validation to the writer and isolate columns read only by validation."""
     source = instance._state.db
@@ -101,7 +107,7 @@ def validation_database(
             and field.attname not in requested
         }
 
-    target = _ValidationTarget(instance, alias, {}, [])
+    target = _ValidationTarget(instance, alias, {}, [], computing)
     token = _target.set(target)
     try:
         if deferred:
@@ -136,6 +142,12 @@ def validation_database(
         # it on failure too, so a retry cannot write a stale validation read.
         if temporary:
             _restore_deferred(instance, temporary)
+
+
+def pending_computation(instance: models.Model) -> bool:
+    """Only the pre-write candidate has stale generated values."""
+    target = _target.get()
+    return target is not None and target.instance is instance and target.computing
 
 
 def validation_alias(instance: models.Model) -> str | None:
@@ -238,11 +250,17 @@ def check_dates(instance: models.Model, checks: Sequence[DateCheck], alias: str)
     errors: Errors = {}
     for check in checks:
         model, lookup, name, date_field = check
-        date = getattr(instance, date_field)
-        if date is None:
+        # A generated descriptor cannot be read on an unsaved instance,
+        # and the old computed value is stale on updates.
+        computed = pending_computation(instance) and any(
+            isinstance(get_model_field(model, key), models.GeneratedField)
+            for key in (date_field, name)
+        )
+        date = None if computed else getattr(instance, date_field)
+        if not computed and date is None:
             continue
-        value = _field_value(instance, name)
-        if isinstance(date, DatabaseDefault) or isinstance(value, DatabaseDefault):
+        value = None if computed else _field_value(instance, name)
+        if computed or isinstance(date, DatabaseDefault) or isinstance(value, DatabaseDefault):
             # Keep exactly the checks Django requested (including any exclusions).
             target = _target.get()
             if target is not None and target.instance is instance:
