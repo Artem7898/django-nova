@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Generator
 from contextlib import contextmanager
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any, NoReturn
 
-from django.db import DatabaseError, models
+from django.db import DatabaseError, connections, models
 from django.db.models.expressions import CombinedExpression
+from django.db.models.functions import Round
 
 from nova.core.exceptions import NovaValidationError
 from nova.typing.django import get_model_field, get_model_pk
@@ -70,6 +71,30 @@ def expression_changed(name: str) -> NoReturn:
     )
 
 
+def _sqlite_decimal(value: Decimal, column: Any, expression: Any) -> Decimal:
+    # SQLite's annotation converter can append zeros. SQLite doesn't enforce
+    # the target scale on UPDATE, so never discard a nonzero fractional part.
+    quantum = Decimal((0, (1,), -column.decimal_places))
+    try:
+        # SQLite converts expressions to floats before Django reads them. A
+        # tiny increment can disappear at 15 significant digits. For a direct
+        # increment of this column, check the original literal as well.
+        if (
+            isinstance(expression, CombinedExpression)
+            and expression.connector in {"+", "-"}
+            and expression.lhs == models.F(column.name)
+            and isinstance(expression.rhs, models.Value)
+            and isinstance(expression.rhs.value, Decimal)
+        ):
+            step = expression.rhs.value
+            if step.quantize(quantum, context=column.context.copy()) != step:
+                return value  # Do not relax validation of the original preview.
+        scaled = value.quantize(quantum, context=column.context.copy())
+    except InvalidOperation:
+        return value  # Leave overflow to the normal field validators.
+    return scaled if scaled == value else value
+
+
 @contextmanager
 def preview(
     instance: models.Model, db: str, expressions: dict[str, Any]
@@ -79,6 +104,7 @@ def preview(
     pk = instance.pk
     rows = model._base_manager.using(db).select_for_update()
     aliases: dict[str, Any] = {}
+    sqlite_decimals: dict[str, Any] = {}
     for name, expression in expressions.items():
         field = get_model_field(model, name)
         if (
@@ -96,12 +122,25 @@ def preview(
         alias = f"_nova_value_{len(aliases)}"
         while hasattr(model, alias):
             alias += "_"
+        if _kind(field) == "DecimalField":
+            # Use the destination column, including the inner field of TypedField.
+            column = field.get_col(model._meta.db_table).output_field
+            if connections[db].vendor == "postgresql":
+                # NUMERIC rounds on assignment. A cast would also enforce precision
+                # too early, raising DataError instead of a field validation error.
+                expression = Round(expression, precision=column.decimal_places)
+            elif connections[db].vendor == "sqlite":
+                sqlite_decimals[alias] = column
         aliases[alias] = expression
 
     try:
         values = rows.values(**aliases).get(pk=pk)
     except model.DoesNotExist as exc:
         raise DatabaseError("Cannot evaluate an expression for a missing row.") from exc
+
+    for alias, column in sqlite_decimals.items():
+        if isinstance(values[alias], Decimal):
+            values[alias] = _sqlite_decimal(values[alias], column, aliases[alias])
 
     resolved = {name: values[alias] for name, alias in zip(expressions, aliases, strict=True)}
     complete = False
