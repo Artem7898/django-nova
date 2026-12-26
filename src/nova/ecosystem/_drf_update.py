@@ -76,9 +76,12 @@ def _persist(instance: models.Model, validated_data: dict[str, Any], alias: str)
         else:
             setattr(instance, name, value)
 
+    # check_identity already verified repeated keys. Composite key components
+    # lack primary_key=True, but Django still forbids them in update_fields.
+    components = getattr(instance._meta, "pk_fields", ())
     columns: set[str] = set()
     for field in instance._meta.concrete_fields:
-        if field.primary_key or field.generated:
+        if field.primary_key or field.generated or field in components:
             continue
         if field.name in validated_data or field.attname in validated_data:
             columns.add(field.name)

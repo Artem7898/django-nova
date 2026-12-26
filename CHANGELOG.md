@@ -33,6 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Recheck defaults introduced by `clean()` and enforce model rules against the stored row before commit.
 - Nova проверяет назначенные в `clean()` значения по умолчанию и правила модели на записанной строке до фиксации транзакции.
 
+- Accept unchanged composite key components in DRF updates and keep them out of SQL assignments.
+- При обновлении через DRF неизменённые компоненты составного ключа принимаются и исключаются из SQL-присваиваний.
+
 ## [0.7.5] - 2026-12-25
 
 ### Fixed

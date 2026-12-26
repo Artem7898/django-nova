@@ -197,6 +197,21 @@ before retrying. A successful read adds no extra existence query.
 DRF отвечает HTTP 400. Перед повтором заново запросите объект. При успешном
 чтении дополнительного запроса на проверку наличия строки нет.
 
+### Composite keys / Составные ключи
+
+On Django 5.2, an update can repeat one or more components of the row's
+composite primary key. Nova checks their values, including foreign keys,
+and excludes them from `update_fields`. A changed component still produces
+HTTP 400 with code `immutable`. For example, a PATCH on row `(7, 1)` with
+`{"tenant": 7, "number": 1, "title": "Draft"}` can update the title.
+
+В Django 5.2 при обновлении можно повторить одно или несколько значений
+составного первичного ключа. Nova сверяет их с ключом строки, включая
+внешние ключи, и исключает их из `update_fields`. Изменение компонента
+по-прежнему возвращает HTTP 400 с кодом `immutable`. Например, запрос
+PATCH для строки `(7, 1)` с данными
+`{"tenant": 7, "number": 1, "title": "Draft"}` может изменить заголовок.
+
 ### Post-save identity / Проверка ключа после сохранения
 
 **EN** Keep the primary key stable in `post_save` receivers. Generated DRF
