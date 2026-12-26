@@ -2032,6 +2032,14 @@ Nova checks the result before commit and replaces each expression with the
 stored value. A second save will not repeat the increment. If a hook changes
 the result, the transaction rolls back with <code>expression_changed</code>. Save signals
 can see expressions, so defer external effects until commit.</p>
+<p>For <code>DecimalField</code>, PostgreSQL rounds the final SQL preview to the destination
+scale just as it does on assignment. For two decimal places, <code>1.005</code> becomes
+<code>1.01</code> and <code>-1.005</code> becomes <code>-1.01</code>. Nova validates that amount before issuing
+the original <code>UPDATE</code>. Overflow raises <code>NovaValidationError</code>. SQLite does not
+enforce the declared scale. Nova removes extra trailing zeros from the preview
+but rejects excess nonzero digits visible to Django. SQLite may lose
+precision beyond 15 significant digits. Use PostgreSQL for exact decimal
+arithmetic.</p>
 <p>Use concrete <code>create_defaults</code> for inserts. A new row cannot reference a prior
 value. Unselected expressions on the instance, assignments to keys or
 relations, joins and arbitrary functions are unsupported. These raise
@@ -2056,6 +2064,14 @@ after commit when caching is enabled.</p>
 инкремент. Если обработчик изменил результат, транзакция откатывается с кодом
 <code>expression_changed</code>. Сигналы сохранения могут увидеть выражение. Отложите
 внешние действия до фиксации транзакции.</p>
+<p>Для <code>DecimalField</code> PostgreSQL округляет итоговое SQL-выражение при проверке
+так же, как при записи в целевой столбец. При двух знаках после запятой
+<code>1.005</code> становится <code>1.01</code>, а <code>-1.005</code> становится <code>-1.01</code>. Nova проверяет эту
+сумму до выполнения исходного <code>UPDATE</code>. Переполнение вызывает
+<code>NovaValidationError</code>. SQLite не ограничивает число знаков после запятой.
+Nova убирает лишние конечные нули при проверке, но отклоняет лишние ненулевые
+цифры, видимые Django. SQLite может потерять точность после 15 значащих
+цифр. Для точной десятичной арифметики используйте PostgreSQL.</p>
 <p>При вставке у строки нет предыдущего значения. Передайте конкретные значения
 через <code>create_defaults</code>. Выражения в полях вне списка обновления, присвоение
 выражений ключам и связям, переходы по связям и произвольные функции
