@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Restore deferred fields after failed model signals and rejected DRF validation so a later retry does not overwrite a concurrent edit.
 - После исключения в сигнале модели или отказа валидации DRF прочитанные отложенные поля снова становятся отложенными. Повторная запись сохраняет параллельную правку.
 
+- Reject JSON expression changes in validation hooks and roll back changed results, including nested numeric and Boolean substitutions.
+- Nova отклоняет изменение JSON в выражениях при валидации и откатывает запись при подмене результата, включая вложенные числа и логические значения.
+
 ## [0.7.5] - 2026-12-25
 
 ### Fixed

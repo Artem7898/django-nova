@@ -620,3 +620,29 @@ schema. To preserve the previous explicit schema selection, omit `model_cls`.
 модели, а `to_strawberry_type(schema=BookSchema)` принимает схему напрямую.
 Передача обоих аргументов вызывает `ValueError`, даже если схемы совпадают.
 Чтобы сохранить прежний выбор явно заданной схемы, уберите `model_cls`.
+
+## JSON expressions / Выражения JSON
+
+When you assign `target = F("source")` between JSON columns, Nova takes
+a separate snapshot of the SQL preview before calling `clean()`. It compares
+the candidate before writing and the stored value after the update. Object
+key order may differ. Array order and JSON types matter, including inside
+nested objects. For example, replacing `1` with `true` or `1.0` changes the
+result. The comparison uses the destination field's encoder.
+
+If a hook changes the result, Nova raises `NovaValidationError` with
+`expression_changed`, rolls back the write and restores the expression on
+the instance. To transform the copied data in `clean()`, assign a concrete
+value instead of an expression.
+
+При присваивании `target = F("source")` между столбцами JSON Nova сохраняет
+отдельный снимок результата SQL до вызова `clean()`. Nova сверяет с ним
+значение перед записью и сохранённые данные после обновления. Порядок ключей
+объекта может различаться. Порядок элементов массива и типы значений важны
+и во вложенных объектах. Например, замена `1` на `true` или `1.0` меняет
+результат. При сравнении используется кодировщик целевого поля.
+
+Если обработчик меняет результат, Nova вызывает `NovaValidationError` с
+кодом `expression_changed`, откатывает запись и восстанавливает выражение
+на экземпляре. Для преобразования скопированных данных в `clean()` присвойте
+полю конкретное значение вместо выражения.

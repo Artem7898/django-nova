@@ -439,7 +439,7 @@ class NovaModel(database.ValidationModel):
             # A save signal may re-read a field after validation has restored it.
             database.restore_deferred_on_failure(self, deferred) if deferred else nullcontext(),
             atomic,
-            _expressions.preview(self, db, expressions)
+            _expressions.preview(self, db, expressions, self._expression_snapshot)
             if expressions
             else nullcontext(expressions) as resolved,
             nova_span(
@@ -508,7 +508,9 @@ class NovaModel(database.ValidationModel):
             )
             with transaction.atomic(using=db) if recheck or protect_signal else nullcontext():
                 if expressions:
-                    _expressions.prepare_write(self, pk_value, expressions, resolved)
+                    _expressions.prepare_write(
+                        self, pk_value, expressions, resolved, self._expression_snapshot
+                    )
                 super().save(
                     force_insert=force_insert,
                     force_update=force_update or bool(expressions),
@@ -562,6 +564,14 @@ class NovaModel(database.ValidationModel):
             projected._run_validation()
         if projected._partial_update_values() != before:
             raise NovaValidationError("Partial update requires a full save after cleaning.")
+
+    def _expression_snapshot(self, name: str, value: Any) -> object:
+        """Compare JSON expressions with the same storage semantics as partial saves."""
+        table = self._meta.db_table
+        field = _snapshot_field(get_model_field(type(self), name), table)
+        if field.get_internal_type() == "JSONField" or _is_array_field(field):
+            return _partial_snapshot(field, table, value)
+        return value
 
     def _partial_update_values(self, only: set[str] | None = None) -> dict[str, object]:
         """Snapshot the projected row before and after running validation hooks."""
