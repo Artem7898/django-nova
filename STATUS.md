@@ -6,9 +6,9 @@
 
 | Metric | Value |
 |---|---|
-| Python source files in src/nova | 90 |
+| Python source files in src/nova | 92 |
 | XML overall line coverage | 97.3% |
-| XML covered / executable lines | 6192 / 6367 |
+| XML covered / executable lines | 6282 / 6457 |
 | Source files absent from XML | 0 |
 | Source files with measured 0% coverage | 0 |
 | XML class entries not matched to src/nova | 0 |
@@ -65,10 +65,12 @@ XML report, which may differ from the src/nova file table below.
 | `ecosystem/__init__.py` | 17 | 20 | 85.0% | Measured |
 | `ecosystem/_drf_errors.py` | 26 | 26 | 100.0% | Measured |
 | `ecosystem/_drf_update.py` | 88 | 88 | 100.0% | Measured |
+| `ecosystem/_fastapi_read.py` | 43 | 44 | 97.7% | Measured |
 | `ecosystem/_import_export.py` | 20 | 20 | 100.0% | Measured |
 | `ecosystem/drf.py` | 283 | 284 | 99.6% | Measured |
-| `ecosystem/fastapi.py` | 83 | 85 | 97.6% | Measured |
+| `ecosystem/fastapi.py` | 46 | 47 | 97.9% | Measured |
 | `ecosystem/graphql.py` | 76 | 79 | 96.2% | Measured |
+| `ecosystem/mcp.py` | 84 | 84 | 100.0% | Measured |
 | `metrics/__init__.py` | 14 | 14 | 100.0% | Measured |
 | `metrics/counters.py` | 16 | 16 | 100.0% | Measured |
 | `metrics/exporters.py` | 19 | 19 | 100.0% | Measured |

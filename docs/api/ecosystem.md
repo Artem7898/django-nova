@@ -6,6 +6,8 @@ The [DRF guide](../drf.md) describes the verified serializer/ORM behavior and it
 boundaries. The [current plan](../status.md) still requires a GraphQL API
 stability decision before expanding GraphQL runtime integration.
 
+See [FastAPI MCP](../fastapi-mcp.md) for experimental authenticated list tools.
+
 ::: nova.ecosystem.drf
 ::: nova.ecosystem.fastapi
 ::: nova.ecosystem.graphql

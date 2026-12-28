@@ -2,12 +2,8 @@
 
 from __future__ import annotations
 
-from threading import get_ident
-
 import pytest
 from django.db import models
-from django.db.backends.base.base import BaseDatabaseWrapper
-from django.db.backends.signals import connection_created
 from django.db.models.functions import Upper
 from httpx import ASGITransport, AsyncClient
 from pydantic import BaseModel, Field
@@ -30,31 +26,6 @@ from tests.query.fixtures import (  # noqa: E402
 # ---------------------------------------------------------------------------
 # Lab Fixtures
 # ---------------------------------------------------------------------------
-
-
-@pytest.fixture
-def asgi_connections(transactional_db):
-    # FastAPI runs synchronous endpoints outside Django's request lifecycle.
-    main_thread = get_ident()
-    workers = []
-
-    def remember(connection, **kwargs):
-        if get_ident() != main_thread:
-            connection.force_debug_cursor = True
-            workers.append(connection)
-
-    connection_created.connect(remember)
-    try:
-        yield workers
-    finally:
-        connection_created.disconnect(remember)
-        for worker in workers:
-            worker.inc_thread_sharing()
-            try:
-                # Close worker handles even on SQLite. The main connection keeps the DB alive.
-                BaseDatabaseWrapper.close(worker)
-            finally:
-                worker.dec_thread_sharing()
 
 
 @pytest.fixture()

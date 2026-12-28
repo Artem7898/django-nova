@@ -38,6 +38,14 @@ the response. The original instance can still contain local edits.
 [ORM upgrade guide · Переход на новую версию ORM](https://github.com/Artem7898/django-nova/blob/v0.7.6/docs/orm-integrity.md)
 · [DRF updates · Обновления DRF](https://github.com/Artem7898/django-nova/blob/v0.7.6/docs/drf.md)
 
+**Experimental FastAPI MCP** · [Local demo and access policy](docs/fastapi-mcp.md)
+
+The optional `mcp` extra in this checkout exposes only explicitly configured,
+authenticated list tools. Existing FastAPI routes keep their REST behavior.
+
+В этой ветке набор `mcp` позволяет подключить инструменты чтения с явными
+правилами доступа. Существующие REST-маршруты FastAPI сохраняют своё поведение.
+
 ## Used in AI Agents Platform
 
 Django Nova is already used in the author's

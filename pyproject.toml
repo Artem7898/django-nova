@@ -82,6 +82,12 @@ fastapi = [
     "uvicorn>=0.30",
 ]
 
+mcp = [
+    "fastapi[mcp]>=0.170.1,<0.171",
+    "fastmcp-slim[server]>=4.2.11,<5",
+    "uvicorn>=0.30",
+]
+
 tasks = [
     "asyncio-throttle>=1.0",
 ]
