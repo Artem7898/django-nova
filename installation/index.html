@@ -594,6 +594,8 @@
       
         
       
+        
+      
     
     
     
@@ -763,6 +765,34 @@
     
   
     Context semantics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fastapi-mcp/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FastAPI MCP (experimental)
   
 
     
@@ -1548,6 +1578,10 @@ uv add 'django-nova[fastapi]'
 uv add 'django-nova[graphql]'
 uv add 'django-nova[observability]'
 </code></pre>
+<p>For <a href="../fastapi-mcp/">experimental FastAPI MCP</a>, use <code>uv sync --locked --extra mcp</code>
+in this checkout. The <code>fastapi</code> extra alone does not install MCP.</p>
+<p>Для <a href="../fastapi-mcp/">экспериментальной интеграции FastAPI MCP</a> выполните
+<code>uv sync --locked --extra mcp</code> в этой ветке. Набор <code>fastapi</code> не устанавливает MCP.</p>
 <p>For the <a href="../caching/#remote-cache-migration">combined Redis and Memcached example</a>,
 install both clients with <code>uv add 'django-nova[cache]' pymemcache</code>. The <code>cache</code>
 extra supplies the Redis client. Memcached alone only needs <code>pymemcache</code> alongside Nova.</p>
