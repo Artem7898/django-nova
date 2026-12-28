@@ -39,6 +39,12 @@ uv add 'django-nova[graphql]'
 uv add 'django-nova[observability]'
 ```
 
+For [experimental FastAPI MCP](fastapi-mcp.md), use `uv sync --locked --extra mcp`
+in this checkout. The `fastapi` extra alone does not install MCP.
+
+Для [экспериментальной интеграции FastAPI MCP](fastapi-mcp.md) выполните
+`uv sync --locked --extra mcp` в этой ветке. Набор `fastapi` не устанавливает MCP.
+
 For the [combined Redis and Memcached example](caching.md#remote-cache-migration),
 install both clients with `uv add 'django-nova[cache]' pymemcache`. The `cache`
 extra supplies the Redis client. Memcached alone only needs `pymemcache` alongside Nova.

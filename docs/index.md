@@ -36,6 +36,8 @@ for the next planned validation workstream.
 
 ## Guides
 
+[Experimental FastAPI MCP · Экспериментальная интеграция FastAPI MCP](fastapi-mcp.md)
+
 | Area | Guide |
 |---|---|
 | Responsibilities and lifecycle | [Architecture](architecture.md) |

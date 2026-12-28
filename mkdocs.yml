@@ -52,6 +52,7 @@ nav:
       - Caching: caching.md
       - Tasks: tasks.md
       - Context semantics: context.md
+      - FastAPI MCP (experimental): fastapi-mcp.md
       - Django REST Framework: drf.md
       - Batch Validation & Approval Contract: batch-validation-approval.md
       - Cross-adapter invoice validation: cross-adapter-validation.md

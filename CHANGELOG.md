@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+
+- Experimental FastAPI MCP integration in `nova.ecosystem.mcp`. The optional `mcp` extra provides authenticated list tools with per-caller row filters, bounded pages and explicit Pydantic projections.
+- Экспериментальная интеграция FastAPI MCP в `nova.ecosystem.mcp`. Отдельный набор `mcp` добавляет инструменты чтения с аутентификацией, фильтрацией строк для каждого клиента, ограничением размера страницы и явной схемой Pydantic.
+
 ## [0.7.6] - 2026-12-26
 
 ### Fixed
